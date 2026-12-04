@@ -709,12 +709,34 @@ export function createClientExtensionHost(options: {
       if (input.target?.kind === 'card' && options.rendererHost.scopeSnapshot().cardId !== input.target.cardId) {
         return commandFailure('command.disabled', 'Client Command Card changed before execution')
       }
+      const commandSummary = resolved.registration.summary
+      const commandHookTarget = commandSummary.target ?? { kind: 'global' as const }
+      const commandHookPayload = {
+        packageId: commandSummary.packageId,
+        moduleId: commandSummary.moduleId,
+        ...(commandSummary.instanceId ? { instanceId: commandSummary.instanceId } : {}),
+        commandId: commandSummary.commandId,
+        sourceSurface: input.sourceSurface,
+      }
+      const commandStartedAt = performance.now()
+      void dispatchClientHostHook(hookRegistry, logger, 'loom.client.command.invoked', commandHookTarget, commandHookPayload)
       try {
         await resolved.registration.handler(structuredClone(context))
         resolved.signal.throwIfAborted()
+        void dispatchClientHostHook(hookRegistry, logger, 'loom.client.command.completed', commandHookTarget, {
+          ...commandHookPayload,
+          outcome: 'success',
+          durationMs: Number((performance.now() - commandStartedAt).toFixed(2)),
+        })
         return { status: 'completed' }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
+        void dispatchClientHostHook(hookRegistry, logger, 'loom.client.command.completed', commandHookTarget, {
+          ...commandHookPayload,
+          outcome: 'error',
+          durationMs: Number((performance.now() - commandStartedAt).toFixed(2)),
+          errorMessage: message,
+        })
         const diagnostic: ClientExtensionDiagnostic = {
           code: 'client-extension.command_execution_failed',
           message,

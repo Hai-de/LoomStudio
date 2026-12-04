@@ -180,6 +180,53 @@ describe('Client Extension Host', () => {
     } finally { await host.dispose() }
   })
 
+  it('dispatches Client Command invocation and completion Hooks', async () => {
+    const pkg = extensionPackage()
+    pkg.modules[0]!.contributions = {
+      commands: [{ id: 'run', title: 'Run' }],
+      actions: [{ commandId: 'run', surface: 'extension.workbench.actions' }],
+      hookHandlers: [
+        { hookId: 'loom.client.command.invoked', version: 1, key: 'command-invoked' },
+        { hookId: 'loom.client.command.completed', version: 1, key: 'command-completed' },
+      ],
+    }
+    pkg.modules[0]!.desired.grants = { hooks: { handle: ['loom.*'], invoke: [], define: [] } }
+    const invoked: unknown[] = []
+    const completed: unknown[] = []
+    const host = createClientExtensionHost({
+      rendererHost: createClientRendererHost(),
+      data: createUnavailableClientExtensionDataApi(),
+      loadModule: async () => ({ activate: ctx => {
+        ctx.hooks.register({ hookId: 'loom.client.command.invoked', version: 1, key: 'command-invoked', handler: payload => { invoked.push(payload) } })
+        ctx.hooks.register({ hookId: 'loom.client.command.completed', version: 1, key: 'command-completed', handler: payload => { completed.push(payload) } })
+        ctx.commands.register('run', async () => {})
+      } }),
+    })
+    try {
+      await host.reconcile([pkg])
+      await expect(host.executeCommand({
+        packageId: 'example.client',
+        moduleId: 'client',
+        commandId: 'run',
+        sourceSurface: 'extension.workbench.actions',
+      })).resolves.toEqual({ status: 'completed' })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(invoked).toEqual([expect.objectContaining({
+        packageId: 'example.client',
+        moduleId: 'client',
+        commandId: 'run',
+        sourceSurface: 'extension.workbench.actions',
+      })])
+      expect(completed).toEqual([expect.objectContaining({
+        packageId: 'example.client',
+        moduleId: 'client',
+        commandId: 'run',
+        outcome: 'success',
+        durationMs: expect.any(Number),
+      })])
+    } finally { await host.dispose() }
+  })
+
   it('blocks Timeline State in preview and rejects reads completing after returning to preview', async () => {
     const rendererHost = createClientRendererHost()
     const target = { scope: 'timeline' as const, timelineId: 'story', branchId: 'main' }
