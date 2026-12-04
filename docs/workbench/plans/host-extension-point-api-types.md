@@ -1,6 +1,6 @@
 # 宿主级扩展点 API 类型设计 v0.1
 
-> **状态**：Draft / 类型合同讨论稿；不授权实现。
+> **状态**：已实现并作为当前类型基线；本文保留设计推导与验收说明。
 > **日期**：2026-12-04
 > **上级方案**：[宿主级扩展点 API 与 JS Extension Points 方案](./host-extension-point-api-plan.md)
 > **目标插件**：`js-extension-points`
@@ -10,7 +10,7 @@
 
 1. 动态 Handler 使用 Package/Module 级高信任授权，不在宿主侧为每个用户脚本单独建立授权记录。
 2. 用户显式启用脚本后，该脚本注册的自动 Hook 可随宿主生命周期运行；Agent Tool 和手动执行仍逐次确认。
-3. V1 只开放 `observe`。`transform`、`guard`、`action` 的类型可以提前保留，但 Manifest 和运行时必须拒绝启用。
+3. `observe`、`transform`、`guard`、`action` 均已开放并通过 Manifest 与 Runtime 校验。
 4. Client observe 采用 detached 调度：宿主不等待 Handler，`hostWaitBudgetMs` 固定为 0；Handler 超时只用于内部诊断/清理，不作为作者可配置项。未来 transform/guard 再按生命周期点分别定义等待预算。
 5. Server/Client 透明跨 runtime Hook Gateway 在 P5 之后再设计。
 6. 用户脚本允许访问 Record、Config、State、History，但必须按脚本分别授予能力；授权按脚本 Record 版本保存。
@@ -98,8 +98,7 @@ Hook ID 继续使用运行时校验，不在 TypeScript 类型里做不可能完
 export const extensionHookModes = ['observe', 'transform', 'guard', 'action'] as const
 export type ExtensionHookMode = (typeof extensionHookModes)[number]
 
-/** V1 运行时只接受 observe；其余类型先保留，避免未来破坏性改型。 */
-export const supportedExtensionHookModes = ['observe'] as const
+export const supportedExtensionHookModes = extensionHookModes
 export type SupportedExtensionHookMode = (typeof supportedExtensionHookModes)[number]
 ```
 
@@ -139,7 +138,6 @@ export type ExtensionObserveHookDefinition = ExtensionHookDefinitionBase & {
   errorPolicy?: never
 }
 
-/** 以下三种模式为后续扩展保留；V1 Manifest 校验拒绝。 */
 export type ExtensionTransformHookDefinition = ExtensionHookDefinitionBase & {
   mode: 'transform'
   resultSchema: ExtensionHookJsonSchema
@@ -148,7 +146,7 @@ export type ExtensionTransformHookDefinition = ExtensionHookDefinitionBase & {
 
 export type ExtensionGuardHookDefinition = ExtensionHookDefinitionBase & {
   mode: 'guard'
-  resultSchema: ExtensionHookJsonSchema
+  resultSchema?: never
   errorPolicy: ExtensionHookErrorPolicy
 }
 
@@ -156,7 +154,7 @@ export type ExtensionActionHookDefinition = ExtensionHookDefinitionBase & {
   mode: 'action'
   resultSchema: ExtensionHookJsonSchema
   errorPolicy: 'fail-closed'
-  maxHandlers: 1
+  maxHandlers?: 1
 }
 
 export type ExtensionHookDefinition =
@@ -166,10 +164,12 @@ export type ExtensionHookDefinition =
   | ExtensionActionHookDefinition
 ```
 
-V1 运行期额外规则：
+运行期规则：
 
-- 只接受 `mode: 'observe'`；
-- `observe` Handler 的返回值必须是 `undefined`，返回其他值产生 `hook.invalid_result` 或 warning；
+- `observe` Handler 必须返回 `undefined`；
+- `transform` Handler 返回 JSON，并逐个通过 `resultSchema`；错误策略为 fail-open 时保留最后一个合法值，fail-closed 时中止；
+- `guard` Handler 返回 `{ decision: 'allow' }` 或 `{ decision: 'deny', reason?, details? }`；任一 deny 即拒绝；
+- `action` 每个 target/runtime 只允许一个 active Handler，返回 JSON 并通过 `resultSchema`；
 - `inputSchema` 必须存在并通过 Tool JSON Schema 子集验证；
 - `visibility: 'protected'` 只能被 exact selector 注册；
 - Host 只允许 `loom.*` 命名空间，Extension Hook 必须使用自己的 package namespace。
@@ -212,18 +212,35 @@ export type ExtensionHookContract = ExtensionHookDefinition & {
 ### 5.1 Handler
 
 ```ts
-export type ExtensionHookHandlerResult = JsonValue | void
-
 export type ExtensionObserveHookHandler = (
   payload: ExtensionHookJson,
   context: ExtensionHookHandlerContext,
 ) => void | Promise<void>
 
-/**
- * V1 只使用 ExtensionObserveHookHandler。
- * 未来 transform/guard/action 各自增加 mode-specific Handler 类型，不用单个宽泛函数逼迫作者猜返回值。
- */
-export type ExtensionHookHandler = ExtensionObserveHookHandler
+export type ExtensionTransformHookHandler = (
+  payload: ExtensionHookJson,
+  context: ExtensionHookHandlerContext,
+) => ExtensionHookJson | Promise<ExtensionHookJson>
+
+export type ExtensionGuardHookDecision =
+  | { decision: 'allow' }
+  | { decision: 'deny'; reason?: string; details?: ExtensionHookJson }
+
+export type ExtensionGuardHookHandler = (
+  payload: ExtensionHookJson,
+  context: ExtensionHookHandlerContext,
+) => ExtensionGuardHookDecision | Promise<ExtensionGuardHookDecision>
+
+export type ExtensionActionHookHandler = (
+  payload: ExtensionHookJson,
+  context: ExtensionHookHandlerContext,
+) => ExtensionHookJson | Promise<ExtensionHookJson>
+
+export type ExtensionHookHandler =
+  | ExtensionObserveHookHandler
+  | ExtensionTransformHookHandler
+  | ExtensionGuardHookHandler
+  | ExtensionActionHookHandler
 ```
 
 ### 5.2 Caller 与 Handler identity
@@ -348,7 +365,7 @@ export type ExtensionHookHandlerOutcome = {
   moduleId: string
   instanceId: string
   runtime: ExtensionRuntime
-  status: 'completed' | 'skipped' | 'failed' | 'timed_out'
+  status: 'completed' | 'skipped' | 'failed' | 'timed_out' | 'denied'
   durationMs?: number
   error?: ExtensionHookError
   reason?: string
@@ -372,13 +389,12 @@ export type ExtensionHookInvocationResult<TResult extends JsonValue = JsonValue>
   | (ExtensionHookInvocationResultBase & { status: 'timed_out'; timeoutMs?: number })
 ```
 
-V1 中统一为 observe：
+Invocation 结果按 mode 解释：
 
-- 有 Handler 且全部完成：`status: 'completed'`；
-- 没有 Handler：`status: 'no_handler'`；
-- Handler 错误只进入该 Handler outcome，不影响主流程；
-- `value` 在 observe 路径永远不使用；
-- `timed_out` 的公开 timeout 参数未定，类型保留状态但暂不增加 invoke 配置项；
+- observe：Handler 全部完成返回 `completed`，Handler 错误只进入 outcome，不影响主流程；
+- transform：Handler 串行接收上一个输出，完成时返回 `value`；fail-open 失败时返回最后一个合法值，fail-closed 返回 `failed`；
+- guard：全部 allow 返回 `completed`；任一 deny 返回 `denied` 与 reason；fail-closed 失败返回 `failed`；
+- action：唯一 Handler 完成时返回 `value`；异常或无 Handler 返回明确状态；
 - 所有结果必须带 `invocationId`，用于日志串联和 Agent Tool 反馈。
 
 ## 7. Host API 类型
@@ -937,7 +953,7 @@ export type JsExtensionScriptHooksApi = {
 
 - 插件在 `ctx.hooks.define()` 时传入 `runtimeSource: { id: recordId, version: sourceSha256, label: name }`；
 - Host 生成 `source.registration = 'dynamic'` 并纳入发现；
-- 用户脚本只能定义 `observe` Contract；
+- 用户脚本可以定义 observe/transform/guard/action Contract，但都必须通过对应的 mode-specific Runtime 校验；
 - `capabilities.hooks.define` 与插件 Manifest 的 `dynamicHookPoints` 必须同时允许该 Contract ID；
 - 脚本停用/刷新时 Contract 和其 Handler 一起失效；
 - 其他扩展可以提前注册 Handler，Contract 出现后再转为 active；
@@ -1095,9 +1111,9 @@ export type JsExtensionScriptErrorCode =
 
 ## 12. 类型级不变量
 
-1. `HookDefinition.inputSchema` 必填；V1 只接受 observe，因此 `resultSchema` 为 never。
+1. `HookDefinition.inputSchema` 必填；transform/action 必须提供 `resultSchema`，observe/guard 禁止声明 `resultSchema`。
 2. `HookInvokeInput.payload` 必须是 JSON；Host 在进入 Handler 前校验 schema。
-3. Handler 返回 observe 结果必须为 `undefined`；返回 JSON 值不是 transform 语义。
+3. 每种 mode 的 Handler 返回值各不相同：observe 必须为 `undefined`，transform/action 必须通过 resultSchema，guard 必须返回固定决策对象。
 4. `ExtensionHookInvocationResult` 必带 invocationId 和 handler outcomes。
 5. `handlerKey` 在同一 Handler owner 范围内唯一；重复注册拒绝。
 6. 动态 Handler 注册必须同时满足 Manifest selector、用户 grant selector 和允许的 runtime 兼容规则。
@@ -1114,12 +1130,12 @@ export type JsExtensionScriptErrorCode =
 17. 动态 Hook Contract 必须同时满足 Module grant selector、Manifest `dynamicHookPoints` selector 和脚本级 `capabilities.hooks.define`；重复 ID 必须拒绝。
 18. 动态 Hook Contract 的 source 必须携带可审计的 runtimeSource，并与脚本 Record revision/source hash 关联。
 19. Server History 必须通过新增 `history.read` 和 Application Runtime 受控读取，不得让 Server Module 直接访问 Store。
+20. action Hook 在每个 target/runtime 下最多一个 active Handler；第二个注册必须拒绝。
 
 ## 13. 尚未定型的部分
 
-- Client transform/guard 的具体等待预算和允许阻塞的 Hook 点；V1 observe 已确定为 detached，不影响本项后续设计。
+- Client transform/guard 具体等待预算与允许阻塞的 Hook 点仍需按生命周期点收敛；observe 仍为 detached。
 - Server → Client / Client → Server transparent Hook Gateway；P5 后再设计。
-- `transform/guard/action` 的 mode-specific Handler 类型和 result 类型，等 V1 observe 验证后再定。
 - `client-worker` 自定义 Hook Contract 是否与主线程共享同一个用户可见命名空间，还是仅允许它消费 Client Hook。
 - 动态 Hook Contract 的长期跨包发现体验：是否提供稳定的人类可读 ID、目录页或依赖声明；V1 先以 `js-extension-points.user.*` 生成 ID + descriptor 发现为准。
 

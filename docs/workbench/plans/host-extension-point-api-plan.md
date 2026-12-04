@@ -1,6 +1,6 @@
 # 宿主级扩展点 API 与 JS Extension Points 方案
 
-> **状态**：Draft / 待评审；本阶段只编写方案，不修改 Kernel、SDK、Server、Client 或业务实现。
+> **状态**：核心 API 与 `js-extension-points` 已实现；本文保留为设计与验收基线。
 > **日期**：2026-12-04
 > **目标插件**：`extensions/js-extension-points`，Manifest ID 固定为 `js-extension-points`。
 > **关联文档**：[Extension 架构](../../architecture/extensions/README.md)、[Client Renderer Host](../../architecture/extensions/client-renderer-host.md)、[Loom Script Runtime](../../architecture/extensions/loom-script-runtime.md)、[Agent Tool System](../../architecture/application/agent/tool-system.md)、[Extension Data 与 Portable Payload](../../architecture/application/extension/data-and-portable-payload.md)、[ADR-006](../../workbench/adr/ADR-006-extension-package-module-instance-model.md)。
@@ -8,7 +8,7 @@
 > **2026-12-04 决策更新**：
 > - 动态 Handler 与动态 Hook Contract 均采用 Package/Module 级高信任授权；
 > - 用户显式启用后自动 Hook 可自动运行，Agent Tool/手动执行仍逐次审批；
-> - V1 只开放 observe；transform/guard/action 仅保留类型，不启用；
+> - observe / transform / guard / action 四种模式均已实现；Host 内置生命周期 Hook 仍以 observe 为主；
 > - Client observe 采用 detached 调度，宿主等待预算固定为 0；Handler 超时只用于内部诊断/清理；
 > - 跨 runtime Hook Gateway 在 P5 之后另议；
 > - 用户脚本按脚本 Record 分别授予 Record/Config/State/History 能力，并允许动态定义 Hook Contract；
@@ -144,7 +144,7 @@ installation target
 
 ## 6. Hook 模式
 
-> **V1 支持边界**：运行期只接受 `observe`。下文 `transform`、`guard`、`action` 仅作为后续 API 方向保留，Manifest parser、Runtime Dispatcher 和类型支持检查必须拒绝启用非 observe Hook。
+> **实现状态**：四种模式均已接入 Manifest、Server/Client/Worker Runtime Dispatcher 与 `js-extension-points` 用户脚本。Host 内置生命周期 Hook 目前仍以 observe 为主；Extension Hook 可按模式声明 transform/guard/action。
 
 ### 6.1 `observe`
 
@@ -511,7 +511,7 @@ Manifest v2 保持向后兼容。新增可选贡献与 capability。
 | `loom.agent.beforeTool` | guard | Tool 执行前，不替代 Tool Approval |
 | `loom.agent.afterTool` | observe | Tool 完成后 |
 
-`loom.rpc.beforeDispatch`、`loom.document.beforeWrite`、`loom.agent.beforeTool` 这类 Hook 可能与鉴权/审批边界重叠，V1 更稳妥的做法是先只允许 observe，取得证据后再开放 guard/transform。
+`loom.rpc.beforeDispatch`、`loom.document.beforeWrite`、`loom.agent.beforeTool` 这类 Hook 可能与鉴权/审批边界重叠。模式本身已实现，但这些高风险 Host 调用点仍应先以 observe 收集证据，再逐个开放 guard/transform。
 
 ### 10.2 Client
 
@@ -520,7 +520,7 @@ Manifest v2 保持向后兼容。新增可选贡献与 capability。
 | `loom.client.beforeMount` / `mounted` | observe | Studio Client 根生命周期 |
 | `loom.client.beforeUnmount` | observe | 页面卸载 |
 | `loom.client.scope.beforeChange` / `afterChange` | guard / observe | Workspace/Timeline/Session Scope 切换；guard 是否阻塞切换需单独评审 |
-| `loom.renderer.beforeMount` / `afterMount` | observe / transform? | Renderer 实例挂载；V1 建议只 observe |
+| `loom.renderer.beforeMount` / `afterMount` | observe / transform? | Renderer 实例挂载；当前 Host 只开放 observe |
 | `loom.renderer.beforeUpdate` / `afterUpdate` | observe | Renderer 更新 |
 | `loom.renderer.beforeDispose` | observe | Renderer 销毁 |
 | `loom.command.beforeExecute` | guard | Client Command 执行前 |
@@ -667,7 +667,7 @@ export async function activate(api) {
 }
 ```
 
-V1 只有 observe，因此 Handler 不返回新正文；具体类型见[API 类型设计](./host-extension-point-api-types.md)。
+Handler 的返回值按 Hook mode 解释：observe 不返回值，transform 返回下一版 payload，guard 返回 allow/deny，action 返回服务结果；具体类型见[API 类型设计](./host-extension-point-api-types.md)。
 
 `api` 是 `js-extension-points` 提供的受控脚本适配层，不是完整 Extension Activation Context。第一版提供：
 
@@ -838,7 +838,7 @@ UI 只调用本 Package 的 Server RPC，不直接访问 Kernel、SQLite 或另�
 
 1. 动态 Handler 使用 Package/Module 级高信任授权；`js-extension-points` 可以使用 `hooks.handle: ["*"]`，但每次动态注册仍形成独立、可查询的 Handler 记录。`*` 不匹配 protected Hook，protected Hook 需要 exact selector。
 2. 用户显式启用脚本后，脚本注册的自动 Hook 可随宿主生命周期运行；Agent Tool 和手动执行仍逐次确认。
-3. V1 只开放 `observe`。`transform`、`guard`、`action` 的类型可以预留，但不得启用。
+3. `observe`、`transform`、`guard`、`action` 均已实现。transform 输出必须通过 resultSchema；guard 返回固定 allow/deny 决策；action 每个 target/runtime 只允许一个 active Handler。
 4. Client observe 使用 detached 调度，宿主等待预算固定为 0；Handler 超时只用于内部诊断/清理，不作为作者可配置项。未来 transform/guard 再按生命周期点分别定义短预算。
 5. Server/Client 透明跨 runtime Hook Gateway 在 P5 之后单独设计。
 6. 用户脚本允许按脚本分别授予 Record、Config、State、History 能力；授权保存在脚本 Record 并随版本校验。
@@ -850,7 +850,7 @@ UI 只调用本 Package 的 Server RPC，不直接访问 Kernel、SQLite 或另�
 剩余实现前需要收束的问题：
 
 - `client-worker` 自定义 Hook Contract 是否与主线程共享同一用户可见命名空间，还是只允许消费 Client Hook。
-- 后续 `transform/guard/action` 的 mode-specific Handler 与 result 类型。
+- 跨包发现与稳定的人类可读 Hook ID 仍待继续打磨；当前动态 Contract 使用生成 ID + descriptor 发现。
 - 动态 Hook Contract 的长期跨包发现体验与稳定人类可读 ID（V1 使用 `js-extension-points.user.*` 生成 ID + descriptor 发现）。
 
 ## 18. 结论
