@@ -15,6 +15,7 @@ import {
   studioReservedNamespaces,
 } from './types.js'
 import { isRecord } from '@loom-studio/shared'
+import { assertExtensionHookId, extensionHookSelectorMatches, isExtensionHookSelector, readExtensionHookSelectors } from './hook-validation.js'
 
 const clientActionSurfaces = ['composer.quick-actions', 'extension.workbench.actions', 'stage.header.actions'] as const
 
@@ -227,10 +228,87 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
     if (moduleIds.has(moduleManifest.id)) throw new Error(`Manifest module id must be unique: ${moduleManifest.id}`)
     moduleIds.add(moduleManifest.id)
     if (moduleManifest.runtime !== 'server' && moduleManifest.runtime !== 'client' && moduleManifest.runtime !== 'client-worker') throw new Error(`Manifest module runtime is invalid: ${moduleManifest.id}`)
-    if (moduleManifest.runtime === 'client-worker' && Object.values(moduleManifest.contributes ?? {}).some(items => Array.isArray(items) && items.length)) {
+    const workerAllowedContributions = new Set(['hookPoints', 'hookHandlers', 'dynamicHookHandlers', 'dynamicHookPoints'])
+    if (moduleManifest.runtime === 'client-worker' && Object.entries(moduleManifest.contributes ?? {})
+      .some(([name, items]) => Array.isArray(items) && items.length > 0 && !workerAllowedContributions.has(name))) {
       throw new Error(`Worker modules use runtime host APIs and cannot declare DOM or server contributions: ${moduleManifest.id}`)
     }
     if (!moduleManifest.entry) throw new Error(`Manifest module entry is required: ${moduleManifest.id}`)
+    const handleHookSelectors = readExtensionHookSelectors(
+      moduleManifest.capabilities?.['hooks.handle'],
+      `Module capabilities.hooks.handle (${moduleManifest.id})`,
+    )
+    const invokeHookSelectors = readExtensionHookSelectors(
+      moduleManifest.capabilities?.['hooks.invoke'],
+      `Module capabilities.hooks.invoke (${moduleManifest.id})`,
+    )
+    const defineHookSelectors = readExtensionHookSelectors(
+      moduleManifest.capabilities?.['hooks.define'],
+      `Module capabilities.hooks.define (${moduleManifest.id})`,
+    )
+    void invokeHookSelectors
+    const hookPointIds = new Set<string>()
+    for (const point of moduleManifest.contributes?.hookPoints ?? []) {
+      assertExtensionHookId(point.id, `Hook point id (${moduleManifest.id})`)
+      if (!point.id.startsWith(`${manifest.id}.`)) throw new Error(`Hook point must use package namespace: ${point.id}`)
+      if (point.id.startsWith('loom.')) throw new Error(`Hook point cannot use the reserved host namespace: ${point.id}`)
+      if (hookPointIds.has(point.id)) throw new Error(`Hook point id must be unique within a module: ${point.id}`)
+      hookPointIds.add(point.id)
+      if (!Number.isInteger(point.version) || point.version < 1) throw new Error(`Hook point version must be a positive integer: ${point.id}`)
+      if (point.mode !== 'observe') throw new Error(`V1 Hook points only support observe mode: ${point.id}`)
+      if (point.observationMode !== 'sequential' && point.observationMode !== 'parallel') {
+        throw new Error(`Hook point observationMode is invalid: ${point.id}`)
+      }
+      if (typeof point.title !== 'string' || !point.title.trim() || point.title.length > 255) {
+        throw new Error(`Hook point title is invalid: ${point.id}`)
+      }
+      assertOptionalManifestText(point.description, `Hook point description (${point.id})`, 4_096)
+      if (!['experimental', 'stable', 'deprecated'].includes(point.stability)) throw new Error(`Hook point stability is invalid: ${point.id}`)
+      if (point.visibility !== 'public' && point.visibility !== 'protected') throw new Error(`Hook point visibility is invalid: ${point.id}`)
+      if (point.invocableBy !== 'owner' && point.invocableBy !== 'public') throw new Error(`Extension Hook point must be owner or public invocable: ${point.id}`)
+      if (!isRecord(point.inputSchema)) throw new Error(`Hook point inputSchema must be an object: ${point.id}`)
+      if ('resultSchema' in point || 'errorPolicy' in point) throw new Error(`Observe Hook point cannot declare resultSchema or errorPolicy: ${point.id}`)
+      if (point.maxHandlers !== undefined && (!Number.isInteger(point.maxHandlers) || point.maxHandlers < 1 || point.maxHandlers > 1_000)) {
+        throw new Error(`Hook point maxHandlers is invalid: ${point.id}`)
+      }
+      for (const key of ['maxPayloadBytes', 'maxResultBytes'] as const) {
+        const value = point[key]
+        if (value !== undefined && (!Number.isInteger(value) || value < 1 || value > 8 * 1024 * 1024)) {
+          throw new Error(`Hook point ${key} is invalid: ${point.id}`)
+        }
+      }
+      if (!defineHookSelectors.some(selector => extensionHookSelectorMatches(selector, point.id))) {
+        throw new Error(`Hook point requires a matching hooks.define capability: ${point.id}`)
+      }
+    }
+    const hookHandlerKeys = new Set<string>()
+    for (const handler of moduleManifest.contributes?.hookHandlers ?? []) {
+      assertExtensionHookId(handler.hookId, `Hook handler hookId (${moduleManifest.id})`)
+      if (!Number.isInteger(handler.version) || handler.version < 1) throw new Error(`Hook handler version must be a positive integer: ${handler.hookId}`)
+      if (typeof handler.key !== 'string' || !extensionStorageTokenPattern.test(handler.key)) throw new Error(`Hook handler key is invalid: ${handler.hookId}`)
+      const key = `${handler.hookId}@${handler.key}`
+      if (hookHandlerKeys.has(key)) throw new Error(`Hook handler key must be unique within a module: ${key}`)
+      hookHandlerKeys.add(key)
+      if (handler.suggestedOrder !== undefined && (!Number.isInteger(handler.suggestedOrder) || Math.abs(handler.suggestedOrder) > 1_000_000)) {
+        throw new Error(`Hook handler suggestedOrder is invalid: ${handler.hookId}`)
+      }
+      if (handler.metadata !== undefined && !isRecord(handler.metadata)) throw new Error(`Hook handler metadata must be an object: ${handler.hookId}`)
+      if (!handleHookSelectors.some(selector => extensionHookSelectorMatches(selector, handler.hookId))) {
+        throw new Error(`Hook handler requires a matching hooks.handle capability: ${handler.hookId}`)
+      }
+    }
+    for (const dynamic of moduleManifest.contributes?.dynamicHookHandlers ?? []) {
+      if (!isExtensionHookSelector(dynamic.selector)) throw new Error(`Dynamic Hook handler selector is invalid: ${String(dynamic.selector)}`)
+      if (handleHookSelectors.length === 0) throw new Error(`Dynamic Hook handlers require hooks.handle capability: ${moduleManifest.id}`)
+      assertOptionalManifestText(dynamic.reason, `Dynamic Hook handler reason (${moduleManifest.id})`, 1_024)
+    }
+    for (const dynamic of moduleManifest.contributes?.dynamicHookPoints ?? []) {
+      if (!isExtensionHookSelector(dynamic.selector) || dynamic.selector === '*') throw new Error(`Dynamic Hook point selector is invalid: ${String(dynamic.selector)}`)
+      if (dynamic.selector.startsWith('loom.')) throw new Error(`Dynamic Hook point selector cannot use the reserved host namespace: ${dynamic.selector}`)
+      if (!dynamic.selector.startsWith(`${manifest.id}.`)) throw new Error(`Dynamic Hook point selector must use package namespace: ${dynamic.selector}`)
+      if (defineHookSelectors.length === 0) throw new Error(`Dynamic Hook points require hooks.define capability: ${moduleManifest.id}`)
+      assertOptionalManifestText(dynamic.reason, `Dynamic Hook point reason (${moduleManifest.id})`, 1_024)
+    }
     for (const event of moduleManifest.contributes?.events ?? []) {
       if (!event.name.startsWith(`${manifest.id}.`)) throw new Error(`Manifest event must use package namespace: ${event.name}`)
       if (!Number.isInteger(event.version) || event.version < 1) throw new Error(`Manifest event version must be positive: ${event.name}`)
@@ -337,7 +415,7 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
     if (eventCapabilities !== undefined && (!Array.isArray(eventCapabilities) || !eventCapabilities.every(value => typeof value === 'string'))) {
       throw new Error(`Module capabilities.events.subscribe must be a string array: ${moduleManifest.id}`)
     }
-    for (const capability of ['assets.publish', 'assets.read', 'ai.invoke', 'ai.profiles.read', 'ai.provider.read', 'macros.provide', 'prompt.process', 'narrative.context.provide', 'narrative.read', 'agent.tasks', 'composer.submitTransform', 'vfs.provide', 'resources.provide', 'state.contribute', 'state.read', 'state.write', 'state.processContent', 'ui.notify'] as const) {
+    for (const capability of ['assets.publish', 'assets.read', 'ai.invoke', 'ai.profiles.read', 'ai.provider.read', 'macros.provide', 'prompt.process', 'narrative.context.provide', 'narrative.read', 'agent.tasks', 'composer.submitTransform', 'vfs.provide', 'resources.provide', 'state.contribute', 'state.read', 'state.write', 'state.processContent', 'ui.notify', 'history.read'] as const) {
       const requested = moduleManifest.capabilities?.[capability]
       if (requested !== undefined && typeof requested !== 'boolean') {
         throw new Error(`Module capabilities.${capability} must be a boolean: ${moduleManifest.id}`)

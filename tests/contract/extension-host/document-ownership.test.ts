@@ -143,6 +143,7 @@ describe('atomic document ownership (SQLite)', () => {
       registeredRpcNames: new Set(), registeredEventNames: new Set(),
       registeredAiProviderIds: new Set(), registeredAgentToolIds: new Set(),
       grantedEventCapabilities: [], grantedAssetCapabilities: [],
+      grantedHookCapabilities: { handle: [], invoke: [], define: [] },
     }, {
       documents, diagnostics: createInMemoryDiagnosticsRegistry(),
       callRpc: vi.fn(), registerRpc: vi.fn(),

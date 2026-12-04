@@ -7,8 +7,8 @@ export type * from './worker-context.js'
 export type { ExtensionRegistrationHandle } from './registration.js'
 import type { ExtensionAgentTaskCreate, ExtensionAgentTaskInvoke, ExtensionAgentTaskResult, ExtensionAgentTaskSnapshot, ExtensionAgentTaskProgress } from './agent-tasks.js'
 import type { ExtensionAgentToolInput, ExtensionAgentToolRegistrationOptions } from './agent-tool-approval.js'
-import type { ExtensionHistorySource } from './history.js'
-import type { ExtensionHookCapabilityRequest, ExtensionHookRuntimeContributions } from './hooks.js'
+import type { ExtensionHistoryApi, ExtensionHistorySource } from './history.js'
+import type { ExtensionHookCapabilityRequest, ExtensionHookHostApi, ExtensionHookRuntimeContributions } from './hooks.js'
 import type { ExtensionRegistrationHandle } from './registration.js'
 export type { ExtensionNarrativeSource, ExtensionNarrativeRead, ExtensionNarrativeSnapshot, ExtensionNarrativeActivity, ExtensionReadonlyFiles, ExtensionRecordArchive } from './narrative-work.js'
 import type { ClientStyleFactory, ExtensionStyleContribution } from './styles.js'
@@ -1201,6 +1201,8 @@ export type ExtensionStateSubscription = {
 }
 
 export type ExtensionActivationContext = {
+  hooks: ExtensionHookHostApi
+  history: ExtensionHistoryApi
   /** Independent Scripts expose their owner-isolated Config API here. */
   configs?: ClientExtensionActivationContext['configs']
   /** Loom Script configuration captured at explicit activation/refresh; absent for ordinary extensions. */

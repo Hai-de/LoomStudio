@@ -14,6 +14,14 @@ import type {
   EventPublishIdentity,
   EventSubscriberIdentity,
   ExtensionActivationContext,
+  ExtensionHookCaller,
+  ExtensionHookDefineOptions,
+  ExtensionHookDefinition,
+  ExtensionHookDiagnosticInput,
+  ExtensionHookInvokeInput,
+  ExtensionHookInvocationResult,
+  ExtensionHookListInput,
+  ExtensionHookRegistrationInput,
   ExtensionTimelineExecution,
   ExtensionTimelineLease,
   ExtensionTimelineTarget,
@@ -36,6 +44,7 @@ import {
   type ExtensionScope,
   type ScopeEntry,
 } from './types.js'
+import { createServerHookRegistry, type ServerHookOwner, type ServerHookRegistry } from './hooks.js'
 import {
   assertAssetCapability,
   assertDeclaredDocumentType,
@@ -83,6 +92,7 @@ export function createContext(
   record: ExtensionModuleRecord,
   instance: ExtensionInstance,
   options: ExtensionHostOptions,
+  hookRegistry?: ServerHookRegistry,
 ): ExtensionActivationContext {
   const packageManifest = record.packageManifest
   const moduleManifest = record.moduleManifest
@@ -222,6 +232,49 @@ export function createContext(
     return execution
   }
   const taskOwner = { packageId: packageManifest.id, installationId: extensionInstallationId(packageManifest.id, record.target) }
+  const extensionLogger = createExtensionLogger(
+    packageManifest.id,
+    moduleManifest.id,
+    instance.instanceId,
+    options.logger,
+    record.target.kind === 'card' ? extensionInstallationId(packageManifest.id, record.target) : undefined,
+  )
+  const reportExtensionDiagnostic = (input: ExtensionHookDiagnosticInput): void => {
+    reportDiagnostic(options.diagnostics, record, instance.instanceId, {
+      ...input,
+      source: input.source ?? 'extension-hook',
+    })
+  }
+  const reportContextDiagnostic = (input: Omit<DiagnosticInput, 'packageId' | 'moduleId' | 'extensionId' | 'instanceId'> & { source?: string }): void => {
+    reportDiagnostic(options.diagnostics, record, instance.instanceId, {
+      ...input,
+      source: input.source ?? 'extension',
+    })
+  }
+  const serverHooks = hookRegistry ?? createServerHookRegistry()
+  const hookOwner: ServerHookOwner = {
+    packageId: packageManifest.id,
+    moduleId: moduleManifest.id,
+    instanceId: instance.instanceId,
+    target: structuredClone(record.target),
+    logger: extensionLogger,
+    signal: instance.scope.signal,
+    reportDiagnostic: reportExtensionDiagnostic,
+    contributions: {
+      hookPoints: moduleManifest.contributes?.hookPoints,
+      hookHandlers: moduleManifest.contributes?.hookHandlers,
+      dynamicHookHandlers: moduleManifest.contributes?.dynamicHookHandlers,
+      dynamicHookPoints: moduleManifest.contributes?.dynamicHookPoints,
+    },
+    grant: instance.grantedHookCapabilities,
+  }
+  const hookCaller: ExtensionHookCaller = {
+    kind: 'extension',
+    packageId: packageManifest.id,
+    moduleId: moduleManifest.id,
+    instanceId: instance.instanceId,
+    target: structuredClone(record.target),
+  }
   const withTask = async <T>(work: (service: NonNullable<ExtensionHostOptions['extensionAgentTasks']>, execution: NonNullable<ReturnType<typeof timelineWork.getStore>>) => Promise<T>) => {
     const execution = await requireTimelineCapability('agent.tasks')
     if (!options.extensionAgentTasks) throw new Error('Extension Agent tasks are unavailable')
@@ -342,8 +395,58 @@ export function createContext(
       directory: record.directory,
     },
     tokens: createTextTokenCounter(instance.scope.signal),
-    logger: createExtensionLogger(packageManifest.id, moduleManifest.id, instance.instanceId, options.logger,
-      record.target.kind === 'card' ? extensionInstallationId(packageManifest.id, record.target) : undefined),
+    logger: extensionLogger,
+    hooks: {
+      define: (definition: ExtensionHookDefinition, defineOptions?: ExtensionHookDefineOptions) => {
+        assertScopeActive(instance)
+        const handle = serverHooks.define(hookOwner, definition, defineOptions)
+        instance.scope.track(`hook-contract:${definition.id}`, handle)
+        return handle
+      },
+      register: (input: ExtensionHookRegistrationInput) => {
+        assertScopeActive(instance)
+        const handle = serverHooks.register(hookOwner, input)
+        instance.scope.track(`hook-handler:${input.hookId}/${input.key}`, handle)
+        return handle
+      },
+      invoke: async <TResult extends JsonValue = JsonValue>(input: ExtensionHookInvokeInput): Promise<ExtensionHookInvocationResult<TResult>> => {
+        assertScopeActive(instance)
+        const result = await serverHooks.invoke(hookOwner, input, { caller: hookCaller, signal: instance.scope.signal })
+        return result as ExtensionHookInvocationResult<TResult>
+      },
+      list: async (input?: ExtensionHookListInput) => {
+        assertScopeActive(instance)
+        return serverHooks.list(hookOwner, input)
+      },
+    },
+    history: {
+      project: async input => {
+        assertScopeActive(instance)
+        if (moduleManifest.capabilities?.['history.read'] !== true) throw new Error(`Extension module requires history.read: ${moduleKey(packageManifest.id, moduleManifest.id)}`)
+        if (!options.projectExtensionHistory) throw new Error('Server History projection is unavailable')
+        const result = await instance.scope.run(() => options.projectExtensionHistory!(structuredClone(input), {
+          packageId: packageManifest.id,
+          moduleId: moduleManifest.id,
+          instanceId: instance.instanceId,
+          target: structuredClone(record.target),
+        }))
+        assertScopeActive(instance)
+        return result
+      },
+      extract: async input => {
+        assertScopeActive(instance)
+        if (moduleManifest.capabilities?.['history.read'] !== true) throw new Error(`Extension module requires history.read: ${moduleKey(packageManifest.id, moduleManifest.id)}`)
+        if (!options.extractExtensionHistory) throw new Error('Server History extraction is unavailable')
+        const result = await instance.scope.run(() => options.extractExtensionHistory!(structuredClone(input), {
+          packageId: packageManifest.id,
+          moduleId: moduleManifest.id,
+          instanceId: instance.instanceId,
+          target: structuredClone(record.target),
+        }))
+        assertScopeActive(instance)
+        return result
+      },
+    },
     logs: {
       query: async input => {
         assertScopeActive(instance)
@@ -1094,12 +1197,7 @@ export function createContext(
       },
     },
     diagnostics: {
-      report: input => {
-        reportDiagnostic(options.diagnostics, record, instance.instanceId, {
-          ...input,
-          source: input.source ?? 'extension',
-        })
-      },
+      report: reportContextDiagnostic,
     },
     lifecycle: {
       signal: instance.scope.signal,
@@ -1309,6 +1407,8 @@ export function toSummary(record: ExtensionModuleRecord): ExtensionModuleSummary
       events: record.moduleManifest.contributes?.events?.map(item => item.name),
       aiProviders: record.moduleManifest.contributes?.aiProviders?.map(item => item.id),
       agentToolHandlers: record.moduleManifest.contributes?.agentToolHandlers?.map(item => item.toolId),
+      hookPoints: record.moduleManifest.contributes?.hookPoints?.map(item => item.id),
+      hookHandlers: record.moduleManifest.contributes?.hookHandlers?.map(item => `${item.hookId}@${item.version}`),
     },
   }
 }

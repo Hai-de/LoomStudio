@@ -58,6 +58,7 @@ describe('Server extension State installation access', () => {
         registeredRpcNames: new Set(), registeredEventNames: new Set(),
         registeredAiProviderIds: new Set(), registeredAgentToolIds: new Set(),
         grantedEventCapabilities: ['state'], grantedAssetCapabilities: [],
+        grantedHookCapabilities: { handle: [], invoke: [], define: [] },
       }, options)
     }
     try {

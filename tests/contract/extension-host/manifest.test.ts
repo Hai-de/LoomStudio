@@ -12,6 +12,106 @@ describe('extension manifest contract', () => {
       .toThrow('cannot declare DOM or server contributions')
   })
 
+  it('validates Hook declarations, dynamic selectors, and Server History capability', () => {
+    const base = {
+      manifestVersion: 2,
+      id: 'example.hooks',
+      version: '1.0.0',
+      displayName: 'Hooks',
+      engines: { studio: '^0.1.0' },
+    } as const
+    const observe = {
+      id: 'example.hooks.observed',
+      version: 1,
+      mode: 'observe',
+      title: 'Observed',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'public',
+      inputSchema: { type: 'object' },
+      observationMode: 'sequential',
+    } as const
+    const manifest = parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: {
+          'hooks.handle': ['example.hooks.observed'],
+          'hooks.define': ['example.hooks.*'],
+          'history.read': true,
+        },
+        contributes: {
+          hookPoints: [observe],
+          hookHandlers: [{ hookId: 'example.hooks.observed', version: 1, key: 'observer' }],
+          dynamicHookHandlers: [{ selector: '*' }],
+          dynamicHookPoints: [{ selector: 'example.hooks.*' }],
+        },
+      }],
+    })
+    expect(manifest.modules?.[0]?.contributes?.hookPoints?.[0]?.mode).toBe('observe')
+    expect(manifest.modules?.[0]?.capabilities?.['history.read']).toBe(true)
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: { 'hooks.define': ['example.hooks.*'] },
+        contributes: { hookPoints: [{ ...observe, mode: 'transform' }] },
+      }],
+    })).toThrow('only support observe mode')
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        contributes: { hookPoints: [observe] },
+      }],
+    })).toThrow('matching hooks.define capability')
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: { 'hooks.define': ['example.hooks.*'] },
+        contributes: { dynamicHookPoints: [{ selector: '*' }] },
+      }],
+    })).toThrow('Dynamic Hook point selector is invalid')
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: { 'history.read': 'yes' },
+      }],
+    })).toThrow('capabilities.history.read must be a boolean')
+  })
+
+  it('allows Client Worker Hook contributions while rejecting DOM contributions', () => {
+    const base = { manifestVersion: 2, id: 'example.worker-hooks', version: '1.0.0', displayName: 'Worker Hooks', engines: { studio: '*' } }
+    const worker = {
+      id: 'worker',
+      runtime: 'client-worker',
+      entry: './worker.js',
+      capabilities: { 'hooks.handle': ['*'] },
+      contributes: { hookHandlers: [{ hookId: 'loom.client.beforeMount', version: 1, key: 'worker-observer' }] },
+    }
+    expect(parseExtensionManifest({ ...base, modules: [worker] }).modules?.[0]?.contributes?.hookHandlers).toHaveLength(1)
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{ ...worker, contributes: { ...worker.contributes, renderers: [{ id: 'panel' }] } }],
+    })).toThrow('cannot declare DOM or server contributions')
+  })
+
   it('validates required manifest fields', () => {
     expect(() => parseExtensionManifest({ manifestVersion: 2 })).toThrow('Manifest id is required')
   })

@@ -63,6 +63,7 @@ function createHarness(
     registeredAiProviderIds: new Set(),
     registeredAgentToolIds: new Set(),
     grantedEventCapabilities,
+    grantedHookCapabilities: { handle: [], invoke: [], define: [] },
     grantedAssetCapabilities: [],
   }, {
     documents,

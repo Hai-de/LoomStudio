@@ -26,6 +26,8 @@ type Dependencies = {
 
 type ApplicationAdapter = Pick<Parameters<typeof createExtensionHost>[0],
   | 'registerRecordArchive'
+  | 'projectExtensionHistory'
+  | 'extractExtensionHistory'
   | 'readExtensionNarrative'
   | 'validateExtensionNarrative'
   | 'subscribeNarrativeActivity'
@@ -117,6 +119,20 @@ export function createExtensionApplicationAdapter({
   }
 
   return {
+    projectExtensionHistory: async (input, owner) => {
+      const result = await applicationRuntime.projectHistory({
+        ...structuredClone(input),
+        extensionTarget: structuredClone(owner.target),
+      })
+      return result.snapshot as unknown as import('@loom-studio/shared').JsonValue
+    },
+    extractExtensionHistory: async (input, owner) => {
+      const result = await applicationRuntime.extractHistory({
+        ...structuredClone(input),
+        extensionTarget: structuredClone(owner.target),
+      })
+      return result as unknown as import('@loom-studio/shared').JsonValue
+    },
     registerRecordArchive: (adapter, owner) => {
       if (recordArchiveOwners.has(owner.installationId)) throw new Error('An installation can register only one record archive adapter')
       const namespace = `extension.${createHash('sha256').update(`${owner.installationId}:${adapter.id}`).digest('hex')}`

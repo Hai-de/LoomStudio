@@ -1,0 +1,459 @@
+import { createId, isRecord, validateJsonSchemaSubset, type JsonObject, type JsonValue } from '@loom-studio/shared'
+import type { ExtensionLogWriter } from '@loom-studio/logging'
+import {
+  extensionStorageTokenPattern,
+  isSupportedExtensionHookMode,
+  type ExtensionDynamicHookHandlerContribution,
+  type ExtensionDynamicHookPointContribution,
+  type ExtensionHookCapabilityGrant,
+  type ExtensionHookCaller,
+  type ExtensionHookContract,
+  type ExtensionHookDefineOptions,
+  type ExtensionHookDefinition,
+  type ExtensionHookDescriptor,
+  type ExtensionHookDiagnosticInput,
+  type ExtensionHookErrorCode,
+  type ExtensionHookHandler,
+  type ExtensionHookHandlerContext,
+  type ExtensionHookHandlerContribution,
+  type ExtensionHookHandlerDescriptor,
+  type ExtensionHookHandlerOutcome,
+  type ExtensionHookInvokeInput,
+  type ExtensionHookInvocationResult,
+  type ExtensionHookPointContribution,
+  type ExtensionHookRegistrationInput,
+  type ExtensionRegistrationHandle,
+  type ExtensionInstallationTarget,
+} from '@loom-studio/extension-sdk'
+import { assertExtensionHookId, extensionHookSelectorMatches } from './hook-validation.js'
+
+export type ServerHookOwner = {
+  packageId: string
+  moduleId: string
+  instanceId: string
+  target: ExtensionInstallationTarget
+  logger: ExtensionLogWriter
+  signal: AbortSignal
+  reportDiagnostic(input: ExtensionHookDiagnosticInput): void
+  contributions: {
+    hookPoints?: readonly ExtensionHookPointContribution[]
+    hookHandlers?: readonly ExtensionHookHandlerContribution[]
+    dynamicHookHandlers?: readonly ExtensionDynamicHookHandlerContribution[]
+    dynamicHookPoints?: readonly ExtensionDynamicHookPointContribution[]
+  }
+  grant: ExtensionHookCapabilityGrant
+}
+
+type RegisteredContract = {
+  owner: ServerHookOwner
+  contract: ExtensionHookContract
+}
+
+type RegisteredHandler = {
+  owner: ServerHookOwner
+  hookId: string
+  hookVersion: number
+  key: string
+  handler: ExtensionHookHandler
+  suggestedOrder?: number
+  metadata?: JsonObject
+}
+
+type InvocationOptions = {
+  caller?: ExtensionHookCaller
+  signal?: AbortSignal
+}
+
+export type ServerHookRegistry = {
+  define(owner: ServerHookOwner, input: ExtensionHookDefinition, options?: ExtensionHookDefineOptions): ExtensionRegistrationHandle
+  register(owner: ServerHookOwner, input: ExtensionHookRegistrationInput): ExtensionRegistrationHandle
+  invoke(owner: ServerHookOwner, input: ExtensionHookInvokeInput, options?: InvocationOptions): Promise<ExtensionHookInvocationResult>
+  list(owner: ServerHookOwner, input?: { hookId?: string; includeHandlers?: boolean }): Promise<readonly ExtensionHookDescriptor[]>
+}
+
+export function emptyHookCapabilityGrant(): ExtensionHookCapabilityGrant {
+  return { handle: [], invoke: [], define: [] }
+}
+
+export function createServerHookRegistry(): ServerHookRegistry {
+  const contracts = new Map<string, RegisteredContract>()
+  const handlers = new Map<string, RegisteredHandler>()
+
+  return {
+    define: (owner, input, options) => {
+      assertOwnerActive(owner)
+      assertRuntimeDefinition(owner, input)
+      const declared = owner.contributions.hookPoints?.find(point => point.id === input.id)
+      let registration: 'declared' | 'dynamic'
+      if (declared) {
+        if (!jsonEquals(declared, input)) throw new Error(`Hook definition does not match manifest hookPoints: ${input.id}`)
+        registration = 'declared'
+      } else {
+        if (!options?.runtimeSource?.id) throw new Error(`Dynamic Hook definition requires runtimeSource: ${input.id}`)
+        if (!owner.contributions.dynamicHookPoints?.some(point => extensionHookSelectorMatches(point.selector, input.id))) {
+          throw new Error(`Hook definition is not declared for this module: ${input.id}`)
+        }
+        registration = 'dynamic'
+      }
+      assertHookGrant(owner.grant.define, input.id, 'hooks.define')
+      const key = contractKey(owner.target, input.id)
+      if (contracts.has(key)) throw new Error(`Hook contract already registered: ${input.id}`)
+      const contract: ExtensionHookContract = {
+        ...structuredClone(input),
+        runtime: 'server',
+        source: {
+          kind: 'extension',
+          packageId: owner.packageId,
+          moduleId: owner.moduleId,
+          target: structuredClone(owner.target),
+          registration,
+          ...(options?.runtimeSource ? { runtimeSource: structuredClone(options.runtimeSource) } : {}),
+        },
+      }
+      const registered = { owner, contract }
+      contracts.set(key, registered)
+      return {
+        dispose: () => {
+          if (contracts.get(key) === registered) contracts.delete(key)
+        },
+      }
+    },
+    register: (owner, input) => {
+      assertOwnerActive(owner)
+      assertExtensionHookId(input.hookId, 'Hook handler hookId')
+      if (!Number.isInteger(input.version) || input.version < 1) throw new Error(`Hook handler version must be a positive integer: ${input.hookId}`)
+      if (typeof input.key !== 'string' || !extensionStorageTokenPattern.test(input.key)) throw new Error(`Hook handler key is invalid: ${input.key}`)
+      const declared = owner.contributions.hookHandlers?.find(handler =>
+        handler.hookId === input.hookId && handler.version === input.version && handler.key === input.key)
+      const dynamic = owner.contributions.dynamicHookHandlers?.some(handler =>
+        extensionHookSelectorMatches(handler.selector, input.hookId)) === true
+      if (!declared && !dynamic) throw new Error(`Hook handler is not declared for this module: ${input.hookId}`)
+      if (declared?.suggestedOrder !== undefined && input.suggestedOrder !== undefined && declared.suggestedOrder !== input.suggestedOrder) {
+        throw new Error(`Hook handler suggestedOrder does not match manifest: ${input.hookId}`)
+      }
+      assertHookGrant(owner.grant.handle, input.hookId, 'hooks.handle')
+      const key = handlerKey(owner, input.hookId, input.version, input.key)
+      if (handlers.has(key)) throw new Error(`Hook handler already registered: ${input.hookId}/${input.key}`)
+      const registered: RegisteredHandler = {
+        owner,
+        hookId: input.hookId,
+        hookVersion: input.version,
+        key: input.key,
+        handler: input.handler,
+        suggestedOrder: input.suggestedOrder ?? declared?.suggestedOrder,
+        metadata: input.metadata ? structuredClone(input.metadata) : undefined,
+      }
+      handlers.set(key, registered)
+      return {
+        dispose: () => {
+          if (handlers.get(key) === registered) handlers.delete(key)
+        },
+      }
+    },
+    invoke: async (owner, input, options = {}) => {
+      assertOwnerActive(owner)
+      const invocationId = createId('hookcall')
+      const startedAt = performance.now()
+      const baseSignal = options.signal ?? owner.signal
+      const caller = options.caller ?? { kind: 'host' as const, runtime: 'server' as const, source: 'kernel' }
+      const contract = contracts.get(contractKey(owner.target, input.hookId))?.contract
+      if (!contract || contract.version !== input.version) {
+        return failure(invocationId, input, startedAt, {
+          code: 'hook.not_found',
+          message: `Hook contract not found: ${input.hookId}@${input.version}`,
+        })
+      }
+      if (!canInvoke(owner, contract, caller)) {
+        return {
+          status: 'denied',
+          reason: `Not authorized to invoke Hook: ${contract.id}`,
+          invocationId,
+          runtime: 'server',
+          hookId: contract.id,
+          hookVersion: contract.version,
+          durationMs: elapsed(startedAt),
+          handlers: [],
+        }
+      }
+      const payloadIssues = validateJsonSchemaSubset(input.payload, contract.inputSchema, { path: 'payload' })
+      if (payloadIssues.length > 0) {
+        return failure(invocationId, input, startedAt, {
+          code: 'hook.invalid_payload',
+          message: `Hook payload failed schema validation: ${contract.id}`,
+          details: payloadIssues,
+        })
+      }
+      if (baseSignal.aborted) {
+        return failure(invocationId, input, startedAt, { code: 'hook.aborted', message: 'Hook invocation was aborted' })
+      }
+      const activeHandlers = [...handlers.values()]
+        .filter(handler => handler.owner.target.kind === owner.target.kind
+          && targetKey(handler.owner.target) === targetKey(owner.target)
+          && handler.hookId === contract.id
+          && handler.hookVersion === contract.version
+          && isHandlerAuthorizedForContract(handler, contract))
+        .sort(compareHandlers)
+      if (activeHandlers.length === 0) {
+        return {
+          status: 'no_handler',
+          invocationId,
+          runtime: 'server',
+          hookId: contract.id,
+          hookVersion: contract.version,
+          durationMs: elapsed(startedAt),
+          handlers: [],
+        }
+      }
+      const execute = (handler: RegisteredHandler): Promise<ExtensionHookHandlerOutcome> => executeHandler({
+        handler,
+        contract,
+        invocationId,
+        caller,
+        payload: input.payload,
+        signal: baseSignal,
+      })
+      const outcomes = contract.mode === 'observe' && contract.observationMode === 'parallel'
+        ? await Promise.all(activeHandlers.map(execute))
+        : await sequentially(activeHandlers, execute)
+      return {
+        status: 'completed',
+        invocationId,
+        runtime: 'server',
+        hookId: contract.id,
+        hookVersion: contract.version,
+        durationMs: elapsed(startedAt),
+        handlers: outcomes,
+      }
+    },
+    list: async (owner, input = {}) => {
+      assertOwnerActive(owner)
+      return [...contracts.values()]
+        .filter(entry => targetKey(entry.owner.target) === targetKey(owner.target))
+        .filter(entry => isContractVisible(owner, entry.contract))
+        .filter(entry => input.hookId === undefined || entry.contract.id === input.hookId)
+        .map(entry => ({
+          contract: structuredClone(entry.contract),
+          handlers: input.includeHandlers
+            ? [...handlers.values()]
+              .filter(handler => handler.owner.target.kind === entry.owner.target.kind
+                && targetKey(handler.owner.target) === targetKey(entry.owner.target)
+                && handler.hookId === entry.contract.id
+                && handler.hookVersion === entry.contract.version)
+              .sort(compareHandlers)
+              .map(handler => toHandlerDescriptor(handler, entry.contract))
+            : [],
+          available: true,
+        }))
+    },
+  }
+}
+
+async function executeHandler(input: {
+  handler: RegisteredHandler
+  contract: ExtensionHookContract
+  invocationId: string
+  caller: ExtensionHookCaller
+  payload: JsonValue
+  signal: AbortSignal
+}): Promise<ExtensionHookHandlerOutcome> {
+  const startedAt = performance.now()
+  const signal = AbortSignal.any([input.signal, input.handler.owner.signal])
+  const base = {
+    handlerKey: input.handler.key,
+    packageId: input.handler.owner.packageId,
+    moduleId: input.handler.owner.moduleId,
+    instanceId: input.handler.owner.instanceId,
+    runtime: 'server' as const,
+  }
+  if (signal.aborted) return { ...base, status: 'skipped', reason: 'aborted', durationMs: elapsed(startedAt) }
+  const context: ExtensionHookHandlerContext = {
+    hookId: input.contract.id,
+    hookVersion: input.contract.version,
+    hookRuntime: 'server',
+    mode: input.contract.mode,
+    invocationId: input.invocationId,
+    caller: input.caller,
+    handler: {
+      packageId: input.handler.owner.packageId,
+      moduleId: input.handler.owner.moduleId,
+      instanceId: input.handler.owner.instanceId,
+      runtime: 'server',
+      target: structuredClone(input.handler.owner.target),
+      key: input.handler.key,
+    },
+    signal,
+    logger: input.handler.owner.logger,
+    diagnostics: { report: input.handler.owner.reportDiagnostic },
+    ...(input.handler.metadata ? { metadata: structuredClone(input.handler.metadata) } : {}),
+  }
+  try {
+    const result = await input.handler.handler(structuredClone(input.payload), context)
+    if (result !== undefined) {
+      throw Object.assign(new Error('Observe Hook handlers must return undefined'), { code: 'hook.invalid_result' })
+    }
+    return { ...base, status: 'completed', durationMs: elapsed(startedAt) }
+  } catch (error) {
+    const failure = hookFailure(error)
+    input.handler.owner.logger.warn('Hook handler failed', {
+      event: 'hook.handler_failed',
+      data: {
+        hookId: input.contract.id,
+        hookVersion: input.contract.version,
+        handlerKey: input.handler.key,
+        error: failure.message,
+      },
+    })
+    input.handler.owner.reportDiagnostic({
+      severity: 'error',
+      code: failure.code,
+      message: failure.message,
+      source: 'extension-hook',
+      details: { hookId: input.contract.id, hookVersion: input.contract.version, handlerKey: input.handler.key },
+    })
+    return { ...base, status: 'failed', durationMs: elapsed(startedAt), error: failure }
+  }
+}
+
+function assertOwnerActive(owner: ServerHookOwner): void {
+  owner.signal.throwIfAborted()
+}
+
+function assertRuntimeDefinition(owner: ServerHookOwner, definition: ExtensionHookDefinition): void {
+  assertExtensionHookId(definition.id, 'Hook id')
+  if (!definition.id.startsWith(`${owner.packageId}.`)) throw new Error(`Hook must use package namespace: ${definition.id}`)
+  if (definition.id.startsWith('loom.')) throw new Error(`Hook cannot use the reserved host namespace: ${definition.id}`)
+  if (!Number.isInteger(definition.version) || definition.version < 1) throw new Error(`Hook version must be a positive integer: ${definition.id}`)
+  if (!isSupportedExtensionHookMode(definition.mode)) throw new Error(`V1 only supports observe Hook definitions: ${definition.id}`)
+  if (definition.mode === 'observe' && definition.observationMode !== 'sequential' && definition.observationMode !== 'parallel') {
+    throw new Error(`Hook observationMode is invalid: ${definition.id}`)
+  }
+  if (typeof definition.title !== 'string' || !definition.title.trim() || definition.title.length > 255) throw new Error(`Hook title is invalid: ${definition.id}`)
+  if (definition.visibility !== 'public' && definition.visibility !== 'protected') throw new Error(`Hook visibility is invalid: ${definition.id}`)
+  if (definition.invocableBy !== 'owner' && definition.invocableBy !== 'public') throw new Error(`Extension Hook must be owner or public invocable: ${definition.id}`)
+  if (!isRecord(definition.inputSchema)) throw new Error(`Hook inputSchema must be an object: ${definition.id}`)
+  if ('resultSchema' in definition || 'errorPolicy' in definition) throw new Error(`Observe Hook cannot define resultSchema or errorPolicy: ${definition.id}`)
+}
+
+function assertHookGrant(selectors: readonly string[], hookId: string, capability: string): void {
+  if (!selectors.some(selector => extensionHookSelectorMatches(selector, hookId))) {
+    throw new Error(`Extension is not granted ${capability} for Hook: ${hookId}`)
+  }
+}
+
+function canInvoke(owner: ServerHookOwner, contract: ExtensionHookContract, caller: ExtensionHookCaller): boolean {
+  if (caller.kind === 'host' || caller.kind === 'agent') return true
+  if (contract.invocableBy === 'host-only') return false
+  if (contract.source.kind === 'extension'
+    && caller.packageId === contract.source.packageId
+    && caller.moduleId === contract.source.moduleId) return true
+  return contract.invocableBy === 'public'
+    && owner.grant.invoke.some(selector => extensionHookSelectorMatches(selector, contract.id))
+}
+
+function isHandlerAuthorizedForContract(handler: RegisteredHandler, contract: ExtensionHookContract): boolean {
+  if (contract.visibility === 'public') return true
+  if (contract.source.kind === 'extension' && handler.owner.packageId === contract.source.packageId) return true
+  return handler.owner.grant.handle.includes(contract.id)
+}
+
+function isContractVisible(owner: ServerHookOwner, contract: ExtensionHookContract): boolean {
+  if (contract.visibility === 'public') return true
+  return contract.source.kind === 'extension' && contract.source.packageId === owner.packageId
+}
+
+function toHandlerDescriptor(handler: RegisteredHandler, contract: ExtensionHookContract): ExtensionHookHandlerDescriptor {
+  const authorized = isHandlerAuthorizedForContract(handler, contract)
+  return {
+    hookId: handler.hookId,
+    hookVersion: handler.hookVersion,
+    key: handler.key,
+    packageId: handler.owner.packageId,
+    moduleId: handler.owner.moduleId,
+    instanceId: handler.owner.instanceId,
+    runtime: 'server',
+    target: structuredClone(handler.owner.target),
+    registration: handler.owner.contributions.hookHandlers?.some(item =>
+      item.hookId === handler.hookId && item.version === handler.hookVersion && item.key === handler.key) ? 'declared' : 'dynamic',
+    ...(handler.suggestedOrder !== undefined ? { suggestedOrder: handler.suggestedOrder } : {}),
+    ...(handler.metadata ? { metadata: structuredClone(handler.metadata) } : {}),
+    state: authorized ? 'active' : 'degraded',
+    ...(authorized ? {} : { unavailableReason: 'Protected Hook requires an exact handle selector' }),
+  }
+}
+
+function compareHandlers(left: RegisteredHandler, right: RegisteredHandler): number {
+  const order = (left.suggestedOrder ?? 0) - (right.suggestedOrder ?? 0)
+  if (order !== 0) return order
+  return `${left.owner.packageId}/${left.owner.moduleId}/${left.key}`
+    .localeCompare(`${right.owner.packageId}/${right.owner.moduleId}/${right.key}`)
+}
+
+async function sequentially(
+  handlers: readonly RegisteredHandler[],
+  execute: (handler: RegisteredHandler) => Promise<ExtensionHookHandlerOutcome>,
+): Promise<ExtensionHookHandlerOutcome[]> {
+  const outcomes: ExtensionHookHandlerOutcome[] = []
+  for (const handler of handlers) outcomes.push(await execute(handler))
+  return outcomes
+}
+
+function contractKey(target: ExtensionInstallationTarget, hookId: string): string {
+  return JSON.stringify([targetKey(target), hookId])
+}
+
+function handlerKey(owner: ServerHookOwner, hookId: string, version: number, key: string): string {
+  return JSON.stringify([targetKey(owner.target), hookId, version, owner.packageId, owner.moduleId, owner.instanceId, key])
+}
+
+function targetKey(target: ExtensionInstallationTarget): string {
+  return target.kind === 'global' ? 'global' : `card:${target.cardId}`
+}
+
+function elapsed(startedAt: number): number {
+  return Number((performance.now() - startedAt).toFixed(2))
+}
+
+function failure(
+  invocationId: string,
+  input: ExtensionHookInvokeInput,
+  startedAt: number,
+  error: { code: ExtensionHookErrorCode; message: string; details?: JsonValue },
+): ExtensionHookInvocationResult {
+  return {
+    status: 'failed',
+    invocationId,
+    runtime: 'server',
+    hookId: input.hookId,
+    hookVersion: input.version,
+    durationMs: elapsed(startedAt),
+    handlers: [],
+    error: { code: error.code, message: error.message, ...(error.details !== undefined ? { details: error.details } : {}) },
+  }
+}
+
+function hookFailure(error: unknown): { code: ExtensionHookErrorCode; message: string } {
+  const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    && [
+      'hook.not_found', 'hook.version_mismatch', 'hook.unauthorized', 'hook.unsupported_mode', 'hook.unsupported_runtime',
+      'hook.no_handler', 'hook.duplicate_handler', 'hook.invalid_definition', 'hook.invalid_payload', 'hook.invalid_result',
+      'hook.payload_too_large', 'hook.result_too_large', 'hook.aborted', 'hook.timed_out', 'hook.handler_failed',
+    ].includes(error.code)
+    ? error.code as ExtensionHookErrorCode
+    : 'hook.handler_failed'
+  return { code, message: error instanceof Error ? error.message : String(error) }
+}
+
+function jsonEquals(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    return left.every((item, index) => jsonEquals(item, right[index]))
+  }
+  if (left && right && typeof left === 'object' && typeof right === 'object') {
+    const leftKeys = Object.keys(left).sort()
+    const rightKeys = Object.keys(right).sort()
+    if (leftKeys.length !== rightKeys.length || leftKeys.some((key, index) => key !== rightKeys[index])) return false
+    return leftKeys.every(key => jsonEquals((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]))
+  }
+  return false
+}

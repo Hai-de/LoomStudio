@@ -79,6 +79,8 @@ export type ExtensionModuleSummary = {
     events?: string[]
     aiProviders?: string[]
     agentToolHandlers?: string[]
+    hookPoints?: string[]
+    hookHandlers?: string[]
   }
 }
 
@@ -128,9 +130,18 @@ export type ExtensionHostOptions = {
   diagnostics: DiagnosticsRegistry
   logger?: ExtensionHostLogWriter
   queryLogs?(packageId: string, input: ExtensionLogQuery, installationId?: string): Promise<ExtensionLogPage>
+  projectExtensionHistory?(
+    input: import('@loom-studio/extension-sdk').ExtensionHistoryProjectInput,
+    owner: { packageId: string; moduleId: string; instanceId: string; target: ExtensionInstallationTarget },
+  ): Promise<JsonValue>
+  extractExtensionHistory?(
+    input: import('@loom-studio/extension-sdk').ExtensionHistoryExtractInput,
+    owner: { packageId: string; moduleId: string; instanceId: string; target: ExtensionInstallationTarget },
+  ): Promise<JsonValue>
   mode?: 'development' | 'production' | 'test'
   grantEventCapabilities?(packageManifest: ExtensionManifest, moduleManifest: ExtensionModuleManifest, target: ExtensionInstallationTarget): readonly EventCapabilityCategory[]
   grantAssetCapabilities?(packageManifest: ExtensionManifest, moduleManifest: ExtensionModuleManifest, target: ExtensionInstallationTarget): readonly ExtensionAssetCapability[]
+  grantHookCapabilities?(packageManifest: ExtensionManifest, moduleManifest: ExtensionModuleManifest, target: ExtensionInstallationTarget): ExtensionHookCapabilityGrant
   canAccessAsset?(asset: ExtensionMediaAsset, target: ExtensionInstallationTarget, consumer: {
     packageId: string; dependencies?: ExtensionManifest['dependencies']
   }): boolean | Promise<boolean>
@@ -312,6 +323,7 @@ export type ExtensionInstance = {
   registeredAgentToolIds: Set<string>
   grantedEventCapabilities: readonly EventCapabilityCategory[]
   grantedAssetCapabilities: readonly ExtensionAssetCapability[]
+  grantedHookCapabilities: ExtensionHookCapabilityGrant
 }
 
 export type ExtensionModuleRecord = {

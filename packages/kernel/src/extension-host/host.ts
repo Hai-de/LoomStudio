@@ -9,6 +9,7 @@ import {
 } from './types.js'
 import { parseExtensionManifest, readManifest, serverModules, contributionCounts } from './manifest.js'
 import { moduleKey } from './storage.js'
+import { createServerHookRegistry, emptyHookCapabilityGrant } from './hooks.js'
 import {
   createContext,
   createExtensionScope,
@@ -23,6 +24,7 @@ import {
 
 export function createExtensionHost(options: ExtensionHostOptions): ExtensionHost & Required<Pick<ExtensionHost, 'registerModule'>> {
   const records = new Map<string, ExtensionModuleRecord>()
+  const hookRegistry = createServerHookRegistry()
 
   return {
     registerModule: input => {
@@ -46,6 +48,11 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
         grantCapabilities: input.grantCapabilities ? {
           ...(input.grantCapabilities.events !== undefined ? { events: [...input.grantCapabilities.events] } : {}),
           ...(input.grantCapabilities.assets !== undefined ? { assets: [...input.grantCapabilities.assets] } : {}),
+          ...(input.grantCapabilities.hooks !== undefined ? { hooks: {
+            handle: [...input.grantCapabilities.hooks.handle],
+            invoke: [...input.grantCapabilities.hooks.invoke],
+            define: [...input.grantCapabilities.hooks.define],
+          } } : {}),
         } : undefined,
         transformContext: input.transformContext,
       }
@@ -88,12 +95,12 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
       return summaries
     },
 
-    activate: (packageId, moduleId, target = { kind: 'global' }) => activateRecord(packageId, moduleId, records, options, target),
+    activate: (packageId, moduleId, target = { kind: 'global' }) => activateRecord(packageId, moduleId, records, options, target, hookRegistry),
 
     activateAll: async () => {
       const summaries: ExtensionModuleSummary[] = []
       for (const record of [...records.values()].sort(compareRecords)) {
-        summaries.push(await activateRecord(record.packageManifest.id, record.moduleManifest.id, records, options, record.target))
+        summaries.push(await activateRecord(record.packageManifest.id, record.moduleManifest.id, records, options, record.target, hookRegistry))
       }
       return summaries
     },
@@ -102,7 +109,7 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
       const record = records.get(installedModuleKey(packageId, moduleId, target))
       if (!record) throw new Error(`Extension module not found: ${moduleKey(packageId, moduleId)}`)
       await stopInstance(record, options)
-      return activateRecord(packageId, moduleId, records, options, target)
+      return activateRecord(packageId, moduleId, records, options, target, hookRegistry)
     },
 
     dispose: async (packageId, moduleId, target = { kind: 'global' }) => {
@@ -160,6 +167,14 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
   }
 }
 
+function normalizeHookGrant(grant: { handle: readonly string[]; invoke: readonly string[]; define: readonly string[] }) {
+  return {
+    handle: [...new Set(grant.handle)],
+    invoke: [...new Set(grant.invoke)],
+    define: [...new Set(grant.define)],
+  }
+}
+
 async function stopAndForgetRecord(
   packageId: string,
   moduleId: string,
@@ -187,6 +202,7 @@ async function activateRecord(
   records: Map<string, ExtensionModuleRecord>,
   options: ExtensionHostOptions,
   target: ExtensionInstallationTarget,
+  hookRegistry: ReturnType<typeof createServerHookRegistry>,
 ): Promise<ExtensionModuleSummary> {
   const key = moduleKey(packageId, moduleId)
   const record = records.get(installedModuleKey(packageId, moduleId, target))
@@ -217,6 +233,11 @@ async function activateRecord(
         ? (record.grantCapabilities.assets ?? [])
         : (options.grantAssetCapabilities?.(record.packageManifest, record.moduleManifest, structuredClone(record.target)) ?? []),
     )],
+    grantedHookCapabilities: normalizeHookGrant(
+      record.grantCapabilities?.hooks
+        ?? options.grantHookCapabilities?.(record.packageManifest, record.moduleManifest, structuredClone(record.target))
+        ?? emptyHookCapabilityGrant(),
+    ),
   }
   record.instance = instance
   record.state = 'activating'
@@ -239,7 +260,7 @@ async function activateRecord(
     const module = await loadServerModule(record, instanceId, options)
     record.state = 'loaded'
     await instance.scope.run(() => {
-      const baseContext = createContext(record, instance, options)
+      const baseContext = createContext(record, instance, options, hookRegistry)
       const activationContext = record.transformContext ? record.transformContext(baseContext) : baseContext
       return module.activate(activationContext)
     })

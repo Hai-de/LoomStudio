@@ -1,6 +1,7 @@
 import { loreReferenceSchema } from '@loom-studio/shared/loom-scripts'
 import type { ToolContentPlacement } from '@loom-studio/shared/tool-mounts'
 import type { JsonObject, JsonValue } from '@loom-studio/shared'
+import { validateJsonSchemaSubset, type JsonSchemaValidationIssueCode } from '@loom-studio/shared'
 import {
   isPromptActivation,
   type PromptActivation,
@@ -705,7 +706,7 @@ function validateInvocationInput(
         path: 'arguments',
       })
     } else {
-      validateJsonSchema(
+      pushJsonSchemaIssues(
         invocation.arguments,
         input.schema,
         'arguments',
@@ -747,7 +748,7 @@ function validateInvocationInput(
       path: 'arguments',
     })
   } else {
-    validateJsonSchema(
+    pushJsonSchemaIssues(
       invocation.arguments,
       input.metadataSchema,
       'arguments',
@@ -854,99 +855,33 @@ function unavailableTransport(tool: ToolDefinition): {
   }
 }
 
-function validateJsonSchema(
+function pushJsonSchemaIssues(
   value: JsonValue,
   schema: JsonObject,
   path: string,
   toolId: string,
   diagnostics: ToolDiagnostic[],
 ): void {
-  // ponytail: This foundation intentionally validates only the small JSON Schema subset needed for tool boundaries; provider-specific schema compilation remains outside the registry.
-  const schemaType = schema.type
-  if (typeof schemaType === 'string' && !matchesSchemaType(value, schemaType)) {
+  for (const issue of validateJsonSchemaSubset(value, schema, { path })) {
     diagnostics.push({
       severity: 'error',
-      code: 'tool.invocation.schema_type',
-      message: `Expected ${schemaType}`,
+      code: jsonSchemaToolDiagnosticCode(issue.code),
+      message: issue.message,
       toolId,
-      path,
+      path: issue.path,
     })
-    return
-  }
-
-  const enumValues = schema.enum
-  if (
-    Array.isArray(enumValues) &&
-    !enumValues.some((candidate) => jsonEquals(candidate, value))
-  ) {
-    diagnostics.push({
-      severity: 'error',
-      code: 'tool.invocation.schema_enum',
-      message: 'Value is not included in the allowed enum',
-      toolId,
-      path,
-    })
-  }
-
-  if (!isJsonObject(value)) return
-  const properties = schema.properties
-  if (properties !== undefined && !isJsonObject(properties)) return
-
-  const required = schema.required
-  if (Array.isArray(required)) {
-    for (const key of required) {
-      if (typeof key === 'string' && value[key] === undefined) {
-        diagnostics.push({
-          severity: 'error',
-          code: 'tool.invocation.schema_required',
-          message: `Required property is missing: ${key}`,
-          toolId,
-          path: `${path}.${key}`,
-        })
-      }
-    }
-  }
-
-  if (isJsonObject(properties)) {
-    for (const [key, propertySchema] of Object.entries(properties)) {
-      const propertyValue = value[key]
-      if (propertyValue !== undefined && isJsonObject(propertySchema)) {
-        validateJsonSchema(
-          propertyValue,
-          propertySchema,
-          `${path}.${key}`,
-          toolId,
-          diagnostics,
-        )
-      }
-    }
-  }
-
-  if (schema.additionalProperties === false && isJsonObject(properties)) {
-    for (const key of Object.keys(value)) {
-      if (!(key in properties)) {
-        diagnostics.push({
-          severity: 'error',
-          code: 'tool.invocation.schema_additional_property',
-          message: `Additional property is not allowed: ${key}`,
-          toolId,
-          path: `${path}.${key}`,
-        })
-      }
-    }
   }
 }
 
-function matchesSchemaType(value: JsonValue, type: string): boolean {
-  if (type === 'object') return isJsonObject(value)
-  if (type === 'array') return Array.isArray(value)
-  if (type === 'string') return typeof value === 'string'
-  if (type === 'number') return typeof value === 'number'
-  if (type === 'integer')
-    return typeof value === 'number' && Number.isInteger(value)
-  if (type === 'boolean') return typeof value === 'boolean'
-  if (type === 'null') return value === null
-  return true
+function jsonSchemaToolDiagnosticCode(code: JsonSchemaValidationIssueCode): string {
+  switch (code) {
+    case 'schema.type': return 'tool.invocation.schema_type'
+    case 'schema.enum': return 'tool.invocation.schema_enum'
+    case 'schema.required': return 'tool.invocation.schema_required'
+    case 'schema.additional_property': return 'tool.invocation.schema_additional_property'
+    case 'schema.unsupported_keyword': return 'tool.invocation.schema_unsupported_keyword'
+    case 'schema.invalid': return 'tool.invocation.schema_invalid'
+  }
 }
 
 function assertSchemaObject(schema: JsonObject, path: string): void {
@@ -977,8 +912,4 @@ function isJsonValue(value: unknown): value is JsonValue {
     value !== null &&
     Object.values(value).every(isJsonValue)
   )
-}
-
-function jsonEquals(left: JsonValue, right: JsonValue): boolean {
-  return JSON.stringify(left) === JSON.stringify(right)
 }
