@@ -24,7 +24,6 @@ import {
   type ExtensionHookInvocationResult,
   type ExtensionHookPointContribution,
   type ExtensionHookRegistrationInput,
-  type ExtensionObserveHookDefinition,
   type ExtensionRegistrationHandle,
   type ExtensionInstallationTarget,
 } from '@loom-studio/extension-sdk'
@@ -81,7 +80,7 @@ export type ClientHookRegistry = {
   list(owner: ClientHookOwner, input?: { hookId?: string; includeHandlers?: boolean }): Promise<readonly ExtensionHookDescriptor[]>
 }
 
-export const builtInClientHookDefinitions: readonly ExtensionObserveHookDefinition[] = [
+export const builtInClientHookDefinitions: readonly ExtensionHookDefinition[] = [
   {
     id: 'loom.client.extensionActivated',
     version: 1,
@@ -127,6 +126,45 @@ export const builtInClientHookDefinitions: readonly ExtensionObserveHookDefiniti
       additionalProperties: false,
     },
     observationMode: 'sequential',
+  },
+  {
+    id: 'loom.client.notification.transform',
+    version: 1,
+    mode: 'transform',
+    title: 'Client notification transform',
+    description: 'A Client notification can be sanitized or rewritten before display.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+        notification: {
+          type: 'object',
+          properties: {
+            message: { type: 'string' },
+            level: { type: 'string', enum: ['info', 'success', 'warning', 'error'] },
+          },
+          required: ['message'],
+          additionalProperties: false,
+        },
+      },
+      required: ['packageId', 'moduleId', 'notification'],
+      additionalProperties: false,
+    },
+    resultSchema: {
+      type: 'object',
+      properties: {
+        message: { type: 'string' },
+        level: { type: 'string', enum: ['info', 'success', 'warning', 'error'] },
+      },
+      required: ['message'],
+      additionalProperties: false,
+    },
+    errorPolicy: 'fail-open',
   },
   {
     id: 'loom.client.renderer.mounted',
@@ -175,6 +213,30 @@ export const builtInClientHookDefinitions: readonly ExtensionObserveHookDefiniti
       additionalProperties: false,
     },
     observationMode: 'sequential',
+  },
+  {
+    id: 'loom.client.command.beforeExecute',
+    version: 1,
+    mode: 'guard',
+    title: 'Client Command before execute',
+    description: 'A Client Command execution can be allowed or denied before the handler runs.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+        commandId: { type: 'string' },
+        sourceSurface: { type: 'string' },
+        context: {},
+      },
+      required: ['packageId', 'moduleId', 'commandId'],
+      additionalProperties: false,
+    },
+    errorPolicy: 'fail-closed',
   },
   {
     id: 'loom.client.command.invoked',
@@ -544,7 +606,13 @@ async function runClientHandlerChain(input: {
       if (input.signal.aborted) return clientChainedFailure(input, outcomes, { code: 'hook.aborted', message: 'Hook invocation was aborted' })
       if (execution.outcome.status !== 'completed' || execution.value === undefined) {
         if (input.contract.errorPolicy === 'fail-open') {
-          return { ...base, status: 'completed', value: current, durationMs: elapsed(input.startedAt), handlers: outcomes }
+          return {
+            ...base,
+            status: 'fallback',
+            ...(execution.outcome.error ? { reason: execution.outcome.error.message } : {}),
+            durationMs: elapsed(input.startedAt),
+            handlers: outcomes,
+          }
         }
         return clientChainedFailure(input, outcomes, execution.outcome.error ?? {
           code: 'hook.invalid_result', message: `Transform Hook Handler returned no value: ${execution.outcome.handlerKey}`,

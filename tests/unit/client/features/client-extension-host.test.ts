@@ -278,6 +278,7 @@ describe('Client Extension Host', () => {
       commands: [{ id: 'run', title: 'Run' }],
       actions: [{ commandId: 'run', surface: 'extension.workbench.actions' }],
       hookHandlers: [
+        { hookId: 'loom.client.command.beforeExecute', version: 1, key: 'command-guard' },
         { hookId: 'loom.client.command.invoked', version: 1, key: 'command-invoked' },
         { hookId: 'loom.client.command.completed', version: 1, key: 'command-completed' },
       ],
@@ -285,13 +286,21 @@ describe('Client Extension Host', () => {
     pkg.modules[0]!.desired.grants = { hooks: { handle: ['loom.*'], invoke: [], define: [] } }
     const invoked: unknown[] = []
     const completed: unknown[] = []
+    let blockCommand = false
+    let commandRuns = 0
     const host = createClientExtensionHost({
       rendererHost: createClientRendererHost(),
       data: createUnavailableClientExtensionDataApi(),
       loadModule: async () => ({ activate: ctx => {
+        ctx.hooks.register({
+          hookId: 'loom.client.command.beforeExecute', version: 1, key: 'command-guard',
+          handler: () => blockCommand
+            ? { decision: 'deny', reason: 'blocked command' }
+            : { decision: 'allow' },
+        })
         ctx.hooks.register({ hookId: 'loom.client.command.invoked', version: 1, key: 'command-invoked', handler: payload => { invoked.push(payload) } })
         ctx.hooks.register({ hookId: 'loom.client.command.completed', version: 1, key: 'command-completed', handler: payload => { completed.push(payload) } })
-        ctx.commands.register('run', async () => {})
+        ctx.commands.register('run', async () => { commandRuns += 1 })
       } }),
     })
     try {
@@ -302,6 +311,14 @@ describe('Client Extension Host', () => {
         commandId: 'run',
         sourceSurface: 'extension.workbench.actions',
       })).resolves.toEqual({ status: 'completed' })
+      blockCommand = true
+      await expect(host.executeCommand({
+        packageId: 'example.client',
+        moduleId: 'client',
+        commandId: 'run',
+        sourceSurface: 'extension.workbench.actions',
+      })).resolves.toEqual({ status: 'failed', code: 'command.denied', message: 'blocked command' })
+      expect(commandRuns).toBe(1)
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(invoked).toEqual([expect.objectContaining({
         packageId: 'example.client',
@@ -309,13 +326,22 @@ describe('Client Extension Host', () => {
         commandId: 'run',
         sourceSurface: 'extension.workbench.actions',
       })])
-      expect(completed).toEqual([expect.objectContaining({
-        packageId: 'example.client',
-        moduleId: 'client',
-        commandId: 'run',
-        outcome: 'success',
-        durationMs: expect.any(Number),
-      })])
+      expect(completed).toEqual([
+        expect.objectContaining({
+          packageId: 'example.client',
+          moduleId: 'client',
+          commandId: 'run',
+          outcome: 'success',
+          durationMs: expect.any(Number),
+        }),
+        expect.objectContaining({
+          packageId: 'example.client',
+          moduleId: 'client',
+          commandId: 'run',
+          outcome: 'denied',
+          errorMessage: 'blocked command',
+        }),
+      ])
     } finally { await host.dispose() }
   })
 
@@ -767,6 +793,43 @@ describe('Client Extension Host', () => {
     expect(notify).toHaveBeenCalledOnce()
     await host.dispose()
   })
+  it('transforms Client notifications before invoking the host notifier', async () => {
+    const notify = vi.fn()
+    let context!: ClientExtensionActivationContext
+    const pkg = extensionPackage()
+    pkg.modules[0]!.requestedUiCapabilities = ['ui.notify']
+    pkg.modules[0]!.desired.grants = {
+      ui: ['ui.notify'],
+      hooks: { handle: ['loom.*'], invoke: [], define: [] },
+    }
+    pkg.modules[0]!.contributions.hookHandlers = [
+      { hookId: 'loom.client.notification.transform', version: 1, key: 'notification-transform' },
+    ]
+    const host = createClientExtensionHost({
+      data: createUnavailableClientExtensionDataApi(),
+      rendererHost: createClientRendererHost(),
+      notify,
+      loadModule: async () => ({ activate: value => {
+        context = value
+        value.hooks.register({
+          hookId: 'loom.client.notification.transform', version: 1, key: 'notification-transform',
+          handler: payload => {
+            const input = payload as { notification: { message: string } }
+            return { message: `[hook] ${input.notification.message}`, level: 'warning' }
+          },
+        })
+      } }),
+    })
+    try {
+      await host.reconcile([pkg])
+      await context.notifications.show({ message: 'Ready', level: 'info' })
+      expect(notify).toHaveBeenCalledWith('extension:example.client/client', {
+        message: '[hook] Ready',
+        level: 'warning',
+      })
+    } finally { await host.dispose() }
+  })
+
   it('collects client extension events with host identity and limits queries to this host and package', async () => {
     const memory = createMemoryLogSink({ capacity: 50 })
     const root = createRootLogger({ service: 'studio-client', instanceId: 'client-test', sinks: [memory] })

@@ -104,7 +104,7 @@ export type ClientTimelineParticipation = {
 
 type ClientCommandExecutionResult =
   | { status: 'completed' }
-  | { status: 'failed'; code: 'command.not_found' | 'command.placement_not_found' | 'command.disabled' | 'command.activation_failed' | 'command.handler_missing' | 'command.execution_failed'; message: string }
+  | { status: 'failed'; code: 'command.not_found' | 'command.placement_not_found' | 'command.disabled' | 'command.activation_failed' | 'command.handler_missing' | 'command.execution_failed' | 'command.denied' | 'command.guard_failed'; message: string }
 
 type ClientCommandRegistrationSummary = {
   target?: ExtensionInstallationTarget
@@ -719,6 +719,30 @@ export function createClientExtensionHost(options: {
         sourceSurface: input.sourceSurface,
       }
       const commandStartedAt = performance.now()
+      const guard = await dispatchClientHostHook(hookRegistry, logger, 'loom.client.command.beforeExecute', commandHookTarget, {
+        ...commandHookPayload,
+        context,
+      })
+      if (!guard || guard.status === 'failed' || guard.status === 'timed_out' || guard.status === 'skipped') {
+        const message = guard?.status === 'failed' ? guard.error.message : 'Client Command guard did not complete'
+        void dispatchClientHostHook(hookRegistry, logger, 'loom.client.command.completed', commandHookTarget, {
+          ...commandHookPayload,
+          outcome: 'guard_failed',
+          durationMs: Number((performance.now() - commandStartedAt).toFixed(2)),
+          errorMessage: message,
+        })
+        return commandFailure('command.guard_failed', message)
+      }
+      if (guard.status === 'denied') {
+        const message = guard.reason ?? 'Client Command denied by extension Hook'
+        void dispatchClientHostHook(hookRegistry, logger, 'loom.client.command.completed', commandHookTarget, {
+          ...commandHookPayload,
+          outcome: 'denied',
+          durationMs: Number((performance.now() - commandStartedAt).toFixed(2)),
+          errorMessage: message,
+        })
+        return commandFailure('command.denied', message)
+      }
       void dispatchClientHostHook(hookRegistry, logger, 'loom.client.command.invoked', commandHookTarget, commandHookPayload)
       try {
         await resolved.registration.handler(structuredClone(context))
@@ -872,7 +896,24 @@ function createActivationContext(input: {
       }
       const notification = readClientNotification(value)
       if (!input.notify) throw new Error('Notification host is unavailable')
-      input.notify(`extension:${input.record.key}`, notification)
+      const transformed = await dispatchClientHostHook(input.hookRegistry, input.logger, 'loom.client.notification.transform', installationTarget, {
+        packageId: input.extensionPackage.packageId,
+        moduleId: input.module.moduleId,
+        ...(input.record.summary.instanceId ? { instanceId: input.record.summary.instanceId } : {}),
+        notification,
+      })
+      let nextNotification = notification
+      if (transformed?.status === 'completed' && transformed.value !== undefined) {
+        try {
+          nextNotification = readClientNotification(transformed.value as ClientNotification)
+        } catch (error) {
+          input.logger.warn('Client notification transform returned an invalid value', {
+            event: 'extension.notification.transform.invalid',
+            data: readLogFailure(error),
+          })
+        }
+      }
+      input.notify(`extension:${input.record.key}`, nextNotification)
     },
   }
   const hookOwner: ClientHookOwner = {
@@ -1212,14 +1253,15 @@ async function dispatchClientHostHook(
   target: ExtensionInstallationTarget,
   payload: JsonValue,
   allowAbortedOwner = false,
-): Promise<void> {
+): Promise<ExtensionHookInvocationResult | undefined> {
   try {
-    await hookRegistry.dispatchHost({ hookId, version: 1, payload }, { target, ...(allowAbortedOwner ? { allowAbortedOwner: true } : {}) })
+    return await hookRegistry.dispatchHost({ hookId, version: 1, payload }, { target, ...(allowAbortedOwner ? { allowAbortedOwner: true } : {}) })
   } catch (error) {
     logger.warn?.('Client Host Hook dispatch failed', {
       event: 'extension.hook.dispatch_failed',
       data: { hookId, message: error instanceof Error ? error.message : String(error) },
     })
+    return undefined
   }
 }
 
