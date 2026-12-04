@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ClientExtensionActivationContext } from '../../../../packages/extension-sdk/src/index.js'
+import type { ClientExtensionActivationContext, ExtensionHookHandler, ExtensionHookHandlerContext, ExtensionHookRegistrationInput } from '../../../../packages/extension-sdk/src/index.js'
 import { createFrameRequestClient } from '../../../../packages/extension-sdk/src/iframe-context.js'
 import { createClientWorkerModule } from '../../../../apps/studio-client/src/shared/worker-runtime/client-worker-module.js'
 import { createWorkerContext } from '../../../../apps/studio-client/src/shared/worker-runtime/worker-context.js'
@@ -12,15 +12,27 @@ function fixture() {
   const logger = { log: vi.fn(), debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), child: vi.fn() }
   logger.child.mockReturnValue(logger)
   const subscriptionDispose = vi.fn()
+  const hookRegistrations = new Map<string, { handler: ExtensionHookHandler; dispose: ReturnType<typeof vi.fn> }>()
+  const hooks = {
+    define: vi.fn(() => ({ dispose: vi.fn() })),
+    register: vi.fn((input: ExtensionHookRegistrationInput) => {
+      const dispose = vi.fn()
+      hookRegistrations.set(input.key, { handler: input.handler, dispose })
+      return { dispose }
+    }),
+    invoke: vi.fn(async () => ({ status: 'no_handler', invocationId: 'invoke', runtime: 'client', hookId: 'example.hook', hookVersion: 1, durationMs: 0, handlers: [] })),
+    list: vi.fn(async () => []),
+  }
   const context = {
     extension: { packageId: 'test', moduleId: 'worker', instanceId: crypto.randomUUID(), displayName: 'Test', version: '1' },
     signal: controller.signal, logger, timeline: { target: undefined },
     notifications: { show: vi.fn(async () => {}) },
     state: { get: vi.fn(async () => ({ revisionId: '1' })), subscribe: vi.fn(() => ({ dispose: subscriptionDispose })) },
     configs: { subscribe: vi.fn(() => ({ dispose: subscriptionDispose })) },
+    hooks,
     rpc: { call: vi.fn(async () => 'ok') },
   } as unknown as ClientExtensionActivationContext
-  return { controller, context, subscriptionDispose, logger }
+  return { controller, context, subscriptionDispose, logger, hooks, hookRegistrations }
 }
 function connected() {
   const fixtureValue = fixture()
@@ -76,6 +88,49 @@ describe('Dedicated Worker bridge', () => {
     await state.dispose()
     await configs.dispose()
     expect(subscriptionDispose).toHaveBeenCalledTimes(2)
+  })
+
+  it('bridges Worker Hook registration, invocation and disposal through the host context', async () => {
+    const { guest, context, hooks, hookRegistrations } = connected()
+    const received: unknown[] = []
+    const handle = await guest.context.hooks.register({
+      hookId: 'example.hook',
+      version: 1,
+      key: 'observer',
+      handler: payload => { received.push(payload) },
+    })
+    expect(hooks.register).toHaveBeenCalledOnce()
+    const registered = hookRegistrations.get('observer')!
+    const signal = new AbortController().signal
+    const handlerContext: ExtensionHookHandlerContext = {
+      hookId: 'example.hook',
+      hookVersion: 1,
+      hookRuntime: 'client',
+      mode: 'observe',
+      invocationId: 'invoke-1',
+      caller: { kind: 'host', runtime: 'client', source: 'test' },
+      handler: {
+        packageId: 'test',
+        moduleId: 'worker',
+        instanceId: 'instance-1',
+        runtime: 'client',
+        key: 'observer',
+      },
+      signal,
+      logger: context.logger,
+      diagnostics: { report: vi.fn() },
+    }
+    await registered.handler({ value: 5 }, handlerContext)
+    expect(received).toEqual([{ value: 5 }])
+    const invoked = await guest.context.hooks.invoke({
+      hookId: 'example.hook',
+      version: 1,
+      payload: { value: 6 },
+    })
+    expect(invoked.status).toBe('no_handler')
+    expect(hooks.invoke).toHaveBeenCalledWith({ hookId: 'example.hook', version: 1, payload: { value: 6 } })
+    await handle.dispose()
+    expect(registered.dispose).toHaveBeenCalledOnce()
   })
 
   it('revokes pending calls and subscriptions on abort, dropping late replies', async () => {

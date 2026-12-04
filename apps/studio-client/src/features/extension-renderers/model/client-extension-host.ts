@@ -16,6 +16,14 @@ import type {
   ClientStateTarget,
   ExtensionEntityRef,
   ExtensionConfigEntry,
+  ExtensionHookCaller,
+  ExtensionHookDefineOptions,
+  ExtensionHookDefinition,
+  ExtensionHookDiagnosticInput,
+  ExtensionHookInvokeInput,
+  ExtensionHookInvocationResult,
+  ExtensionHookListInput,
+  ExtensionHookRegistrationInput,
   ExtensionRecordEntry,
   ExtensionRegistrationHandle,
   ExtensionStorageScope,
@@ -36,6 +44,7 @@ import { clientCommandKey, clientModuleKey as moduleKey, matchesClientActionCond
 import { readClientNotification } from '../../../shared/extension-renderer-runtime/renderer-notifications.js'
 import { styleKey, styleRegistry } from '../../themes/model/style-registry.js'
 import { createComposerSubmitTransformRegistry, type ComposerSubmitTransformRegistry } from './composer-submit-transform-registry.js'
+import { createClientHookRegistry, emptyHookCapabilityGrant, type ClientHookOwner, type ClientHookRegistry } from './client-hook-registry.js'
 
 export type { ManagedClientExtensionPackage } from '../../../entities/index.js'
 
@@ -50,6 +59,7 @@ type ClientExtensionDiagnostic = {
     | 'client-extension.composer_transform_not_registered'
     | 'client-extension.composer_transform_failed'
     | 'client-extension.command_execution_failed'
+    | 'client-extension.hook_failed'
   message: string
   packageId: string
   moduleId: string
@@ -193,6 +203,7 @@ export function createClientExtensionHost(options: {
   const data = options.data
   const appearance = options.appearance
   const composerTransforms = options.composerTransforms ?? createComposerSubmitTransformRegistry()
+  const hookRegistry = createClientHookRegistry()
   let currentRevision = 0
   let nextConfigSubscriptionId = 1
   let queue = Promise.resolve()
@@ -357,6 +368,8 @@ export function createClientExtensionHost(options: {
         sessionHost: options.sessionHost,
         data,
         logger: createExtensionLogWriter(logger, extension),
+        hookRegistry,
+        diagnostics,
         queryLogs: options.queryLogs,
         registerCommand,
         registerComposerTransform,
@@ -746,6 +759,8 @@ function createActivationContext(input: {
   data: ClientExtensionDataApi
   sessionHost?: RendererSessionHost
   logger: ClientExtensionLogger
+  hookRegistry: ClientHookRegistry
+  diagnostics: ClientExtensionDiagnostic[]
   queryLogs?(packageId: string, input: ExtensionLogQuery, installationId?: string): Promise<ExtensionLogPage>
   backgrounds: Map<string, RegisteredClientBackground>
   appearance?: ClientExtensionAppearance
@@ -814,7 +829,67 @@ function createActivationContext(input: {
       input.notify(`extension:${input.record.key}`, notification)
     },
   }
+  const hookOwner: ClientHookOwner = {
+    packageId: input.extensionPackage.packageId,
+    moduleId: input.module.moduleId,
+    instanceId: input.record.summary.instanceId!,
+    target: installationTarget,
+    logger: input.logger,
+    signal,
+    reportDiagnostic: (diagnostic: ExtensionHookDiagnosticInput) => {
+      input.logger.error('Client Hook failed', {
+        event: 'hook.failed',
+        data: { code: diagnostic.code, message: diagnostic.message },
+      })
+      input.diagnostics.push({
+        code: 'client-extension.hook_failed',
+        target: input.extensionPackage.target,
+        message: diagnostic.message,
+        packageId: input.extensionPackage.packageId,
+        moduleId: input.module.moduleId,
+      })
+      input.emit()
+    },
+    contributions: {
+      hookPoints: input.module.contributions.hookPoints,
+      hookHandlers: input.module.contributions.hookHandlers,
+      dynamicHookHandlers: input.module.contributions.dynamicHookHandlers,
+      dynamicHookPoints: input.module.contributions.dynamicHookPoints,
+    },
+    grant: input.module.desired.grants?.hooks ?? emptyHookCapabilityGrant(),
+  }
+  const hookCaller: ExtensionHookCaller = {
+    kind: 'extension',
+    packageId: input.extensionPackage.packageId,
+    moduleId: input.module.moduleId,
+    instanceId: input.record.summary.instanceId!,
+    target: installationTarget,
+  }
   return {
+    hooks: {
+      define: (definition: ExtensionHookDefinition, defineOptions?: ExtensionHookDefineOptions) => {
+        assertActive()
+        const handle = input.hookRegistry.define(hookOwner, definition, defineOptions)
+        input.record.handles.push(handle)
+        return handle
+      },
+      register: (registration: ExtensionHookRegistrationInput) => {
+        assertActive()
+        const handle = input.hookRegistry.register(hookOwner, registration)
+        input.record.handles.push(handle)
+        return handle
+      },
+      invoke: async <TResult extends JsonValue = JsonValue>(invocation: ExtensionHookInvokeInput): Promise<ExtensionHookInvocationResult<TResult>> => {
+        assertActive()
+        const result = await input.hookRegistry.invoke(hookOwner, invocation, { caller: hookCaller, signal })
+        assertActive()
+        return result as ExtensionHookInvocationResult<TResult>
+      },
+      list: async (query?: ExtensionHookListInput) => {
+        assertActive()
+        return input.hookRegistry.list(hookOwner, query)
+      },
+    },
     timeline: { ...(timelineTarget ? { target: Object.freeze(structuredClone(timelineTarget)) } : {}) },
     styles: {
       register: (contributionId, factory) => {
@@ -1072,6 +1147,7 @@ function permissionFingerprint(module: ManagedClientExtensionModule): string {
   return JSON.stringify([
     module.requestedUiCapabilities ?? [],
     module.desired.grants?.ui ?? [],
+    module.desired.grants?.hooks ?? emptyHookCapabilityGrant(),
     module.requestedCapabilities?.['composer.submitTransform'] === true,
   ])
 }

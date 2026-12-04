@@ -731,6 +731,7 @@ export type RegisteredClientBackground = ClientBackgroundDefinition & {
 }
 
 export type ClientExtensionActivationContext = {
+  hooks: ExtensionHookHostApi
   /** Loom Script configuration captured at explicit activation/refresh; absent for ordinary extensions. */
   readonly scriptSettings?: Readonly<Record<string, string | number | boolean>>
   styles: { register(contributionId: string, activate: ClientStyleFactory): ExtensionRegistrationHandle }

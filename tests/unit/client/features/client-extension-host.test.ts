@@ -50,6 +50,75 @@ describe('Client Extension Host', () => {
     } finally { await host.dispose() }
   })
 
+  it('registers and invokes a Client observe Hook through the Client Host context', async () => {
+    const rendererHost = createClientRendererHost()
+    const pkg = extensionPackage()
+    const definition = {
+      id: 'example.client.observed',
+      version: 1,
+      mode: 'observe' as const,
+      title: 'Observed',
+      stability: 'experimental' as const,
+      visibility: 'public' as const,
+      invocableBy: 'owner' as const,
+      inputSchema: {
+        type: 'object',
+        properties: { value: { type: 'integer' } },
+        required: ['value'],
+        additionalProperties: false,
+      },
+      observationMode: 'sequential' as const,
+    }
+    pkg.modules[0]!.contributions = {
+      hookPoints: [definition],
+      hookHandlers: [{ hookId: definition.id, version: 1, key: 'observer' }],
+    }
+    pkg.modules[0]!.desired.grants = {
+      hooks: {
+        handle: ['example.client.*'],
+        invoke: ['example.client.*'],
+        define: ['example.client.*'],
+      },
+    }
+    let context!: ClientExtensionActivationContext
+    let invocation: unknown
+    const received: unknown[] = []
+    const host = createClientExtensionHost({
+      rendererHost,
+      data: createUnavailableClientExtensionDataApi(),
+      loadModule: async () => ({ activate: async value => {
+        context = value
+        value.hooks.define(definition)
+        value.hooks.register({
+          hookId: definition.id,
+          version: 1,
+          key: 'observer',
+          handler: payload => { received.push(payload) },
+        })
+        invocation = await value.hooks.invoke({
+          hookId: definition.id,
+          version: 1,
+          payload: { value: 3 },
+        })
+      } }),
+    })
+    try {
+      await host.reconcile([pkg])
+      expect(received).toEqual([{ value: 3 }])
+      expect(invocation).toMatchObject({
+        status: 'completed',
+        handlers: [{ handlerKey: 'observer', status: 'completed' }],
+      })
+      expect(host.diagnostics()).toEqual([])
+      await host.dispose()
+      await expect(context.hooks.invoke({
+        hookId: definition.id,
+        version: 1,
+        payload: { value: 4 },
+      })).rejects.toThrow()
+    } finally { await host.dispose() }
+  })
+
   it('blocks Timeline State in preview and rejects reads completing after returning to preview', async () => {
     const rendererHost = createClientRendererHost()
     const target = { scope: 'timeline' as const, timelineId: 'story', branchId: 'main' }

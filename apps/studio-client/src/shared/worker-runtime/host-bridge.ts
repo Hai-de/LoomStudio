@@ -1,5 +1,9 @@
 import type {
-  ClientExtensionActivationContext, ClientHistorySource, ClientStateTarget, ExtensionEntityRef,
+  ClientExtensionActivationContext, ClientHistorySource, ClientStateTarget,
+  ExtensionEntityRef, ExtensionHookDefineOptions, ExtensionHookDefinition,
+  ExtensionHookHandler, ExtensionHookHandlerContext,
+  ExtensionHookInvokeInput, ExtensionHookInvocationResult, ExtensionHookListInput,
+  ExtensionHookRegistrationInput,
   ExtensionLogFields, ExtensionLogQuery, ExtensionRegistrationHandle, ExtensionStorageScope, JsonValue,
 } from '@loom-studio/extension-sdk'
 import { isFrameRecord, serveFrameRequests } from '../iframe-runtime/frame-channel.js'
@@ -15,6 +19,7 @@ function string(value: unknown): string {
   return value
 }
 function optionalString(value: unknown): string | undefined { return value === undefined ? undefined : string(value) }
+function optionalNumber(value: unknown): number | undefined { return value === undefined ? undefined : typeof value === 'number' && Number.isFinite(value) ? value : (() => { throw invalid() })() }
 function json(value: unknown, ancestors = new Set<object>()): JsonValue {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -71,6 +76,15 @@ function level(value: unknown): 'debug' | 'info' | 'warn' | 'error' {
 export function createWorkerHostBridge(port: MessagePort, context: ClientExtensionActivationContext) {
   let disposed = false
   const subscriptions = new Map<string, ExtensionRegistrationHandle>()
+  const hookHandles = new Map<string, ExtensionRegistrationHandle>()
+  const remoteHookInvocations = new Map<string, {
+    finish(error?: Error): void
+    timer: ReturnType<typeof setTimeout>
+    signal: AbortSignal
+    abort(): void
+    requestId: string
+  }>()
+  let nextHookHandleId = 1
   const diagnostic = (error: unknown) => context.logger.error('Worker context bridge failed', { error: error instanceof Error ? error.message : String(error) })
   function active() { if (disposed || context.signal.aborted) throw disposedError() }
   function emit(id: string, value: unknown, error?: string) {
@@ -91,6 +105,82 @@ export function createWorkerHostBridge(port: MessagePort, context: ClientExtensi
     }
     subscriptions.set(id, handle)
   }
+  function storeHookHandle(handle: ExtensionRegistrationHandle): string {
+    const id = `worker-hook-${nextHookHandleId++}`
+    hookHandles.set(id, handle)
+    return id
+  }
+
+  async function releaseHookHandle(id: string): Promise<void> {
+    const handle = hookHandles.get(id)
+    hookHandles.delete(id)
+    await handle?.dispose()
+  }
+
+  async function invokeRemoteHook(
+    handlerKey: string,
+    payload: JsonValue,
+    handlerContext: ExtensionHookHandlerContext,
+  ): Promise<void> {
+    active()
+    await new Promise<void>((resolve, reject) => {
+      const requestId = crypto.randomUUID()
+      let settled = false
+      const finish = (error?: Error) => {
+        if (settled) return
+        settled = true
+        const pending = remoteHookInvocations.get(requestId)
+        if (pending) {
+          clearTimeout(pending.timer)
+          pending.signal.removeEventListener('abort', pending.abort)
+          remoteHookInvocations.delete(requestId)
+        }
+        if (error) reject(error)
+        else resolve()
+      }
+      const abort = () => {
+        try { port.postMessage({ type: 'loom:hook.cancel', requestId }) } catch { /* The port may already be closed. */ }
+        finish(disposedError())
+      }
+      const timer = setTimeout(() => finish(new Error('Worker Hook handler timed out')), 10_000)
+      remoteHookInvocations.set(requestId, { finish, timer, signal: handlerContext.signal, abort, requestId })
+      handlerContext.signal.addEventListener('abort', abort, { once: true })
+      if (handlerContext.signal.aborted) {
+        abort()
+        return
+      }
+      const invocation = {
+        hookId: handlerContext.hookId,
+        hookVersion: handlerContext.hookVersion,
+        hookRuntime: handlerContext.hookRuntime,
+        mode: handlerContext.mode,
+        invocationId: handlerContext.invocationId,
+        caller: handlerContext.caller,
+        handler: {
+          ...handlerContext.handler,
+          runtime: 'client-worker' as const,
+        },
+        ...(handlerContext.metadata ? { metadata: handlerContext.metadata } : {}),
+      }
+      try {
+        port.postMessage({ type: 'loom:hook.invoke', requestId, handlerKey, payload, invocation })
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)))
+      }
+    })
+  }
+
+  function receiveHookMessage(event: MessageEvent): void {
+    const message: unknown = event.data
+    if (disposed || !isFrameRecord(message) || message.type !== 'loom:hook.result') return
+    if (typeof message.requestId !== 'string') return
+    const pending = remoteHookInvocations.get(message.requestId)
+    if (!pending) return
+    pending.finish(message.ok === true
+      ? undefined
+      : new Error(typeof message.error === 'string' ? message.error : 'Worker Hook handler failed'))
+  }
+
   async function dispatch(method: string, raw: unknown): Promise<unknown> {
     active()
     switch (method) {
@@ -169,6 +259,44 @@ export function createWorkerHostBridge(port: MessagePort, context: ClientExtensi
         const p = record(raw)
         return context.history.extract({ source: source(p.source), phase: p.phase === undefined ? undefined : phase(p.phase), extractorId: string(p.extractorId) })
       }
+      case 'hooks.define': {
+        const p = record(raw)
+        const definition = json(p.definition) as unknown as ExtensionHookDefinition
+        const options = p.options === undefined ? undefined : json(p.options) as unknown as ExtensionHookDefineOptions
+        return storeHookHandle(context.hooks.define(definition, options))
+      }
+      case 'hooks.register': {
+        const p = record(raw)
+        const key = string(p.key)
+        const handler: ExtensionHookHandler = async (payload, handlerContext) => {
+          await invokeRemoteHook(key, payload, handlerContext)
+        }
+        const registration = {
+          hookId: string(p.hookId),
+          version: typeof p.version === 'number' && Number.isInteger(p.version) ? p.version : (() => { throw invalid() })(),
+          key,
+          handler,
+          ...(p.suggestedOrder === undefined ? {} : { suggestedOrder: optionalNumber(p.suggestedOrder)! }),
+          ...(p.metadata === undefined ? {} : { metadata: json(p.metadata) as import('@loom-studio/shared').JsonObject }),
+        } satisfies ExtensionHookRegistrationInput
+        return storeHookHandle(context.hooks.register(registration))
+      }
+      case 'hooks.invoke': {
+        const p = record(raw)
+        return context.hooks.invoke(json(p) as unknown as ExtensionHookInvokeInput) as Promise<ExtensionHookInvocationResult>
+      }
+      case 'hooks.list': {
+        const p = raw === undefined ? undefined : json(raw) as unknown as ExtensionHookListInput
+        return context.hooks.list(p)
+      }
+      case 'hooks.diagnostic': {
+        const p = record(raw)
+        const fields: ExtensionLogFields = { event: 'hook.diagnostic' }
+        if (p.details !== undefined) fields.data = json(p.details) as import('@loom-studio/shared').JsonObject
+        context.logger.error(string(p.message ?? 'Worker Hook diagnostic'), fields)
+        return undefined
+      }
+      case 'hook.handle.dispose': return releaseHookHandle(string(raw))
       case 'rpc.call': {
         const p = record(raw)
         return context.rpc.call(string(p.method), p.params === undefined ? undefined : json(p.params))
@@ -184,14 +312,19 @@ export function createWorkerHostBridge(port: MessagePort, context: ClientExtensi
     },
     onInvalidMessage: () => diagnostic(new Error('Invalid Worker request envelope')),
   })
+  port.addEventListener('message', receiveHookMessage)
   function dispose() {
     if (disposed) return
     disposed = true
     server.dispose()
+    port.removeEventListener('message', receiveHookMessage)
     context.signal.removeEventListener('abort', dispose)
+    for (const pending of remoteHookInvocations.values()) pending.finish(disposedError())
+    remoteHookInvocations.clear()
     // Revoke future/queued bridge work immediately. Already-issued host side effects cannot be undone.
     try { port.postMessage({ type: 'loom:ctx.disposed' }) } catch (error) { diagnostic(error) }
     for (const id of subscriptions.keys()) void release(id).catch(diagnostic)
+    for (const id of hookHandles.keys()) void releaseHookHandle(id).catch(diagnostic)
   }
   context.signal.addEventListener('abort', dispose, { once: true })
   if (context.signal.aborted) dispose()

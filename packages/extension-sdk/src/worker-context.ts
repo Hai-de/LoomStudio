@@ -5,6 +5,7 @@ import type {
   ExtensionConfigEntry,
   ExtensionRegistrationHandle,
   ExtensionStorageScope,
+  WorkerExtensionHookHostApi,
 } from './index.js'
 import type { ExtensionTimelineTarget } from './timeline.js'
 
@@ -12,6 +13,7 @@ import type { ExtensionTimelineTarget } from './timeline.js'
 export type WorkerExtensionActivationContext = Pick<ClientExtensionActivationContext,
   'extension' | 'scriptSettings' | 'signal' | 'logger' | 'notifications' | 'tokens' | 'logs' | 'records' | 'history' | 'rpc'
 > & {
+  hooks: WorkerExtensionHookHostApi
   timeline: { getTarget(): Promise<Readonly<ExtensionTimelineTarget> | undefined> }
   assets: { url(assetId: string): Promise<string> }
   files: { url(path: string): Promise<string> }

@@ -5,6 +5,11 @@ import type {
   ClientCommandDeclaration,
   ClientComposerTransformContribution,
   ExtensionAgentToolContribution,
+  ExtensionDynamicHookHandlerContribution,
+  ExtensionDynamicHookPointContribution,
+  ExtensionHookCapabilityGrant,
+  ExtensionHookHandlerContribution,
+  ExtensionHookPointContribution,
   ExtensionPromptResourceContribution,
   ExtensionSettingContribution,
   ExtensionTextExtractorContribution,
@@ -96,12 +101,14 @@ export type ManagedExtensionModule = {
   requestedEventCapabilities?: import('@loom-studio/extension-sdk').EventCapabilityCategory[]
   requestedAssetCapabilities?: Array<'assets.read' | 'assets.publish'>
   requestedUiCapabilities?: Array<'ui.notify'>
+  requestedHookCapabilities?: ExtensionHookCapabilityGrant
   desired: {
     enabled: boolean
     grants?: Record<string, ClientJsonValue> & {
       ui?: Array<'ui.notify'>
       'events.subscribe'?: import('@loom-studio/extension-sdk').EventCapabilityCategory[]
       assets?: Array<'assets.read' | 'assets.publish'>
+      hooks?: { handle: string[]; invoke: string[]; define: string[] }
     }
     updatedAt?: string
   }
@@ -110,6 +117,10 @@ export type ManagedExtensionModule = {
     commands?: ClientCommandDeclaration[]
     actions?: ClientActionPlacement[]
     composerTransforms?: ClientComposerTransformContribution[]
+    hookPoints?: ExtensionHookPointContribution[]
+    hookHandlers?: ExtensionHookHandlerContribution[]
+    dynamicHookHandlers?: ExtensionDynamicHookHandlerContribution[]
+    dynamicHookPoints?: ExtensionDynamicHookPointContribution[]
     [key: string]: unknown
   }
   runtime?: ClientJsonValue

@@ -15,7 +15,7 @@ import {
   studioReservedNamespaces,
 } from './types.js'
 import { isRecord } from '@loom-studio/shared'
-import { assertExtensionHookId, extensionHookSelectorMatches, isExtensionHookSelector, readExtensionHookSelectors } from './hook-validation.js'
+import { assertExtensionHookId, extensionHookSelectorMatches, isExtensionHookSelector, readExtensionHookSelectors } from '@loom-studio/extension-sdk'
 
 const clientActionSurfaces = ['composer.quick-actions', 'extension.workbench.actions', 'stage.header.actions'] as const
 

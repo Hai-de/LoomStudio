@@ -25,7 +25,7 @@ import {
   type ExtensionRegistrationHandle,
   type ExtensionInstallationTarget,
 } from '@loom-studio/extension-sdk'
-import { assertExtensionHookId, extensionHookSelectorMatches } from './hook-validation.js'
+import { assertExtensionHookId, extensionHookSelectorMatches } from '@loom-studio/extension-sdk'
 
 export type ServerHookOwner = {
   packageId: string

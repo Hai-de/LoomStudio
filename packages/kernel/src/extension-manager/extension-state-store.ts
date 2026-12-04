@@ -6,7 +6,7 @@ import {
   type ExtensionInstallationTarget,
 } from '@loom-studio/extension-sdk'
 import { isRecord } from '@loom-studio/shared'
-import { isExtensionHookSelector } from '../extension-host/hook-validation.js'
+import { isExtensionHookSelector } from '@loom-studio/extension-sdk'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import type { DataCommitOperation, SqliteDataEngine } from '../data-engine/index.js'
