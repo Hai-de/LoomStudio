@@ -1,7 +1,15 @@
 export type { ResourceSourceKind, ResourceSourceReference, ResourceSourceCandidate, ResourceSourceAdapter, ResourceDistribution } from './resource-sources.js'
 export type * from './agent-tasks.js'
+export type * from './agent-tool-approval.js'
+export type * from './history.js'
+export * from './hooks.js'
 export type * from './worker-context.js'
+export type { ExtensionRegistrationHandle } from './registration.js'
 import type { ExtensionAgentTaskCreate, ExtensionAgentTaskInvoke, ExtensionAgentTaskResult, ExtensionAgentTaskSnapshot, ExtensionAgentTaskProgress } from './agent-tasks.js'
+import type { ExtensionAgentToolInput, ExtensionAgentToolRegistrationOptions } from './agent-tool-approval.js'
+import type { ExtensionHistorySource } from './history.js'
+import type { ExtensionHookCapabilityRequest, ExtensionHookRuntimeContributions } from './hooks.js'
+import type { ExtensionRegistrationHandle } from './registration.js'
 export type { ExtensionNarrativeSource, ExtensionNarrativeRead, ExtensionNarrativeSnapshot, ExtensionNarrativeActivity, ExtensionReadonlyFiles, ExtensionRecordArchive } from './narrative-work.js'
 import type { ClientStyleFactory, ExtensionStyleContribution } from './styles.js'
 export * from './styles.js'
@@ -693,9 +701,7 @@ export type ClientStateSnapshot = {
   createdAt: string
 }
 
-export type ClientHistorySource =
-  | { kind: 'narrative'; timelineId: string; branchId: string }
-  | { kind: 'agent-session'; sessionId: string; headEntryId?: string }
+export type ClientHistorySource = ExtensionHistorySource
 
 export type ClientExtensionLogger = ExtensionLogWriter
 
@@ -822,7 +828,7 @@ export type ExtensionRuntimeContributions = {
   composerTransforms?: ClientComposerTransformContribution[]
   aiProviders?: Array<{ id: string }>
   agentToolHandlers?: Array<{ toolId: string }>
-}
+} & ExtensionHookRuntimeContributions
 
 export type ExtensionPromptResourceKind = 'preset' | 'lore' | 'logic' | 'runtime' | 'history' | 'prompt'
 
@@ -943,8 +949,9 @@ export type ExtensionModuleManifest = {
     'state.write'?: boolean
     'state.processContent'?: boolean
     'ui.notify'?: boolean
+    'history.read'?: boolean
     [key: string]: JsonValue | undefined
-  }
+  } & ExtensionHookCapabilityRequest
   contributes?: ExtensionRuntimeContributions
 }
 
@@ -1000,10 +1007,6 @@ export type ExtensionModuleIdentity = {
 
 export type ExtensionInstanceIdentity = ExtensionPackageIdentity & ExtensionModuleIdentity & {
   instanceId: string
-}
-
-export type ExtensionRegistrationHandle = {
-  dispose(): void | Promise<void>
 }
 
 /** RPC context is host-owned; an extension cannot widen its identity or grants through params. */
@@ -1301,7 +1304,11 @@ export type ExtensionActivationContext = {
     subscribe(input: ExtensionStateSubscription, handler: (event: ExtensionStateChangeEvent) => void | Promise<void>): ExtensionRegistrationHandle
   }
   agentTools: {
-    register(toolId: string, handler: ExtensionAgentToolHandler): ExtensionRegistrationHandle
+    register(
+      toolId: string,
+      handler: ExtensionAgentToolHandler,
+      options?: ExtensionAgentToolRegistrationOptions,
+    ): ExtensionRegistrationHandle
   }
   documents: {
     get<T = JsonValue>(id: string): Promise<DocumentRecord<T> | null>
@@ -1382,11 +1389,7 @@ export type ExtensionActivationContext = {
   }
 }
 
-export type ExtensionAgentToolHandlerInput = {
-  arguments?: JsonObject
-  rawInput?: string
-  transport?: 'native-function' | 'provider-custom' | 'content'
-}
+export type ExtensionAgentToolHandlerInput = ExtensionAgentToolInput
 
 export type ExtensionAgentToolHandlerContext = {
   signal: AbortSignal

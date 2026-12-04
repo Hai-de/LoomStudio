@@ -17,6 +17,7 @@ import type {
   ExtensionAssetCapability,
   ExtensionEntityRef,
   ExtensionEventDefinition,
+  ExtensionHookCapabilityGrant,
   ExtensionManifest,
   ExtensionInstallationTarget,
   ExtensionMediaAsset,
@@ -54,6 +55,7 @@ export type ExtensionModuleKind = 'extension' | 'script'
 export type ExtensionModuleCapabilityGrants = {
   events?: readonly EventCapabilityCategory[]
   assets?: readonly ExtensionAssetCapability[]
+  hooks?: ExtensionHookCapabilityGrant
 }
 
 export type ExtensionModuleSummary = {
