@@ -15,6 +15,7 @@
 | [Agent 通用触发与常驻配置](./agent-trigger-and-standing-resource-bindings-plan.md) | 待收束合同 | 通用投递、常驻引用冲突与消费入口；旧独立主接收方已退出。 |
 | [Loom Script 分发与运行](./loom-script-distribution-and-runtime-plan.md) | 部分实施 | 原生 Worker 已交付；不可变 Workspace 文件执行、采用与恢复未接通。 |
 | [CodeAct / VFS 后续](./codeact-vfs-tooling-plan.md) | 候选待收束 | Pin、持续投影与通用挂载；全局角色 Preset/Lore 作者范围已单独归档。 |
+| [宿主级扩展点 API 与 JS Extension Points](./host-extension-point-api-plan.md) | 方案与类型草案待评审 / 未实施 | 通用 Hook Contract、Server/Client/Worker dispatcher、宿主生命周期接线、应用内脚本 Record、Agent Tool 审批；细化类型见[类型设计](./host-extension-point-api-types.md)。 |
 | [扩展开发体验](./extension-developer-experience.md) | 阶段后续 | 公开 SDK/UI、自省、扩展代码脚手架与长期 Schema 策略；资源作者工具链已转入主计划。 |
 | [扩展发行与验证](./extension-module-completion-plan.md) | 发行后续 | 官方预构建/首次下载、跨平台挂载、公网发行与真实安装验收。 |
 | [Timeline Workspace 消费](./timeline-workspace-and-vfs-organization-plan.md) | 后续待收束 | 任意文件被动消费配置及恢复、世界演进默认材料；文件 UI 已交付。 |
