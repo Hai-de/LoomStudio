@@ -87,7 +87,7 @@ export type ExtensionTransformHookDefinition = ExtensionHookDefinitionBase & {
   mode: 'transform'
   /** Every transform Handler output must validate against this schema. */
   resultSchema: ExtensionHookJsonSchema
-  /** fail-open keeps the last valid payload; fail-closed aborts the invocation. */
+  /** fail-open returns a fallback result; fail-closed aborts the invocation. */
   errorPolicy: ExtensionHookErrorPolicy
   observationMode?: never
 }
@@ -294,6 +294,7 @@ type ExtensionHookInvocationResultBase = {
 
 export type ExtensionHookInvocationResult<TResult extends JsonValue = JsonValue> =
   | (ExtensionHookInvocationResultBase & { status: 'completed'; value?: TResult })
+  | (ExtensionHookInvocationResultBase & { status: 'fallback'; reason?: string })
   | (ExtensionHookInvocationResultBase & { status: 'skipped'; reason?: string })
   | (ExtensionHookInvocationResultBase & { status: 'denied'; reason?: string })
   | (ExtensionHookInvocationResultBase & { status: 'no_handler' })
