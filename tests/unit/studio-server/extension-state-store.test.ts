@@ -112,6 +112,52 @@ describe('Extension State Store capability persistence', () => {
     expect(reloaded.get('example.state', 'server')).toEqual({ ...input, updatedAt })
   })
 
+  it('round-trips Hook capability grants through a fresh store', async () => {
+    const store = createExtensionStateStore({ filename, now: () => updatedAt })
+    await store.load()
+    const input: Omit<ExtensionModuleDesiredState, 'updatedAt'> = {
+      enabled: true,
+      grantedEventCapabilities: [],
+      grantedAssetCapabilities: [],
+      grantedHookCapabilities: {
+        handle: ['loom.*', 'example.provider.*'],
+        invoke: ['example.provider.*'],
+        define: ['example.hooks.*'],
+      },
+      grantedUiCapabilities: [],
+    }
+
+    await expect(store.set('example.hooks', 'server', input)).resolves.toEqual({ ...input, updatedAt })
+
+    const reloaded = createExtensionStateStore({ filename, now: () => updatedAt })
+    await reloaded.load()
+    expect(reloaded.get('example.hooks', 'server')).toEqual({ ...input, updatedAt })
+  })
+
+  it('rejects persisted Hook grants with invalid selectors', async () => {
+    await writeFile(filename, JSON.stringify({
+      version: 3,
+      packages: {
+        'example.hooks': {
+          modules: {
+            server: {
+              enabled: true,
+              grants: {
+                'events.subscribe': [],
+                assets: [],
+                hooks: { handle: ['not a selector'], invoke: [], define: [] },
+              },
+              updatedAt,
+            },
+          },
+        },
+      },
+    }))
+    const store = createExtensionStateStore({ filename, now: () => updatedAt })
+
+    await expect(store.load()).rejects.toThrow('Invalid Hook handle grants: example.hooks/server')
+  })
+
   it.each([
     { label: 'unknown category', grants: ['state', 'unknown'] },
     { label: 'non-string category', grants: ['state', 1] },

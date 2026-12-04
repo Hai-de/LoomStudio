@@ -383,6 +383,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             mode: options.runtimeMode ?? 'development',
             grantEventCapabilities: (manifest, moduleManifest, target) => extensionManager.getGrantedEventCapabilities(manifest.id, moduleManifest.id, target),
             grantAssetCapabilities: (manifest, moduleManifest, target) => extensionManager.getGrantedAssetCapabilities(manifest.id, moduleManifest.id, target),
+            grantHookCapabilities: (manifest, moduleManifest, target) => extensionManager.getGrantedHookCapabilities(manifest.id, moduleManifest.id, target),
             assetScratchRoot: localPaths.extensionCacheRoot,
             canAccessAsset: (asset, target, consumer) => canExtensionConsumeAsset(documents, asset, target, consumer),
             ...createExtensionApplicationAdapter({

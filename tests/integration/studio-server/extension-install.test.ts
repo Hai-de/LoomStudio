@@ -45,6 +45,105 @@ describe('Studio Server Extension Package install lifecycle', () => {
     } finally { await server.close() }
   })
 
+  it('persists Hook grants and dispatches a declared server Hook after restart', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'loom-extension-hooks-'))
+    temporaryDirectories.push(root)
+    const sourceDirectory = await writeTestPackage(root)
+    const manifestPath = join(sourceDirectory, 'manifest.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    const hookPoint = {
+      id: 'example.installed.observed',
+      version: 1,
+      mode: 'observe',
+      title: 'Observed',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: {
+        type: 'object',
+        properties: { value: { type: 'integer' } },
+        required: ['value'],
+        additionalProperties: false,
+      },
+      observationMode: 'sequential',
+    }
+    const serverModule = manifest.modules.find((module: { id: string }) => module.id === 'server')
+    serverModule.capabilities = {
+      'assets.publish': true,
+      'hooks.define': ['example.installed.*'],
+      'hooks.handle': ['example.installed.*'],
+      'hooks.invoke': ['example.installed.*'],
+    }
+    serverModule.contributes.rpc.push({ name: 'example.installed.hookStatus' })
+    serverModule.contributes.hookPoints = [hookPoint]
+    serverModule.contributes.hookHandlers = [{ hookId: hookPoint.id, version: 1, key: 'observer' }]
+    await writeFile(manifestPath, JSON.stringify(manifest))
+    await writeFile(join(sourceDirectory, 'dist/index.js'), `
+const hookPoint = ${JSON.stringify(hookPoint)}
+let lastPayload
+export function activate(ctx) {
+  ctx.rpc.register('example.installed.status', () => ({ active: true }))
+  ctx.rpc.register('example.installed.hookStatus', async params => {
+    ctx.hooks.define(hookPoint)
+    ctx.hooks.register({
+      hookId: hookPoint.id,
+      version: 1,
+      key: 'observer',
+      handler: payload => { lastPayload = payload },
+    })
+    const result = await ctx.hooks.invoke({ hookId: hookPoint.id, version: 1, payload: params })
+    return { result, lastPayload }
+  })
+}
+`)
+    const localPaths = resolveLoomStudioLocalPaths({ home: join(root, 'home') })
+    const first = createStudioServer({ localPaths, extensionRootDirectory: join(root, 'empty-repository'), extensionInstalledDirectory: join(root, 'app/extensions') })
+    const firstAddress = await first.listen(0)
+    try {
+      await callRpc(firstAddress.port, 'extensions.installPackage', { sourceDirectory })
+      const enabled = await callRpc<{ module: { desired: { grants: { hooks: unknown } } } }>(firstAddress.port, 'extensions.enableModule', {
+        packageId: 'example.installed',
+        moduleId: 'server',
+        grants: { hooks: {
+          handle: ['example.installed.*'],
+          invoke: ['example.installed.*'],
+          define: ['example.installed.*'],
+        } },
+      })
+      expect(enabled.module.desired.grants.hooks).toEqual({
+        handle: ['example.installed.*'],
+        invoke: ['example.installed.*'],
+        define: ['example.installed.*'],
+      })
+      const invokeHook = () => callRpc<Record<string, unknown>>(firstAddress.port, 'extensions.invoke', {
+        packageId: 'example.installed',
+        method: 'example.installed.hookStatus',
+        params: { value: 7 },
+      })
+      await expect(invokeHook()).resolves.toMatchObject({
+        lastPayload: { value: 7 },
+        result: { status: 'completed', handlers: [{ handlerKey: 'observer', status: 'completed' }] },
+      })
+    } finally {
+      await first.close()
+    }
+
+    const second = createStudioServer({ localPaths, extensionRootDirectory: join(root, 'empty-repository'), extensionInstalledDirectory: join(root, 'app/extensions') })
+    const secondAddress = await second.listen(0)
+    try {
+      await expect(callRpc<Record<string, unknown>>(secondAddress.port, 'extensions.invoke', {
+        packageId: 'example.installed',
+        method: 'example.installed.hookStatus',
+        params: { value: 9 },
+      })).resolves.toMatchObject({
+        lastPayload: { value: 9 },
+        result: { status: 'completed', handlers: [{ handlerKey: 'observer', status: 'completed' }] },
+      })
+    } finally {
+      await second.close()
+    }
+  })
+
   it('serves a package icon whose filename starts with two dots', async () => {
     const root = await mkdtemp(join(tmpdir(), 'loom-extension-dot-icon-'))
     temporaryDirectories.push(root)

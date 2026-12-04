@@ -2,9 +2,11 @@ import {
   extensionInstallationId,
   type EventCapabilityCategory,
   type ExtensionAssetCapability,
+  type ExtensionHookCapabilityGrant,
   type ExtensionInstallationTarget,
 } from '@loom-studio/extension-sdk'
 import { isRecord } from '@loom-studio/shared'
+import { isExtensionHookSelector } from '../extension-host/hook-validation.js'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import type { DataCommitOperation, SqliteDataEngine } from '../data-engine/index.js'
@@ -38,6 +40,7 @@ export type ExtensionModuleDesiredState = {
   enabled: boolean
   grantedEventCapabilities: EventCapabilityCategory[]
   grantedAssetCapabilities: ExtensionAssetCapability[]
+  grantedHookCapabilities?: ExtensionHookCapabilityGrant
   grantedUiCapabilities?: Array<'ui.notify'>
   updatedAt: string
 }
@@ -57,6 +60,7 @@ type PersistedModuleState = {
   grants: {
     'events.subscribe': EventCapabilityCategory[]
     assets: ExtensionAssetCapability[]
+    hooks?: ExtensionHookCapabilityGrant
     ui?: Array<'ui.notify'>
   }
   updatedAt: string
@@ -331,6 +335,7 @@ export function createExtensionStateStore(options: {
         enabled: input.enabled,
         grantedEventCapabilities: [...new Set(input.grantedEventCapabilities)],
         grantedAssetCapabilities: [...new Set(input.grantedAssetCapabilities)],
+        ...(input.grantedHookCapabilities ? { grantedHookCapabilities: normalizeHookCapabilityGrant(input.grantedHookCapabilities) } : {}),
         grantedUiCapabilities: [...new Set(input.grantedUiCapabilities ?? [])],
         updatedAt,
       }
@@ -346,6 +351,7 @@ export function createExtensionStateStore(options: {
               grants: {
                 'events.subscribe': [...desired.grantedEventCapabilities],
                 assets: [...desired.grantedAssetCapabilities],
+                ...(desired.grantedHookCapabilities ? { hooks: normalizeHookCapabilityGrant(desired.grantedHookCapabilities) } : {}),
                 ui: [...(desired.grantedUiCapabilities ?? [])],
               },
               updatedAt,
@@ -542,11 +548,13 @@ function parseInstallationModules(packageId: string, modulesValue: unknown): Rec
     if (!Array.isArray(uiCapabilities) || !uiCapabilities.every(value => value === 'ui.notify')) {
       throw new Error(`Invalid UI grants: ${packageId}/${moduleId}`)
     }
+    const hookCapabilities = parseHookCapabilityGrant(entry.grants.hooks, packageId, moduleId)
     modules[moduleId] = {
       enabled: entry.enabled,
       grants: {
         'events.subscribe': [...new Set(eventCapabilities)],
         assets: [...new Set(assetCapabilities)],
+        ...(hookCapabilities ? { hooks: hookCapabilities } : {}),
         ui: [...new Set(uiCapabilities)] as Array<'ui.notify'>,
       },
       updatedAt: entry.updatedAt,
@@ -576,6 +584,7 @@ function toDesiredState(entry: PersistedModuleState): ExtensionModuleDesiredStat
     enabled: entry.enabled,
     grantedEventCapabilities: [...entry.grants['events.subscribe']],
     grantedAssetCapabilities: [...entry.grants.assets],
+    ...(entry.grants.hooks ? { grantedHookCapabilities: normalizeHookCapabilityGrant(entry.grants.hooks) } : {}),
     grantedUiCapabilities: [...(entry.grants.ui ?? [])],
     updatedAt: entry.updatedAt,
   }
@@ -583,6 +592,31 @@ function toDesiredState(entry: PersistedModuleState): ExtensionModuleDesiredStat
 
 function assertLoaded(loaded: boolean): void {
   if (!loaded) throw new Error('Extension state store has not been loaded')
+}
+
+function normalizeHookCapabilityGrant(grant: ExtensionHookCapabilityGrant): ExtensionHookCapabilityGrant {
+  return {
+    handle: [...new Set(grant.handle)],
+    invoke: [...new Set(grant.invoke)],
+    define: [...new Set(grant.define)],
+  }
+}
+
+function parseHookCapabilityGrant(value: unknown, packageId: string, moduleId: string): ExtensionHookCapabilityGrant | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) throw new Error(`Invalid Hook grants: ${packageId}/${moduleId}`)
+  const handle = readHookGrantSelectors(value.handle, packageId, moduleId, 'handle')
+  const invoke = readHookGrantSelectors(value.invoke, packageId, moduleId, 'invoke')
+  const define = readHookGrantSelectors(value.define, packageId, moduleId, 'define')
+  return { handle, invoke, define }
+}
+
+function readHookGrantSelectors(value: unknown, packageId: string, moduleId: string, key: string): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || !value.every(isExtensionHookSelector)) {
+    throw new Error(`Invalid Hook ${key} grants: ${packageId}/${moduleId}`)
+  }
+  return [...new Set(value)]
 }
 
 function isEventCapabilityCategory(value: unknown): value is EventCapabilityCategory {

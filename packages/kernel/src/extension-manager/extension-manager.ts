@@ -4,6 +4,7 @@ import {
   type ExtensionAgentToolContribution,
   type ExtensionAssetCapability,
   type ExtensionDependency,
+  type ExtensionHookCapabilityGrant,
   type ExtensionInstallationTarget,
   type ExtensionManifest,
   type ExtensionModuleManifest,
@@ -152,6 +153,7 @@ export type ServerExtensionManager = ExtensionManagementService & {
   initialize(): Promise<void>
   getGrantedEventCapabilities(packageId: string, moduleId: string, target?: ExtensionInstallationTarget): readonly EventCapabilityCategory[]
   getGrantedAssetCapabilities(packageId: string, moduleId: string, target?: ExtensionInstallationTarget): readonly ExtensionAssetCapability[]
+  getGrantedHookCapabilities(packageId: string, moduleId: string, target?: ExtensionInstallationTarget): ExtensionHookCapabilityGrant
   readPackageIcon(packageId: string, version: string): Promise<{
     bytes: Uint8Array
     mediaType: string
@@ -717,10 +719,14 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
     if (uiGrants.some(grant => grant !== 'ui.notify' || (moduleManifest.runtime !== 'client' && moduleManifest.runtime !== 'client-worker') || moduleManifest.capabilities?.[grant] !== true)) {
       throw new Error(`Extension module ${moduleKey(packageId, moduleId)} did not request a supported UI capability`)
     }
+    const hookGrants = requestedGrants?.hookCapabilities === undefined
+      ? previous.grantedHookCapabilities ?? emptyHookGrants()
+      : validateHookGrants(packageId, moduleManifest, requestedGrants.hookCapabilities)
     const desired = await options.stateStore.set(packageId, moduleId, {
       enabled: true,
       grantedEventCapabilities: eventGrants,
       grantedAssetCapabilities: assetGrants,
+      grantedHookCapabilities: hookGrants,
       grantedUiCapabilities: uiGrants,
     }, target)
 
@@ -729,7 +735,8 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
       const current = findRuntime(options.host, packageId, moduleId, target)
       if (current?.instance && (current.instance.state === 'active' || current.instance.state === 'degraded')) {
         if (sameCapabilities(previous.grantedEventCapabilities, eventGrants)
-          && sameCapabilities(previous.grantedAssetCapabilities, assetGrants)) {
+          && sameCapabilities(previous.grantedAssetCapabilities, assetGrants)
+          && sameHookGrants(previous.grantedHookCapabilities, hookGrants)) {
           runtime = current
         } else {
           runtime = await options.host.reload(packageId, moduleId, target)
@@ -751,6 +758,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
       enabled: false,
       grantedEventCapabilities: previous.grantedEventCapabilities,
       grantedAssetCapabilities: previous.grantedAssetCapabilities,
+      grantedHookCapabilities: previous.grantedHookCapabilities ?? emptyHookGrants(),
       grantedUiCapabilities: previous.grantedUiCapabilities ?? [],
     }, target)
     if (moduleManifest.runtime === 'server') await options.host.dispose(packageId, moduleId, target)
@@ -809,6 +817,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
             const grantsUnchanged = !item.grants || (
               (item.grants.eventCapabilities === undefined || sameCapabilities(previous.grantedEventCapabilities, item.grants.eventCapabilities))
               && (item.grants.assetCapabilities === undefined || sameCapabilities(previous.grantedAssetCapabilities, item.grants.assetCapabilities))
+              && (item.grants.hookCapabilities === undefined || sameHookGrants(previous.grantedHookCapabilities, item.grants.hookCapabilities))
               && (item.grants.uiCapabilities === undefined || sameCapabilities(previous.grantedUiCapabilities ?? [], item.grants.uiCapabilities)))
             const unchanged = previous.enabled === request.enabled && grantsUnchanged
               && (module.runtime !== 'server' || (request.enabled ? active : !current?.instance))
@@ -1066,7 +1075,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
             requireModule(manifest, moduleId)
             if (options.stateStore.get(manifest.id, moduleId)) continue
             await options.stateStore.set(manifest.id, moduleId, {
-              enabled: true, grantedEventCapabilities: [], grantedAssetCapabilities: [], grantedUiCapabilities: [],
+              enabled: true, grantedEventCapabilities: [], grantedAssetCapabilities: [], grantedHookCapabilities: emptyHookGrants(), grantedUiCapabilities: [],
             })
           }
           if (hasOfficialSetupStorage) {
@@ -1164,6 +1173,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
               && isDeepStrictEqual(old.module.capabilities ?? {}, module.capabilities ?? {}),
             grantedEventCapabilities: old.desired.grantedEventCapabilities.filter(grant => module.capabilities?.['events.subscribe']?.includes(grant)),
             grantedAssetCapabilities: old.desired.grantedAssetCapabilities.filter(grant => module.capabilities?.[grant] === true),
+            grantedHookCapabilities: filterHookGrants(old.desired.grantedHookCapabilities, module.capabilities),
             grantedUiCapabilities: module.capabilities?.['ui.notify'] === true ? old.desired.grantedUiCapabilities ?? [] : [],
           }, target)
           if (desired.enabled && module.runtime === 'server') await options.host.activate(input.packageId, module.id, target)
@@ -1235,6 +1245,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
           enabled: false,
           grantedEventCapabilities: desired.grantedEventCapabilities,
           grantedAssetCapabilities: desired.grantedAssetCapabilities,
+          grantedHookCapabilities: desired.grantedHookCapabilities ?? emptyHookGrants(),
           grantedUiCapabilities: desired.grantedUiCapabilities,
         })
       }
@@ -1345,6 +1356,10 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
     getGrantedAssetCapabilities: (packageId, moduleId, target) => {
       if (!initialized) return []
       return readDesiredState(options.stateStore, packageId, moduleId, target).grantedAssetCapabilities
+    },
+    getGrantedHookCapabilities: (packageId, moduleId, target) => {
+      if (!initialized) return emptyHookGrants()
+      return readDesiredState(options.stateStore, packageId, moduleId, target).grantedHookCapabilities ?? emptyHookGrants()
     },
     readCharacterPackage: packageId => {
       assertInitialized(initialized)
@@ -1470,6 +1485,59 @@ function validateAssetGrants(
   return unique
 }
 
+function emptyHookGrants(): ExtensionHookCapabilityGrant {
+  return { handle: [], invoke: [], define: [] }
+}
+
+function requestedHookGrants(moduleManifest: ExtensionModuleManifest): ExtensionHookCapabilityGrant {
+  return {
+    handle: [...(moduleManifest.capabilities?.['hooks.handle'] ?? [])],
+    invoke: [...(moduleManifest.capabilities?.['hooks.invoke'] ?? [])],
+    define: [...(moduleManifest.capabilities?.['hooks.define'] ?? [])],
+  }
+}
+
+function validateHookGrants(
+  packageId: string,
+  moduleManifest: ExtensionModuleManifest,
+  grants: ExtensionHookCapabilityGrant,
+): ExtensionHookCapabilityGrant {
+  const requested = requestedHookGrants(moduleManifest)
+  const result = {
+    handle: [...new Set(grants.handle)],
+    invoke: [...new Set(grants.invoke)],
+    define: [...new Set(grants.define)],
+  }
+  for (const key of ['handle', 'invoke', 'define'] as const) {
+    const allowed = new Set(requested[key])
+    for (const grant of result[key]) {
+      if (!allowed.has(grant)) {
+        throw new Error(`Extension module ${moduleKey(packageId, moduleManifest.id)} did not request Hook ${key} capability: ${grant}`)
+      }
+    }
+  }
+  return result
+}
+
+function sameHookGrants(left: ExtensionHookCapabilityGrant | undefined, right: ExtensionHookCapabilityGrant): boolean {
+  const normalized = left ?? emptyHookGrants()
+  return sameCapabilities(normalized.handle, right.handle)
+    && sameCapabilities(normalized.invoke, right.invoke)
+    && sameCapabilities(normalized.define, right.define)
+}
+
+function filterHookGrants(
+  grant: ExtensionHookCapabilityGrant | undefined,
+  capabilities: ExtensionModuleManifest['capabilities'],
+): ExtensionHookCapabilityGrant {
+  if (!grant) return emptyHookGrants()
+  return {
+    handle: grant.handle.filter(selector => (capabilities?.['hooks.handle'] ?? []).includes(selector)),
+    invoke: grant.invoke.filter(selector => (capabilities?.['hooks.invoke'] ?? []).includes(selector)),
+    define: grant.define.filter(selector => (capabilities?.['hooks.define'] ?? []).includes(selector)),
+  }
+}
+
 function sameCapabilities<T extends string>(left: readonly T[], right: readonly T[]): boolean {
   if (left.length !== right.length) return false
   const rightSet = new Set(right)
@@ -1575,11 +1643,17 @@ function toManagedModule(
     requestedEventCapabilities: moduleManifest.capabilities?.['events.subscribe'] ?? [],
     requestedAssetCapabilities: (['assets.read', 'assets.publish'] as const).filter(capability => moduleManifest.capabilities?.[capability] === true),
     requestedUiCapabilities: moduleManifest.capabilities?.['ui.notify'] === true ? ['ui.notify'] : [],
+    requestedHookCapabilities: requestedHookGrants(moduleManifest),
     desired: {
       enabled: desired.enabled,
       grants: {
         'events.subscribe': desired.grantedEventCapabilities,
         assets: desired.grantedAssetCapabilities,
+        hooks: {
+          handle: [...(desired.grantedHookCapabilities?.handle ?? [])],
+          invoke: [...(desired.grantedHookCapabilities?.invoke ?? [])],
+          define: [...(desired.grantedHookCapabilities?.define ?? [])],
+        },
         ui: desired.grantedUiCapabilities ?? [],
       },
       ...(desired.updatedAt ? { updatedAt: desired.updatedAt } : {}),

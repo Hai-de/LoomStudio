@@ -1,4 +1,4 @@
-import type { ExtensionBackgroundContribution, ExtensionStyleContribution } from '@loom-studio/extension-sdk'
+import type { ExtensionBackgroundContribution, ExtensionHookCapabilityGrant, ExtensionStyleContribution } from '@loom-studio/extension-sdk'
 import type { ExtensionTextTransformRuleContribution, ExtensionTextExtractorContribution, ExtensionPromptResourceContribution, ExtensionAgentToolContribution, ExtensionSettingContribution } from '@loom-studio/extension-sdk'
 import type { DiagnosticsRegistry } from './diagnostics/index.js'
 import type {
@@ -92,12 +92,14 @@ export type ManagedExtensionModule = {
   requestedEventCapabilities?: import('@loom-studio/extension-sdk').EventCapabilityCategory[]
   requestedAssetCapabilities?: Array<'assets.read' | 'assets.publish'>
   requestedUiCapabilities?: Array<'ui.notify'>
+  requestedHookCapabilities?: ExtensionHookCapabilityGrant
   desired: {
     enabled: boolean
     grants?: Record<string, JsonValue> & {
       ui?: Array<'ui.notify'>
       'events.subscribe'?: import('@loom-studio/extension-sdk').EventCapabilityCategory[]
       assets?: Array<'assets.read' | 'assets.publish'>
+      hooks?: { handle: string[]; invoke: string[]; define: string[] }
     }
     updatedAt?: string
   }
@@ -220,6 +222,7 @@ export type ExtensionModuleCapabilityGrants = {
   uiCapabilities?: Array<'ui.notify'>
   eventCapabilities?: EventCapabilityCategory[]
   assetCapabilities?: ExtensionAssetCapability[]
+  hookCapabilities?: ExtensionHookCapabilityGrant
 }
 
 export type ExtensionCharacterCatalogService = {
