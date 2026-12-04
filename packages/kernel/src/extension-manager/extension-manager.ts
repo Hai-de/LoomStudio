@@ -1519,6 +1519,10 @@ function validateHookGrants(
   return result
 }
 
+function hasHookSelectors(grant: ExtensionHookCapabilityGrant): boolean {
+  return grant.handle.length > 0 || grant.invoke.length > 0 || grant.define.length > 0
+}
+
 function sameHookGrants(left: ExtensionHookCapabilityGrant | undefined, right: ExtensionHookCapabilityGrant): boolean {
   const normalized = left ?? emptyHookGrants()
   return sameCapabilities(normalized.handle, right.handle)
@@ -1633,6 +1637,8 @@ function toManagedModule(
   runtime?: ExtensionModuleSummary,
   target?: ExtensionInstallationTarget,
 ): ManagedExtensionModule {
+  const requestedHooks = requestedHookGrants(moduleManifest)
+  const grantedHooks = desired.grantedHookCapabilities ?? emptyHookGrants()
   return {
     packageId,
     moduleId: moduleManifest.id,
@@ -1643,17 +1649,17 @@ function toManagedModule(
     requestedEventCapabilities: moduleManifest.capabilities?.['events.subscribe'] ?? [],
     requestedAssetCapabilities: (['assets.read', 'assets.publish'] as const).filter(capability => moduleManifest.capabilities?.[capability] === true),
     requestedUiCapabilities: moduleManifest.capabilities?.['ui.notify'] === true ? ['ui.notify'] : [],
-    requestedHookCapabilities: requestedHookGrants(moduleManifest),
+    ...(hasHookSelectors(requestedHooks) ? { requestedHookCapabilities: requestedHooks } : {}),
     desired: {
       enabled: desired.enabled,
       grants: {
         'events.subscribe': desired.grantedEventCapabilities,
         assets: desired.grantedAssetCapabilities,
-        hooks: {
-          handle: [...(desired.grantedHookCapabilities?.handle ?? [])],
-          invoke: [...(desired.grantedHookCapabilities?.invoke ?? [])],
-          define: [...(desired.grantedHookCapabilities?.define ?? [])],
-        },
+        ...(hasHookSelectors(grantedHooks) ? { hooks: {
+          handle: [...grantedHooks.handle],
+          invoke: [...grantedHooks.invoke],
+          define: [...grantedHooks.define],
+        } } : {}),
         ui: desired.grantedUiCapabilities ?? [],
       },
       ...(desired.updatedAt ? { updatedAt: desired.updatedAt } : {}),
