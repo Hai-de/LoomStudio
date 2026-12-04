@@ -534,7 +534,24 @@ Manifest v2 保持向后兼容。新增可选贡献与 capability。
 
 Client observe 已确定为 detached：宿主不等待 Handler，`hostWaitBudgetMs = 0`；Handler 超时只用于内部诊断和清理，不作为作者可配置项。`beforeMount`、`beforeUpdate`、`beforeSubmit` 等路径不得等待 Handler 或 Server。未来 transform/guard 再按生命周期点单独定义短预算。
 
-### 10.3 Custom Extension Hook
+### 10.3 当前已接入 Host 调用点
+
+Server：
+
+- `loom.extension.activated` / `loom.extension.disposed`：observe；
+- `loom.rpc.beforeDispatch`：guard，deny 时 RPC Handler 不执行；
+- `loom.rpc.invoked` / `loom.rpc.completed`：observe，completed 记录 success/error/denied/guard_failed；
+- `loom.document.beforeWrite`：guard，deny 时事务不启动。
+
+Client：
+
+- `loom.client.extensionActivated` / `loom.client.extensionDisposed`：observe；
+- `loom.client.renderer.mounted` / `loom.client.renderer.disposed`：observe；
+- `loom.client.command.beforeExecute`：guard，deny 时 Command Handler 不执行；
+- `loom.client.command.invoked` / `loom.client.command.completed`：observe；
+- `loom.client.notification.transform`：transform，结果通过 notification resultSchema 后显示。
+
+### 10.4 Custom Extension Hook
 
 - Extension 可以定义 `example.provider.render` 这类自定义 Hook；
 - 是否允许其他包 invoke 由 `invocableBy` 与 grant 决定；

@@ -167,7 +167,7 @@ export type ExtensionHookDefinition =
 运行期规则：
 
 - `observe` Handler 必须返回 `undefined`；
-- `transform` Handler 返回 JSON，并逐个通过 `resultSchema`；错误策略为 fail-open 时保留最后一个合法值，fail-closed 时中止；
+- `transform` Handler 返回 JSON，并逐个通过 `resultSchema`；错误策略为 fail-open 时返回 `fallback`，调用方保留原值，fail-closed 时中止；
 - `guard` Handler 返回 `{ decision: 'allow' }` 或 `{ decision: 'deny', reason?, details? }`；任一 deny 即拒绝；
 - `action` 每个 target/runtime 只允许一个 active Handler，返回 JSON 并通过 `resultSchema`；
 - `inputSchema` 必须存在并通过 Tool JSON Schema 子集验证；
@@ -382,6 +382,7 @@ type ExtensionHookInvocationResultBase = {
 
 export type ExtensionHookInvocationResult<TResult extends JsonValue = JsonValue> =
   | (ExtensionHookInvocationResultBase & { status: 'completed'; value?: TResult })
+  | (ExtensionHookInvocationResultBase & { status: 'fallback'; reason?: string })
   | (ExtensionHookInvocationResultBase & { status: 'skipped'; reason?: string })
   | (ExtensionHookInvocationResultBase & { status: 'denied'; reason?: string })
   | (ExtensionHookInvocationResultBase & { status: 'no_handler' })
@@ -392,7 +393,7 @@ export type ExtensionHookInvocationResult<TResult extends JsonValue = JsonValue>
 Invocation 结果按 mode 解释：
 
 - observe：Handler 全部完成返回 `completed`，Handler 错误只进入 outcome，不影响主流程；
-- transform：Handler 串行接收上一个输出，完成时返回 `value`；fail-open 失败时返回最后一个合法值，fail-closed 返回 `failed`；
+- transform：Handler 串行接收上一个输出，完成时返回 `value`；fail-open 失败时返回 `fallback` 并由调用方保留原值，fail-closed 返回 `failed`；
 - guard：全部 allow 返回 `completed`；任一 deny 返回 `denied` 与 reason；fail-closed 失败返回 `failed`；
 - action：唯一 Handler 完成时返回 `value`；异常或无 Handler 返回明确状态；
 - 所有结果必须带 `invocationId`，用于日志串联和 Agent Tool 反馈。
