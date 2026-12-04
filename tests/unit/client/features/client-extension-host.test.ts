@@ -1,5 +1,5 @@
 import { createUnavailableClientExtensionDataApi } from '../../../support/client/client-extension-data.js'
-import { extensionInstallationId, type ClientExtensionActivationContext, type ClientExtensionModule, type ClientStateSnapshot, type ExtensionConfigEntry } from '@loom-studio/extension-sdk'
+import { extensionInstallationId, type ClientExtensionActivationContext, type ClientExtensionModule, type ClientStateSnapshot, type ExtensionConfigEntry, type ExtensionHookDefinition } from '@loom-studio/extension-sdk'
 import { createMemoryLogSink, createRootLogger, queryExtensionLogs } from '@loom-studio/logging'
 import { describe, expect, it, vi } from 'vitest'
 import { createClientExtensionHost, type ClientExtensionDataApi, type ClientTimelineParticipation, type ManagedClientExtensionPackage } from '../../../../apps/studio-client/src/features/extension-renderers/model/client-extension-host.js'
@@ -135,6 +135,98 @@ describe('Client Extension Host', () => {
         version: 1,
         payload: { value: 4 },
       })).rejects.toThrow()
+    } finally { await host.dispose() }
+  })
+
+  it('runs Client transform, guard, and action Hook modes', async () => {
+    const rendererHost = createClientRendererHost()
+    const pkg = extensionPackage()
+    const transform: ExtensionHookDefinition = {
+      id: 'example.client.transform',
+      version: 1,
+      mode: 'transform',
+      title: 'Transform',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      resultSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      errorPolicy: 'fail-closed',
+    }
+    const guard: ExtensionHookDefinition = {
+      id: 'example.client.guard',
+      version: 1,
+      mode: 'guard',
+      title: 'Guard',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      errorPolicy: 'fail-closed',
+    }
+    const action: ExtensionHookDefinition = {
+      id: 'example.client.action',
+      version: 1,
+      mode: 'action',
+      title: 'Action',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      resultSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+      errorPolicy: 'fail-closed',
+      maxHandlers: 1,
+    }
+    pkg.modules[0]!.contributions = {
+      hookPoints: [transform, guard, action],
+      hookHandlers: [
+        { hookId: transform.id, version: 1, key: 'add', suggestedOrder: 10 },
+        { hookId: transform.id, version: 1, key: 'multiply', suggestedOrder: 20 },
+        { hookId: guard.id, version: 1, key: 'allow', suggestedOrder: 10 },
+        { hookId: guard.id, version: 1, key: 'deny', suggestedOrder: 20 },
+        { hookId: action.id, version: 1, key: 'action' },
+        { hookId: action.id, version: 1, key: 'second-action' },
+      ],
+    }
+    pkg.modules[0]!.desired.grants = { hooks: {
+      handle: ['example.client.*'],
+      invoke: ['example.client.*'],
+      define: ['example.client.*'],
+    } }
+    let transformed: unknown
+    let guarded: unknown
+    let actionResult: unknown
+    let actionSecondError: string | undefined
+    const host = createClientExtensionHost({
+      rendererHost,
+      data: createUnavailableClientExtensionDataApi(),
+      loadModule: async () => ({ activate: async ctx => {
+        ctx.hooks.define(transform)
+        ctx.hooks.register({ hookId: transform.id, version: 1, key: 'add', suggestedOrder: 10, handler: payload => ({ value: (payload as { value: number }).value + 1 }) })
+        ctx.hooks.register({ hookId: transform.id, version: 1, key: 'multiply', suggestedOrder: 20, handler: payload => ({ value: (payload as { value: number }).value * 2 }) })
+        transformed = await ctx.hooks.invoke({ hookId: transform.id, version: 1, payload: { value: 1 } })
+
+        ctx.hooks.define(guard)
+        ctx.hooks.register({ hookId: guard.id, version: 1, key: 'allow', suggestedOrder: 10, handler: () => ({ decision: 'allow' }) })
+        ctx.hooks.register({ hookId: guard.id, version: 1, key: 'deny', suggestedOrder: 20, handler: () => ({ decision: 'deny', reason: 'client policy' }) })
+        guarded = await ctx.hooks.invoke({ hookId: guard.id, version: 1, payload: { value: 1 } })
+
+        ctx.hooks.define(action)
+        ctx.hooks.register({ hookId: action.id, version: 1, key: 'action', handler: () => ({ ok: true }) })
+        try {
+          ctx.hooks.register({ hookId: action.id, version: 1, key: 'second-action', handler: () => ({ ok: false }) })
+        } catch (error) {
+          actionSecondError = error instanceof Error ? error.message : String(error)
+        }
+        actionResult = await ctx.hooks.invoke({ hookId: action.id, version: 1, payload: { value: 1 } })
+      } }),
+    })
+    try {
+      await host.reconcile([pkg])
+      expect(transformed).toMatchObject({ status: 'completed', value: { value: 4 } })
+      expect(guarded).toMatchObject({ status: 'denied', reason: 'client policy' })
+      expect(actionResult).toMatchObject({ status: 'completed', value: { ok: true } })
+      expect(actionSecondError).toContain('Hook handler limit reached (1)')
     } finally { await host.dispose() }
   })
 
