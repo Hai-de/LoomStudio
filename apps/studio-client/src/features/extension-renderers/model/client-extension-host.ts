@@ -323,6 +323,12 @@ export function createClientExtensionHost(options: {
     } else {
       logger.info('Client extension disposed', { extension, event: 'extension.disposed' })
     }
+    await dispatchClientHostHook(hookRegistry, logger, 'loom.client.extensionDisposed', record.summary.target ?? { kind: 'global' }, {
+      packageId: record.summary.packageId,
+      moduleId: record.summary.moduleId,
+      ...(record.summary.instanceId ? { instanceId: record.summary.instanceId } : {}),
+      runtime: record.runtimeKind,
+    })
   }
 
   async function activate(extensionPackage: ManagedClientExtensionPackage, module: ManagedClientExtensionModule): Promise<void> {
@@ -445,6 +451,14 @@ export function createClientExtensionHost(options: {
       }
       summaries.set(key, record.summary)
       logger.info('Client extension activation completed', { extension, event: 'extension.activation.completed', data: { outcome: record.summary.state } })
+      await dispatchClientHostHook(hookRegistry, logger, 'loom.client.extensionActivated', extensionPackage.target ?? { kind: 'global' }, {
+        packageId: extensionPackage.packageId,
+        moduleId: module.moduleId,
+        instanceId,
+        runtime: record.runtimeKind,
+        version: extensionPackage.version,
+        state: record.summary.state,
+      })
     } catch (error) {
       if (record.abortController.signal.aborted) {
         await stop(record)
@@ -1140,6 +1154,23 @@ function createActivationContext(input: {
         return true
       },
     },
+  }
+}
+
+async function dispatchClientHostHook(
+  hookRegistry: ClientHookRegistry,
+  logger: ExtensionHostLogWriter,
+  hookId: string,
+  target: ExtensionInstallationTarget,
+  payload: JsonValue,
+): Promise<void> {
+  try {
+    await hookRegistry.dispatchHost({ hookId, version: 1, payload }, { target })
+  } catch (error) {
+    logger.warn?.('Client Host Hook dispatch failed', {
+      event: 'extension.hook.dispatch_failed',
+      data: { hookId, message: error instanceof Error ? error.message : String(error) },
+    })
   }
 }
 

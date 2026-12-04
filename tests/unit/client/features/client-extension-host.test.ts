@@ -71,18 +71,23 @@ describe('Client Extension Host', () => {
     }
     pkg.modules[0]!.contributions = {
       hookPoints: [definition],
-      hookHandlers: [{ hookId: definition.id, version: 1, key: 'observer' }],
+      hookHandlers: [
+        { hookId: definition.id, version: 1, key: 'observer' },
+        { hookId: 'loom.client.extensionActivated', version: 1, key: 'lifecycle-observer' },
+      ],
     }
     pkg.modules[0]!.desired.grants = {
       hooks: {
-        handle: ['example.client.*'],
+        handle: ['example.client.*', 'loom.*'],
         invoke: ['example.client.*'],
         define: ['example.client.*'],
       },
     }
     let context!: ClientExtensionActivationContext
     let invocation: unknown
+    let hostContract: unknown
     const received: unknown[] = []
+    const lifecycle: unknown[] = []
     const host = createClientExtensionHost({
       rendererHost,
       data: createUnavailableClientExtensionDataApi(),
@@ -95,6 +100,13 @@ describe('Client Extension Host', () => {
           key: 'observer',
           handler: payload => { received.push(payload) },
         })
+        value.hooks.register({
+          hookId: 'loom.client.extensionActivated',
+          version: 1,
+          key: 'lifecycle-observer',
+          handler: payload => { lifecycle.push(payload) },
+        })
+        hostContract = (await value.hooks.list({ hookId: 'loom.client.extensionActivated' }))[0]?.contract.source
         invocation = await value.hooks.invoke({
           hookId: definition.id,
           version: 1,
@@ -105,6 +117,13 @@ describe('Client Extension Host', () => {
     try {
       await host.reconcile([pkg])
       expect(received).toEqual([{ value: 3 }])
+      expect(hostContract).toEqual({ kind: 'host', id: 'studio-client' })
+      expect(lifecycle).toEqual([expect.objectContaining({
+        packageId: 'example.client',
+        moduleId: 'client',
+        runtime: 'client',
+        state: 'active',
+      })])
       expect(invocation).toMatchObject({
         status: 'completed',
         handlers: [{ handlerKey: 'observer', status: 'completed' }],
