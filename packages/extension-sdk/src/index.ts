@@ -961,6 +961,7 @@ export type ExtensionModuleManifest = {
     'narrative.read'?: boolean
     'narrative.postprocess'?: boolean
     'credentials.use'?: boolean
+    'credentials.manage'?: boolean
     'agent.tasks'?: boolean
     'composer.submitTransform'?: boolean
     'vfs.provide'?: boolean
@@ -1221,6 +1222,11 @@ export type ExtensionStateSubscription = {
   signal?: AbortSignal
 }
 
+export type ExtensionCredentialStatus = {
+  configured: boolean
+  updatedAt?: string
+}
+
 export type ExtensionActivationContext = {
   hooks: ExtensionHookHostApi
   history: ExtensionHistoryApi
@@ -1269,6 +1275,12 @@ export type ExtensionActivationContext = {
   credentials: {
     /** Borrows a Host-managed plugin credential without returning its plaintext outside the callback. */
     use<T>(input: { key: string; scope?: ExtensionStorageScope }, operation: (value: string) => Promise<T>): Promise<T>
+    /** Requires credentials.manage. Returns metadata only; plaintext is never returned. */
+    status(input: { key: string; scope?: ExtensionStorageScope }): Promise<ExtensionCredentialStatus>
+    /** Requires credentials.manage. Stores a write-only credential. */
+    set(input: { key: string; scope?: ExtensionStorageScope }, value: string): Promise<ExtensionCredentialStatus>
+    /** Requires credentials.manage. Removes the credential and its metadata. */
+    remove(input: { key: string; scope?: ExtensionStorageScope }): Promise<ExtensionCredentialStatus>
   }
   permissions: {
     events: {

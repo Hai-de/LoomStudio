@@ -224,6 +224,24 @@ export type ExtensionHostOptions = {
     signal: AbortSignal,
     operation: (value: string) => Promise<T>,
   ): Promise<T>
+  extensionCredentialStatus?(input: {
+    packageId: string
+    target: ExtensionInstallationTarget
+    scope: ExtensionStorageScope
+    key: string
+  }): Promise<{ configured: boolean; updatedAt?: string }>
+  setExtensionCredential?(input: {
+    packageId: string
+    target: ExtensionInstallationTarget
+    scope: ExtensionStorageScope
+    key: string
+  }, value: string): Promise<{ configured: boolean; updatedAt?: string }>
+  removeExtensionCredential?(input: {
+    packageId: string
+    target: ExtensionInstallationTarget
+    scope: ExtensionStorageScope
+    key: string
+  }): Promise<{ configured: boolean; updatedAt?: string }>
   registerMacroProvider?(provider: ExtensionMacroProvider, owner: {
     isAvailable?(context: Parameters<ExtensionMacroProvider['resolve']>[0]): Promise<boolean>
     packageId: string

@@ -380,6 +380,9 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
           const extensionHost = createExtensionHost({
             resourceSourceCredentials: createSourceCredentialStore(join(localPaths.configRoot, 'source-credentials.json'), secrets),
             useExtensionCredential: (input, signal, operation) => extensionCredentials.use(input, signal, operation),
+            extensionCredentialStatus: input => extensionCredentials.status(input),
+            setExtensionCredential: (input, value) => extensionCredentials.set(input, value),
+            removeExtensionCredential: input => extensionCredentials.remove(input),
             registerResourceSource: adapter => resourceDownloads.registerAdapter({
               ...adapter,
               matches: url => url.protocol === 'https:' && adapter.links.some(link => url.hostname === link.hostname && url.pathname.startsWith(link.pathPrefix)),

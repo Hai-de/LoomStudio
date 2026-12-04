@@ -307,6 +307,63 @@ export function createContext(
           return value
         })
       },
+      status: async input => {
+        assertScopeActive(instance)
+        if (moduleManifest.capabilities?.['credentials.manage'] !== true)
+          throw new Error(`Extension module requires credentials.manage: ${moduleKey(packageManifest.id, moduleManifest.id)}`)
+        if (!options.extensionCredentialStatus) throw new Error('Extension credential management is unavailable')
+        const scope = input.scope ?? { kind: 'global' as const }
+        const workSignal = await executionSignal()
+        return instance.scope.run(async () => {
+          workSignal.throwIfAborted()
+          const result = await options.extensionCredentialStatus!({
+            packageId: packageManifest.id,
+            target: structuredClone(record.target),
+            scope: structuredClone(scope),
+            key: input.key,
+          })
+          await executionSignal()
+          return result
+        })
+      },
+      set: async (input, value) => {
+        assertScopeActive(instance)
+        if (moduleManifest.capabilities?.['credentials.manage'] !== true)
+          throw new Error(`Extension module requires credentials.manage: ${moduleKey(packageManifest.id, moduleManifest.id)}`)
+        if (!options.setExtensionCredential) throw new Error('Extension credential management is unavailable')
+        const scope = input.scope ?? { kind: 'global' as const }
+        const workSignal = await executionSignal()
+        return instance.scope.run(async () => {
+          workSignal.throwIfAborted()
+          const result = await options.setExtensionCredential!({
+            packageId: packageManifest.id,
+            target: structuredClone(record.target),
+            scope: structuredClone(scope),
+            key: input.key,
+          }, value)
+          await executionSignal()
+          return result
+        })
+      },
+      remove: async input => {
+        assertScopeActive(instance)
+        if (moduleManifest.capabilities?.['credentials.manage'] !== true)
+          throw new Error(`Extension module requires credentials.manage: ${moduleKey(packageManifest.id, moduleManifest.id)}`)
+        if (!options.removeExtensionCredential) throw new Error('Extension credential management is unavailable')
+        const scope = input.scope ?? { kind: 'global' as const }
+        const workSignal = await executionSignal()
+        return instance.scope.run(async () => {
+          workSignal.throwIfAborted()
+          const result = await options.removeExtensionCredential!({
+            packageId: packageManifest.id,
+            target: structuredClone(record.target),
+            scope: structuredClone(scope),
+            key: input.key,
+          })
+          await executionSignal()
+          return result
+        })
+      },
     },
     archives: {
       registerRecords: adapter => {
