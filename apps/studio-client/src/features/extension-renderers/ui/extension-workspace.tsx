@@ -1032,6 +1032,20 @@ function PackageControls(props: {
               : (module.desired.grants?.assets ?? []).filter(item => item !== capability) })} />
           {module.moduleId}: {capability}
         </label>)}
+        {module.desired.enabled && (['handle', 'invoke', 'define'] as const).flatMap(capability =>
+          (module.requestedHookCapabilities?.[capability] ?? []).map(selector => {
+            const current = module.desired.grants?.hooks ?? { handle: [], invoke: [], define: [] }
+            return <label key={`hooks-${capability}-${selector}`}>
+              <input type="checkbox" disabled={props.busy} checked={current[capability].includes(selector)}
+                onChange={event => void props.onGrant(module, { hookCapabilities: {
+                  ...current,
+                  [capability]: event.currentTarget.checked
+                    ? [...current[capability], selector]
+                    : current[capability].filter(item => item !== selector),
+                } })} />
+              {module.moduleId}: hooks.{capability} {selector}
+            </label>
+          }))}
       </div>)}
       {props.report?.key === key ? <div role="status">
         <p>{props.t('renderer.packageCompleted')}: {props.report.completed.join(', ') || '—'}</p>
