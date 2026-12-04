@@ -632,7 +632,7 @@ Manifest 至少包含：
 建议 Record Type：
 
 ```text
-js-extension-points.script@1
+js-extension-points.script.v1
 ```
 
 建议 data：
