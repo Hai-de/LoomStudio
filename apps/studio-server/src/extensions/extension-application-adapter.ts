@@ -354,19 +354,22 @@ export function createExtensionApplicationAdapter({
     },
     registerAgentToolHandler: (toolId, _ownerPackageId, _ownerModuleId, _ownerInstanceId, handler, approval) => agentTools.registerRuntime({
       toolId,
-      ...(approval ? { approve: async context => await approval({
-        toolId,
-        input: {
-          ...(context.invocation.arguments ? { arguments: structuredClone(context.invocation.arguments) } : {}),
-          ...(context.invocation.rawInput === undefined ? {} : { rawInput: context.invocation.rawInput }),
-          ...(context.invocation.transport === undefined ? {} : { transport: context.invocation.transport }),
-        },
-        signal: context.signal ?? new AbortController().signal,
-        requestUserApproval: async request => {
-          if (!context.requestUserApproval) return { decision: 'deny', reason: 'Tool approval UI is unavailable' }
-          return await context.requestUserApproval(request)
-        },
-      }) } : {}),
+      approve: async context => {
+        if (!approval) return { decision: 'deny', reason: 'Extension tool must declare a per-call approval handler' }
+        return await approval({
+          toolId,
+          input: {
+            ...(context.invocation.arguments ? { arguments: structuredClone(context.invocation.arguments) } : {}),
+            ...(context.invocation.rawInput === undefined ? {} : { rawInput: context.invocation.rawInput }),
+            ...(context.invocation.transport === undefined ? {} : { transport: context.invocation.transport }),
+          },
+          signal: context.signal ?? new AbortController().signal,
+          requestUserApproval: async request => {
+            if (!context.requestUserApproval) return { decision: 'deny', reason: 'Tool approval UI is unavailable' }
+            return await context.requestUserApproval(request)
+          },
+        })
+      },
       execute: async ({ invocation, signal, scope }) => {
         const target = scope?.state?.defaultTarget
         const narrativeTarget = target?.scope === 'timeline' && scope?.state?.canAccess(target)
