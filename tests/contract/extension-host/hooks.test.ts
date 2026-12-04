@@ -2,6 +2,7 @@ import { createInMemoryDiagnosticsRegistry } from '@loom-studio/kernel/diagnosti
 import { createInMemoryDocumentStore } from '@loom-studio/kernel/document-store'
 import { createExtensionHost } from '@loom-studio/kernel/extension-host'
 import type {
+  ExtensionHookDefinition,
   ExtensionHookInvocationResult,
   ExtensionRpcHandler,
   ExtensionManifest,
@@ -128,6 +129,265 @@ describe('server Extension Hook registry', () => {
       version: 1,
       payload: { value: 8 },
     })).rejects.toThrow()
+  })
+
+  it('runs transform Hooks sequentially and returns the transformed JSON value', async () => {
+    const { host } = createHookTestHost()
+    let invocation: ExtensionHookInvocationResult | undefined
+    const definition: ExtensionHookDefinition = {
+      id: 'example.mode.transform',
+      version: 1,
+      mode: 'transform',
+      title: 'Transform payload',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      resultSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      errorPolicy: 'fail-closed',
+    }
+    const manifest: ExtensionManifest = {
+      manifestVersion: 2,
+      id: 'example.mode',
+      version: '1.0.0',
+      displayName: 'Mode Hooks',
+      engines: { studio: '^0.1.0' },
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './unused.js',
+        capabilities: { 'hooks.define': ['example.mode.*'], 'hooks.handle': ['example.mode.*'], 'hooks.invoke': ['example.mode.*'] },
+        contributes: {
+          hookPoints: [definition],
+          hookHandlers: [
+            { hookId: definition.id, version: 1, key: 'add', suggestedOrder: 10 },
+            { hookId: definition.id, version: 1, key: 'multiply', suggestedOrder: 20 },
+          ],
+        },
+      }],
+    }
+    host.registerModule({
+      manifest,
+      moduleId: 'server',
+      grantCapabilities: { hooks: { define: ['example.mode.*'], handle: ['example.mode.*'], invoke: ['example.mode.*'] } },
+      load: async () => ({
+        async activate(context) {
+          context.hooks.define(definition)
+          context.hooks.register({
+            hookId: definition.id, version: 1, key: 'add', suggestedOrder: 10,
+            handler: payload => ({ value: (payload as { value: number }).value + 1 }),
+          })
+          context.hooks.register({
+            hookId: definition.id, version: 1, key: 'multiply', suggestedOrder: 20,
+            handler: payload => ({ value: (payload as { value: number }).value * 2 }),
+          })
+          invocation = await context.hooks.invoke({ hookId: definition.id, version: 1, payload: { value: 1 } })
+        },
+      }),
+    })
+    expect((await host.activate('example.mode', 'server')).state).toBe('active')
+    expect(invocation).toMatchObject({
+      status: 'completed',
+      value: { value: 4 },
+      handlers: [{ handlerKey: 'add', status: 'completed' }, { handlerKey: 'multiply', status: 'completed' }],
+    })
+  })
+
+  it('runs guard Hooks until one denies and returns the denial reason', async () => {
+    const { host } = createHookTestHost()
+    let invocation: ExtensionHookInvocationResult | undefined
+    const definition: ExtensionHookDefinition = {
+      id: 'example.mode.guard',
+      version: 1,
+      mode: 'guard',
+      title: 'Guard payload',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      errorPolicy: 'fail-closed',
+    }
+    const manifest: ExtensionManifest = {
+      manifestVersion: 2,
+      id: 'example.mode',
+      version: '1.0.0',
+      displayName: 'Mode Hooks',
+      engines: { studio: '^0.1.0' },
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './unused.js',
+        capabilities: { 'hooks.define': ['example.mode.*'], 'hooks.handle': ['example.mode.*'], 'hooks.invoke': ['example.mode.*'] },
+        contributes: {
+          hookPoints: [definition],
+          hookHandlers: [
+            { hookId: definition.id, version: 1, key: 'allow', suggestedOrder: 10 },
+            { hookId: definition.id, version: 1, key: 'deny', suggestedOrder: 20 },
+          ],
+        },
+      }],
+    }
+    host.registerModule({
+      manifest,
+      moduleId: 'server',
+      grantCapabilities: { hooks: { define: ['example.mode.*'], handle: ['example.mode.*'], invoke: ['example.mode.*'] } },
+      load: async () => ({
+        async activate(context) {
+          context.hooks.define(definition)
+          context.hooks.register({
+            hookId: definition.id, version: 1, key: 'allow', suggestedOrder: 10,
+            handler: () => ({ decision: 'allow' }),
+          })
+          context.hooks.register({
+            hookId: definition.id, version: 1, key: 'deny', suggestedOrder: 20,
+            handler: () => ({ decision: 'deny', reason: 'blocked by policy' }),
+          })
+          invocation = await context.hooks.invoke({ hookId: definition.id, version: 1, payload: { value: 7 } })
+        },
+      }),
+    })
+    expect((await host.activate('example.mode', 'server')).state).toBe('active')
+    expect(invocation).toMatchObject({
+      status: 'denied',
+      reason: 'blocked by policy',
+      handlers: [{ handlerKey: 'allow', status: 'completed' }, { handlerKey: 'deny', status: 'denied', reason: 'blocked by policy' }],
+    })
+  })
+
+  it('runs a single action Handler and rejects a second registration', async () => {
+    const { host } = createHookTestHost()
+    let invocation: ExtensionHookInvocationResult | undefined
+    let secondRegistrationError: string | undefined
+    const definition: ExtensionHookDefinition = {
+      id: 'example.mode.action',
+      version: 1,
+      mode: 'action',
+      title: 'Action service',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      resultSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+      errorPolicy: 'fail-closed',
+      maxHandlers: 1,
+    }
+    const manifest: ExtensionManifest = {
+      manifestVersion: 2,
+      id: 'example.mode',
+      version: '1.0.0',
+      displayName: 'Mode Hooks',
+      engines: { studio: '^0.1.0' },
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './unused.js',
+        capabilities: { 'hooks.define': ['example.mode.*'], 'hooks.handle': ['example.mode.*'], 'hooks.invoke': ['example.mode.*'] },
+        contributes: {
+          hookPoints: [definition],
+          hookHandlers: [
+            { hookId: definition.id, version: 1, key: 'first' },
+            { hookId: definition.id, version: 1, key: 'second' },
+          ],
+        },
+      }],
+    }
+    host.registerModule({
+      manifest,
+      moduleId: 'server',
+      grantCapabilities: { hooks: { define: ['example.mode.*'], handle: ['example.mode.*'], invoke: ['example.mode.*'] } },
+      load: async () => ({
+        async activate(context) {
+          context.hooks.define(definition)
+          context.hooks.register({ hookId: definition.id, version: 1, key: 'first', handler: () => ({ ok: true }) })
+          try {
+            context.hooks.register({ hookId: definition.id, version: 1, key: 'second', handler: () => ({ ok: false }) })
+          } catch (error) {
+            secondRegistrationError = error instanceof Error ? error.message : String(error)
+          }
+          invocation = await context.hooks.invoke({ hookId: definition.id, version: 1, payload: { value: 7 } })
+        },
+      }),
+    })
+    expect((await host.activate('example.mode', 'server')).state).toBe('active')
+    expect(secondRegistrationError).toContain('Hook handler limit reached (1)')
+    expect(invocation).toMatchObject({ status: 'completed', value: { ok: true } })
+  })
+
+  it('applies fail-open error policies for transform and guard Hooks', async () => {
+    const { host } = createHookTestHost()
+    let transformed: ExtensionHookInvocationResult | undefined
+    let guarded: ExtensionHookInvocationResult | undefined
+    const transform: ExtensionHookDefinition = {
+      id: 'example.open.transform',
+      version: 1,
+      mode: 'transform',
+      title: 'Fail-open transform',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      resultSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'], additionalProperties: false },
+      errorPolicy: 'fail-open',
+    }
+    const guard: ExtensionHookDefinition = {
+      id: 'example.open.guard',
+      version: 1,
+      mode: 'guard',
+      title: 'Fail-open guard',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'owner',
+      inputSchema: { type: 'object' },
+      errorPolicy: 'fail-open',
+    }
+    const manifest: ExtensionManifest = {
+      manifestVersion: 2,
+      id: 'example.open',
+      version: '1.0.0',
+      displayName: 'Open mode Hooks',
+      engines: { studio: '^0.1.0' },
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './unused.js',
+        capabilities: { 'hooks.define': ['example.open.*'], 'hooks.handle': ['example.open.*'], 'hooks.invoke': ['example.open.*'] },
+        contributes: {
+          hookPoints: [transform, guard],
+          hookHandlers: [
+            { hookId: transform.id, version: 1, key: 'valid', suggestedOrder: 10 },
+            { hookId: transform.id, version: 1, key: 'broken', suggestedOrder: 20 },
+            { hookId: guard.id, version: 1, key: 'broken' },
+          ],
+        },
+      }],
+    }
+    host.registerModule({
+      manifest,
+      moduleId: 'server',
+      grantCapabilities: { hooks: { define: ['example.open.*'], handle: ['example.open.*'], invoke: ['example.open.*'] } },
+      load: async () => ({
+        async activate(context) {
+          context.hooks.define(transform)
+          context.hooks.register({ hookId: transform.id, version: 1, key: 'valid', suggestedOrder: 10, handler: () => ({ value: 9 }) })
+          context.hooks.register({ hookId: transform.id, version: 1, key: 'broken', suggestedOrder: 20, handler: () => { throw new Error('transform broke') } })
+          transformed = await context.hooks.invoke({ hookId: transform.id, version: 1, payload: { value: 1 } })
+
+          context.hooks.define(guard)
+          context.hooks.register({ hookId: guard.id, version: 1, key: 'broken', handler: () => { throw new Error('guard broke') } })
+          guarded = await context.hooks.invoke({ hookId: guard.id, version: 1, payload: {} })
+        },
+      }),
+    })
+    expect((await host.activate('example.open', 'server')).state).toBe('active')
+    expect(transformed).toMatchObject({
+      status: 'completed',
+      value: { value: 9 },
+      handlers: [{ handlerKey: 'valid', status: 'completed' }, { handlerKey: 'broken', status: 'failed' }],
+    })
+    expect(guarded).toMatchObject({
+      status: 'completed',
+      handlers: [{ handlerKey: 'broken', status: 'failed' }],
+    })
   })
 
   it('dispatches built-in Host lifecycle Hooks to declared observe handlers', async () => {
@@ -394,3 +654,24 @@ describe('server Extension Hook registry', () => {
     expect(summary.instance?.state).toBe('activation_failed')
   })
 })
+
+
+function createHookTestHost(): { host: ReturnType<typeof createExtensionHost> } {
+  const documents = createInMemoryDocumentStore()
+  const diagnostics = createInMemoryDiagnosticsRegistry()
+  const host = createExtensionHost({
+    documents,
+    diagnostics,
+    callRpc: async () => { throw new Error('unused') },
+    registerRpc: (name, ownerPackageId, ownerModuleId, handler, ownerInstanceId) => ({
+      name,
+      ownerPackageId,
+      ownerModuleId,
+      handler,
+      ownerInstanceId,
+      dispose: () => undefined,
+    }),
+  })
+  activeHosts.push({ host, documents })
+  return { host }
+}

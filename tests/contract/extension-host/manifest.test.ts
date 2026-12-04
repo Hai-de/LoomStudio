@@ -53,6 +53,29 @@ describe('extension manifest contract', () => {
     expect(manifest.modules?.[0]?.contributes?.hookPoints?.[0]?.mode).toBe('observe')
     expect(manifest.modules?.[0]?.capabilities?.['history.read']).toBe(true)
 
+    const transform = {
+      id: 'example.hooks.transformed',
+      version: 1,
+      mode: 'transform',
+      title: 'Transformed',
+      stability: 'experimental',
+      visibility: 'public',
+      invocableBy: 'public',
+      inputSchema: { type: 'object' },
+      resultSchema: { type: 'object' },
+      errorPolicy: 'fail-closed',
+    } as const
+    expect(parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: { 'hooks.define': ['example.hooks.*'] },
+        contributes: { hookPoints: [transform] },
+      }],
+    }).modules?.[0]?.contributes?.hookPoints?.[0]?.mode).toBe('transform')
+
     expect(() => parseExtensionManifest({
       ...base,
       modules: [{
@@ -60,9 +83,42 @@ describe('extension manifest contract', () => {
         runtime: 'server',
         entry: './dist/server.js',
         capabilities: { 'hooks.define': ['example.hooks.*'] },
-        contributes: { hookPoints: [{ ...observe, mode: 'transform' }] },
+        contributes: { hookPoints: [{ ...transform, observationMode: 'sequential' }] },
       }],
-    })).toThrow('only support observe mode')
+    })).toThrow('observationMode is only valid for observe mode')
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: { 'hooks.define': ['example.hooks.*'] },
+        contributes: { hookPoints: [{ ...transform, mode: 'guard', resultSchema: { type: 'object' } }] },
+      }],
+    })).toThrow('Guard Hook point cannot declare resultSchema')
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: { 'hooks.define': ['example.hooks.*'] },
+        contributes: { hookPoints: [{ ...transform, mode: 'action', errorPolicy: 'fail-open', maxHandlers: 1 }] },
+      }],
+    })).toThrow('must use fail-closed errorPolicy')
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './dist/server.js',
+        capabilities: { 'hooks.define': ['example.hooks.*'] },
+        contributes: { hookPoints: [{ ...transform, mode: 'action', errorPolicy: 'fail-closed', maxHandlers: 2 }] },
+      }],
+    })).toThrow('maxHandlers must be 1')
 
     expect(() => parseExtensionManifest({
       ...base,

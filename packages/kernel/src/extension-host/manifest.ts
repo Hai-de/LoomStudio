@@ -255,9 +255,27 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
       if (hookPointIds.has(point.id)) throw new Error(`Hook point id must be unique within a module: ${point.id}`)
       hookPointIds.add(point.id)
       if (!Number.isInteger(point.version) || point.version < 1) throw new Error(`Hook point version must be a positive integer: ${point.id}`)
-      if (point.mode !== 'observe') throw new Error(`V1 Hook points only support observe mode: ${point.id}`)
-      if (point.observationMode !== 'sequential' && point.observationMode !== 'parallel') {
-        throw new Error(`Hook point observationMode is invalid: ${point.id}`)
+      const hookPointId = point.id
+      if (!['observe', 'transform', 'guard', 'action'].includes(point.mode)) throw new Error(`Hook point mode is invalid: ${hookPointId}`)
+      if (point.mode === 'observe') {
+        if (point.observationMode !== 'sequential' && point.observationMode !== 'parallel') {
+          throw new Error(`Hook point observationMode is invalid: ${hookPointId}`)
+        }
+        if ('resultSchema' in point || 'errorPolicy' in point) throw new Error(`Observe Hook point cannot declare resultSchema or errorPolicy: ${hookPointId}`)
+      } else {
+        if ('observationMode' in point) throw new Error(`Hook point observationMode is only valid for observe mode: ${hookPointId}`)
+        if (point.mode === 'guard') {
+          if ('resultSchema' in point) throw new Error(`Guard Hook point cannot declare resultSchema: ${hookPointId}`)
+        } else if (!isRecord(point.resultSchema)) {
+          throw new Error(`Hook point resultSchema must be an object: ${hookPointId}`)
+        }
+        if (point.errorPolicy !== 'fail-open' && point.errorPolicy !== 'fail-closed') {
+          throw new Error(`Hook point errorPolicy is invalid: ${hookPointId}`)
+        }
+        if (point.mode === 'action') {
+          if (point.errorPolicy !== 'fail-closed') throw new Error(`Action Hook point must use fail-closed errorPolicy: ${hookPointId}`)
+          if (point.maxHandlers !== undefined && point.maxHandlers !== 1) throw new Error(`Action Hook point maxHandlers must be 1: ${hookPointId}`)
+        }
       }
       if (typeof point.title !== 'string' || !point.title.trim() || point.title.length > 255) {
         throw new Error(`Hook point title is invalid: ${point.id}`)
@@ -267,7 +285,6 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
       if (point.visibility !== 'public' && point.visibility !== 'protected') throw new Error(`Hook point visibility is invalid: ${point.id}`)
       if (point.invocableBy !== 'owner' && point.invocableBy !== 'public') throw new Error(`Extension Hook point must be owner or public invocable: ${point.id}`)
       if (!isRecord(point.inputSchema)) throw new Error(`Hook point inputSchema must be an object: ${point.id}`)
-      if ('resultSchema' in point || 'errorPolicy' in point) throw new Error(`Observe Hook point cannot declare resultSchema or errorPolicy: ${point.id}`)
       if (point.maxHandlers !== undefined && (!Number.isInteger(point.maxHandlers) || point.maxHandlers < 1 || point.maxHandlers > 1_000)) {
         throw new Error(`Hook point maxHandlers is invalid: ${point.id}`)
       }
