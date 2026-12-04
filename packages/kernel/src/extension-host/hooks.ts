@@ -22,6 +22,7 @@ import {
   type ExtensionHookInvocationResult,
   type ExtensionHookPointContribution,
   type ExtensionHookRegistrationInput,
+  type ExtensionObserveHookDefinition,
   type ExtensionRegistrationHandle,
   type ExtensionInstallationTarget,
 } from '@loom-studio/extension-sdk'
@@ -68,8 +69,56 @@ export type ServerHookRegistry = {
   define(owner: ServerHookOwner, input: ExtensionHookDefinition, options?: ExtensionHookDefineOptions): ExtensionRegistrationHandle
   register(owner: ServerHookOwner, input: ExtensionHookRegistrationInput): ExtensionRegistrationHandle
   invoke(owner: ServerHookOwner, input: ExtensionHookInvokeInput, options?: InvocationOptions): Promise<ExtensionHookInvocationResult>
+  dispatchHost(input: ExtensionHookInvokeInput, options: { target: ExtensionInstallationTarget; signal?: AbortSignal }): Promise<ExtensionHookInvocationResult>
   list(owner: ServerHookOwner, input?: { hookId?: string; includeHandlers?: boolean }): Promise<readonly ExtensionHookDescriptor[]>
 }
+
+export const builtInServerHookDefinitions: readonly ExtensionObserveHookDefinition[] = [
+  {
+    id: 'loom.extension.activated',
+    version: 1,
+    mode: 'observe',
+    title: 'Extension activated',
+    description: 'An Extension Module instance completed activation.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+        version: { type: 'string' },
+        state: { type: 'string' },
+      },
+      required: ['packageId', 'moduleId', 'instanceId'],
+      additionalProperties: false,
+    },
+    observationMode: 'sequential',
+  },
+  {
+    id: 'loom.extension.disposed',
+    version: 1,
+    mode: 'observe',
+    title: 'Extension disposed',
+    description: 'An Extension Module instance scope was released.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+      },
+      required: ['packageId', 'moduleId'],
+      additionalProperties: false,
+    },
+    observationMode: 'sequential',
+  },
+]
 
 export function emptyHookCapabilityGrant(): ExtensionHookCapabilityGrant {
   return { handle: [], invoke: [], define: [] }
@@ -78,6 +127,14 @@ export function emptyHookCapabilityGrant(): ExtensionHookCapabilityGrant {
 export function createServerHookRegistry(): ServerHookRegistry {
   const contracts = new Map<string, RegisteredContract>()
   const handlers = new Map<string, RegisteredHandler>()
+  const hostContracts = new Map<string, ExtensionHookContract>(builtInServerHookDefinitions.map(definition => [
+    definition.id,
+    {
+      ...definition,
+      runtime: 'server',
+      source: { kind: 'host', id: 'kernel' },
+    },
+  ]))
 
   return {
     define: (owner, input, options) => {
@@ -225,9 +282,84 @@ export function createServerHookRegistry(): ServerHookRegistry {
         handlers: outcomes,
       }
     },
+    dispatchHost: async (input, options) => {
+      const invocationId = createId('hookcall')
+      const startedAt = performance.now()
+      const contract = hostContracts.get(input.hookId)
+      if (!contract || contract.version !== input.version) {
+        return failure(invocationId, input, startedAt, {
+          code: 'hook.not_found',
+          message: `Host Hook contract not found: ${input.hookId}@${input.version}`,
+        })
+      }
+      const payloadIssues = validateJsonSchemaSubset(input.payload, contract.inputSchema, { path: 'payload' })
+      if (payloadIssues.length > 0) {
+        return failure(invocationId, input, startedAt, {
+          code: 'hook.invalid_payload',
+          message: `Host Hook payload failed schema validation: ${contract.id}`,
+          details: payloadIssues,
+        })
+      }
+      const signal = options.signal ?? new AbortController().signal
+      if (signal.aborted) {
+        return failure(invocationId, input, startedAt, { code: 'hook.aborted', message: 'Host Hook invocation was aborted' })
+      }
+      const activeHandlers = [...handlers.values()]
+        .filter(handler => targetKey(handler.owner.target) === targetKey(options.target)
+          && handler.hookId === contract.id
+          && handler.hookVersion === contract.version)
+        .sort(compareHandlers)
+      if (activeHandlers.length === 0) {
+        return {
+          status: 'no_handler',
+          invocationId,
+          runtime: 'server',
+          hookId: contract.id,
+          hookVersion: contract.version,
+          durationMs: elapsed(startedAt),
+          handlers: [],
+        }
+      }
+      const caller: ExtensionHookCaller = { kind: 'host', runtime: 'server', source: 'kernel' }
+      const execute = (handler: RegisteredHandler): Promise<ExtensionHookHandlerOutcome> => executeHandler({
+        handler,
+        contract,
+        invocationId,
+        caller,
+        payload: input.payload,
+        signal,
+      })
+      const outcomes = contract.mode === 'observe' && contract.observationMode === 'parallel'
+        ? await Promise.all(activeHandlers.map(execute))
+        : await sequentially(activeHandlers, execute)
+      return {
+        status: 'completed',
+        invocationId,
+        runtime: 'server',
+        hookId: contract.id,
+        hookVersion: contract.version,
+        durationMs: elapsed(startedAt),
+        handlers: outcomes,
+      }
+    },
     list: async (owner, input = {}) => {
       assertOwnerActive(owner)
-      return [...contracts.values()]
+      const hostEntries: ExtensionHookDescriptor[] = [...hostContracts.values()]
+        .filter(contract => contract.visibility === 'public' || contract.source.kind === 'host')
+        .filter(contract => input.hookId === undefined || contract.id === input.hookId)
+        .map(contract => ({
+          contract: structuredClone(contract),
+          handlers: input.includeHandlers
+            ? [...handlers.values()]
+              .filter(handler => targetKey(handler.owner.target) === targetKey(owner.target)
+                && handler.hookId === contract.id
+                && handler.hookVersion === contract.version)
+              .sort(compareHandlers)
+              .map(handler => toHandlerDescriptor(handler, contract))
+            : [],
+          available: true,
+        }))
+      const extensionEntries: ExtensionHookDescriptor[] = [...contracts.values()]
         .filter(entry => targetKey(entry.owner.target) === targetKey(owner.target))
         .filter(entry => isContractVisible(owner, entry.contract))
         .filter(entry => input.hookId === undefined || entry.contract.id === input.hookId)
@@ -244,6 +376,7 @@ export function createServerHookRegistry(): ServerHookRegistry {
             : [],
           available: true,
         }))
+      return [...hostEntries, ...extensionEntries]
     },
   }
 }

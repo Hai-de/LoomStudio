@@ -129,6 +129,70 @@ describe('server Extension Hook registry', () => {
     })).rejects.toThrow()
   })
 
+  it('dispatches built-in Host lifecycle Hooks to declared observe handlers', async () => {
+    const documents = createInMemoryDocumentStore()
+    const diagnostics = createInMemoryDiagnosticsRegistry()
+    const host = createExtensionHost({
+      documents,
+      diagnostics,
+      callRpc: async () => { throw new Error('unused') },
+      registerRpc: (name, ownerPackageId, ownerModuleId, handler, ownerInstanceId) => ({
+        name,
+        ownerPackageId,
+        ownerModuleId,
+        handler,
+        ownerInstanceId,
+        dispose: () => undefined,
+      }),
+    })
+    activeHosts.push({ host, documents })
+    const observed: JsonValue[] = []
+    const manifest: ExtensionManifest = {
+      manifestVersion: 2,
+      id: 'example.lifecycle-hook',
+      version: '1.0.0',
+      displayName: 'Lifecycle Hook',
+      engines: { studio: '^0.1.0' },
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './unused.js',
+        capabilities: { 'hooks.handle': ['loom.*'] },
+        contributes: {
+          hookHandlers: [{ hookId: 'loom.extension.activated', version: 1, key: 'lifecycle-observer' }],
+        },
+      }],
+    }
+    host.registerModule({
+      manifest,
+      moduleId: 'server',
+      grantCapabilities: { hooks: { handle: ['loom.*'], invoke: [], define: [] } },
+      load: async () => ({
+        async activate(context) {
+          context.hooks.register({
+            hookId: 'loom.extension.activated',
+            version: 1,
+            key: 'lifecycle-observer',
+            handler: payload => { observed.push(payload) },
+          })
+          const contracts = await context.hooks.list({ hookId: 'loom.extension.activated' })
+          expect(contracts).toHaveLength(1)
+          expect(contracts[0]?.contract.source).toEqual({ kind: 'host', id: 'kernel' })
+        },
+      }),
+    })
+
+    const summary = await host.activate('example.lifecycle-hook', 'server')
+    expect(summary.state).toBe('active')
+    expect(observed).toEqual([{
+      packageId: 'example.lifecycle-hook',
+      moduleId: 'server',
+      instanceId: expect.any(String),
+      version: '1.0.0',
+      state: 'active',
+    }])
+  })
+
   it('exposes read-only Server History with installation Target provenance', async () => {
     const documents = createInMemoryDocumentStore()
     const diagnostics = createInMemoryDiagnosticsRegistry()

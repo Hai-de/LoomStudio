@@ -1,4 +1,4 @@
-import { createId } from '@loom-studio/shared'
+import { createId, type JsonValue } from '@loom-studio/shared'
 import { extensionInstallationId, type ExtensionInstallationTarget } from '@loom-studio/extension-sdk'
 import {
   type ExtensionHost,
@@ -108,7 +108,11 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
     reload: async (packageId, moduleId, target = { kind: 'global' }) => {
       const record = records.get(installedModuleKey(packageId, moduleId, target))
       if (!record) throw new Error(`Extension module not found: ${moduleKey(packageId, moduleId)}`)
+      const instanceId = record.instance?.instanceId
       await stopInstance(record, options)
+      await dispatchHostHook(hookRegistry, options, 'loom.extension.disposed', target, {
+        packageId, moduleId, ...(instanceId ? { instanceId } : {}),
+      })
       return activateRecord(packageId, moduleId, records, options, target, hookRegistry)
     },
 
@@ -116,10 +120,14 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
       const key = moduleKey(packageId, moduleId)
       const record = records.get(installedModuleKey(packageId, moduleId, target))
       if (!record) return
+      const instanceId = record.instance?.instanceId
       try {
         await stopInstance(record, options)
       } finally {
         record.state = 'disabled'
+        await dispatchHostHook(hookRegistry, options, 'loom.extension.disposed', target, {
+          packageId, moduleId, ...(instanceId ? { instanceId } : {}),
+        })
         options.logger?.info(`${key} disposed`, {
           event: 'extension.disposed',
           extension: {
@@ -142,7 +150,7 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
     },
 
     forget: async (packageId, moduleId, target = { kind: 'global' }) => {
-      await stopAndForgetRecord(packageId, moduleId, records, options, target)
+      await stopAndForgetRecord(packageId, moduleId, records, options, target, hookRegistry)
     },
 
     // Invariant: Disposes active extensions in reverse registration order; aggregates all teardown errors.
@@ -150,12 +158,18 @@ export function createExtensionHost(options: ExtensionHostOptions): ExtensionHos
       const errors: unknown[] = []
       for (const record of [...records.values()].reverse()) {
         if (!record.instance || !isLiveInstance(record.instance.state)) continue
+        const instanceId = record.instance.instanceId
         try {
           await stopInstance(record, options)
         } catch (error) {
           errors.push(error)
         }
         record.state = 'disabled'
+        await dispatchHostHook(hookRegistry, options, 'loom.extension.disposed', record.target, {
+          packageId: record.packageManifest.id,
+          moduleId: record.moduleManifest.id,
+          instanceId,
+        })
       }
       if (errors.length > 0) throw new AggregateError(errors, 'One or more extensions failed to dispose')
     },
@@ -181,14 +195,19 @@ async function stopAndForgetRecord(
   records: Map<string, ExtensionModuleRecord>,
   options: ExtensionHostOptions,
   target: ExtensionInstallationTarget,
+  hookRegistry: ReturnType<typeof createServerHookRegistry>,
 ): Promise<void> {
   const key = installedModuleKey(packageId, moduleId, target)
   const record = records.get(key)
   if (!record) return
+  const instanceId = record.instance?.instanceId
   try {
     await stopInstance(record, options)
   } finally {
     records.delete(key)
+    await dispatchHostHook(hookRegistry, options, 'loom.extension.disposed', target, {
+      packageId, moduleId, ...(instanceId ? { instanceId } : {}),
+    })
   }
 }
 
@@ -284,6 +303,13 @@ async function activateRecord(
         detail: `state ${record.state}`,
       },
     })
+    await dispatchHostHook(hookRegistry, options, 'loom.extension.activated', target, {
+      packageId,
+      moduleId,
+      instanceId,
+      version: record.packageManifest.version,
+      state: instance.state,
+    })
   } catch (error) {
     instance.state = 'activation_failed'
     record.state = 'disabled'
@@ -323,6 +349,26 @@ const safeFailureTypes = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxErr
 
 function readSafeFailureType(error: unknown): string {
   return error instanceof Error && safeFailureTypes.has(error.name) ? error.name : 'Error'
+}
+
+async function dispatchHostHook(
+  hookRegistry: ReturnType<typeof createServerHookRegistry>,
+  options: ExtensionHostOptions,
+  hookId: string,
+  target: ExtensionInstallationTarget,
+  payload: JsonValue,
+): Promise<void> {
+  try {
+    await hookRegistry.dispatchHost({ hookId, version: 1, payload }, { target })
+  } catch (error) {
+    options.logger?.warn?.('Extension host Hook dispatch failed', {
+      event: 'extension.hook.dispatch_failed',
+      data: {
+        hookId,
+        message: error instanceof Error ? error.message : String(error),
+      },
+    })
+  }
 }
 
 function compareRecords(left: ExtensionModuleRecord, right: ExtensionModuleRecord): number {
