@@ -457,6 +457,11 @@ export type RuntimeRequestContext = {
       signal: AbortSignal,
     ) => Promise<VfsMutationDecision>
     onHistoryReadApproval?: import('./narrative/access.js').ApproveNarrativeHistory
+    onToolApproval?: (
+      request: import('@loom-studio/extension-sdk').ExtensionToolApprovalRequest,
+      context: { toolId: string; invocationId: string },
+      signal: AbortSignal,
+    ) => Promise<import('./agents/tool-registry.js').ToolApprovalDecision>
   }
 }
 
@@ -491,6 +496,14 @@ export type AgentRunEvent =
   | (AgentStreamPosition & { type: 'tool-input-delta'; runId: string; providerRunId: string; providerStep: number; toolCallId: string; toolName?: string; delta: string })
   | { type: 'mutation-approval-requested'; runId: string; requestId: string; preview: VfsMutationPreview }
   | { type: 'history-read-approval-requested'; runId: string; requestId: string; action: import('./narrative/access.js').NarrativeHistoryReadApproval }
+  | {
+      type: 'tool-approval-requested'
+      runId: string
+      requestId: string
+      toolId: string
+      invocationId: string
+      request: import('@loom-studio/extension-sdk').ExtensionToolApprovalRequest
+    }
   | { type: 'usage'; runId: string; providerRunId: string; providerStep: number; usage: NonNullable<GatewayChatResult['usage']> }
   | { type: 'completed'; runId: string; result: InvokeAgentTurnResult }
   | { type: 'suspended'; runId: string; reason?: string }

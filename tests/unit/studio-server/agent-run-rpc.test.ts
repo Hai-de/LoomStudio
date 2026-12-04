@@ -423,6 +423,49 @@ describe('application Agent Run RPC', () => {
     }
   })
 
+  it('requests and resolves a generic tool approval with its tool and invocation ids', async () => {
+    let decision: unknown
+    const runtime = makeRuntime({
+      invokeAgentTurn: async (_input: unknown, context: RuntimeRequestContext) => {
+        decision = await context.agentRun!.onToolApproval!({
+          title: 'Run a local script?',
+          message: 'Confirm the exact source hash before execution.',
+          severity: 'warning',
+        }, {
+          toolId: 'js-extension-points/authorize_script',
+          invocationId: 'invocation-tool-1',
+        }, context.abortSignal!)
+        return { runId: context.agentRun!.runId, entries: {}, mutation: {} } as never
+      },
+    })
+    const created = await handleAgentsRpc(runtime, 'application.agent.run.create', {
+      agentSessionId: 'tool-approval', input: 'Run the script.',
+    }) as { runId: string }
+    const { runId } = created
+    let event: { requestId?: string; toolId?: string; invocationId?: string; request?: unknown } | undefined
+    for (let attempt = 0; attempt < 20 && !event?.requestId; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const batch = await handleAgentsRpc(runtime, 'application.agent.run.subscribe', { runId, cursor: 0 }) as {
+        events: Array<{ type: string; requestId?: string; toolId?: string; invocationId?: string; request?: unknown }>
+      }
+      event = batch.events.find(item => item.type === 'tool-approval-requested')
+    }
+    expect(event).toMatchObject({
+      toolId: 'js-extension-points/authorize_script',
+      invocationId: 'invocation-tool-1',
+      request: { title: 'Run a local script?', severity: 'warning' },
+    })
+    const requestId = event!.requestId!
+    await expect(handleAgentsRpc(runtime, 'application.agent.run.mutation-approval', {
+      runId, requestId, allow: true,
+    })).resolves.toMatchObject({ accepted: false })
+    await expect(handleAgentsRpc(runtime, 'application.agent.run.tool-approval', {
+      runId, requestId, allow: true,
+    })).resolves.toMatchObject({ accepted: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(decision).toEqual({ decision: 'allow' })
+  })
+
   it('forwards the macro inspection target using the runtime contract', async () => {
     let received: unknown
     const runtime = makeRuntime({

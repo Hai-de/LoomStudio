@@ -400,6 +400,46 @@ describe('Agent Tool Foundation', () => {
     })
   })
 
+  it('forwards a generic user approval request through the tool approval context', async () => {
+    const request = {
+      title: 'Run script?',
+      message: 'Confirm the exact source hash before execution.',
+      severity: 'warning' as const,
+    }
+    const registry = createAgentToolRegistry(
+      [structuredTool],
+      [{
+        toolId: structuredTool.id,
+        approve: async ({ requestUserApproval }) => {
+          if (!requestUserApproval) return { decision: 'deny', reason: 'approval unavailable' }
+          return await requestUserApproval(request)
+        },
+        execute: ({ invocation, tool }) => ({
+          invocationId: invocation.id,
+          toolId: tool.id,
+          status: 'completed',
+          content: [],
+        }),
+      }],
+    )
+    const seen: unknown[] = []
+    const signal = new AbortController().signal
+    const decision = await registry.approve({
+      id: 'approval-request',
+      toolId: structuredTool.id,
+      arguments: { query: 'run' },
+    }, {
+      signal,
+      requestUserApproval: async value => {
+        seen.push(value)
+        return { decision: 'allow' }
+      },
+    })
+
+    expect(decision).toEqual({ decision: 'allow' })
+    expect(seen).toEqual([request])
+  })
+
   it('rejects missing or duplicate runtime handlers and mismatched results', async () => {
     const invocation = {
       id: 'invocation-7',

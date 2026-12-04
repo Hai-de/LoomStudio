@@ -36,6 +36,8 @@ export type AgentRunRuntime = {
   invokeAgentTurn(input: InvokeAgentTurnInput, context?: RuntimeRequestContext): Promise<InvokeAgentTurnResult>
 }
 
+type PendingApprovalEvent = Extract<AgentRunEvent, { type: 'mutation-approval-requested' | 'history-read-approval-requested' | 'tool-approval-requested' }>
+
 type AgentRun = {
   id: string
   createdAt: string
@@ -58,8 +60,8 @@ type AgentRun = {
   receivedInterjectionIds: Set<string>
   checkpoint?: NonNullable<RuntimeRequestContext['agentRun']>['continuation']
   mutationApprovals: Map<string, {
-    kind: 'mutation' | 'history-read'
-    event: Extract<AgentRunEvent, { type: 'mutation-approval-requested' | 'history-read-approval-requested' }>
+    kind: 'mutation' | 'history-read' | 'tool'
+    event: PendingApprovalEvent
     resolve: (decision: VfsMutationDecision) => void
     reject: (error: Error) => void
   }>
@@ -73,7 +75,7 @@ export type AgentRunSubscription = {
   state: AgentRun['state']
   replayExpired?: boolean
   partialEvents?: AgentRun['partialEvents']
-  pendingApprovals?: Extract<AgentRunEvent, { type: 'mutation-approval-requested' | 'history-read-approval-requested' }>[]
+  pendingApprovals?: PendingApprovalEvent[]
 }
 
 export type AgentRunService = ReturnType<typeof createAgentRunService>
@@ -180,6 +182,35 @@ export function createAgentRunService(runtime: AgentRunRuntime) {
           })
           emit(event)
         }),
+        onToolApproval: (request, toolContext, signal) => new Promise((resolve, reject) => {
+          signal.throwIfAborted()
+          const requestId = createId('tool-approval', id => run.mutationApprovals.has(id))
+          const event: AgentRunEvent = {
+            type: 'tool-approval-requested',
+            runId: id,
+            requestId,
+            toolId: toolContext.toolId,
+            invocationId: toolContext.invocationId,
+            request,
+          }
+          const abort = () => {
+            run.mutationApprovals.delete(requestId)
+            reject(new Error('Tool approval was cancelled.'))
+          }
+          signal.addEventListener('abort', abort, { once: true })
+          run.mutationApprovals.set(requestId, {
+            kind: 'tool', event,
+            resolve: decision => {
+              signal.removeEventListener('abort', abort)
+              resolve(decision)
+            },
+            reject: error => {
+              signal.removeEventListener('abort', abort)
+              reject(error)
+            },
+          })
+          emit(event)
+        }),
         onMutationApproval: (preview, signal) => new Promise((resolve, reject) => {
           signal.throwIfAborted()
           const requestId = createId('mutation-approval', id => run.mutationApprovals.has(id))
@@ -230,7 +261,7 @@ export function createAgentRunService(runtime: AgentRunRuntime) {
         result = await invoke(next)
       }
     })().catch(error => {
-      for (const pending of run.mutationApprovals.values()) pending.reject(new Error('Agent run ended before mutation approval.'))
+      for (const pending of run.mutationApprovals.values()) pending.reject(new Error('Agent run ended before pending approval.'))
       run.mutationApprovals.clear()
       const ownerDeleted = error instanceof Error && 'code' in error && error.code === 'agent.session_deleted'
       if (ownerDeleted) {
@@ -437,7 +468,7 @@ export function createAgentRunService(runtime: AgentRunRuntime) {
       run.controller!.abort(reason)
       return { runId: run.id, accepted: true, state: run.state }
     },
-    approve(runId: string, requestId: string, kind: 'history-read' | 'mutation', allow: boolean, reason?: string) {
+    approve(runId: string, requestId: string, kind: 'history-read' | 'mutation' | 'tool', allow: boolean, reason?: string) {
       const run = requireAgentRun(runs, runId)
       const pending = run.mutationApprovals.get(requestId)
       if (!pending) return { runId: run.id, requestId, accepted: false }

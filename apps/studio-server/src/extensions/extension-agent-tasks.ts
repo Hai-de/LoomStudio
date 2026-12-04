@@ -231,8 +231,13 @@ export function createExtensionAgentTasks({ runtime, documents }: { runtime: App
       signal?.throwIfAborted()
       return { snapshot, events: page.events.flatMap(progressEvents), nextCursor: page.nextCursor,
         replayExpired: page.replayExpired ?? false, ...(page.partialEvents === undefined ? {} : { partialText: page.partialEvents.filter(event => event.type === 'text-delta').map(event => event.delta).join('') }),
-        pendingApprovals: (page.pendingApprovals ?? []).flatMap(event => event.type === 'mutation-approval-requested' || event.type === 'history-read-approval-requested'
-          ? [{ requestId: event.requestId, kind: event.type === 'mutation-approval-requested' ? 'mutation' as const : 'history-read' as const }] : []), done: page.done }
+        pendingApprovals: (page.pendingApprovals ?? []).flatMap(event => {
+          const approvals: Array<{ requestId: string; kind: 'mutation' | 'history-read' | 'tool' }> = []
+          if (event.type === 'mutation-approval-requested') approvals.push({ requestId: event.requestId, kind: 'mutation' })
+          else if (event.type === 'history-read-approval-requested') approvals.push({ requestId: event.requestId, kind: 'history-read' })
+          else if (event.type === 'tool-approval-requested') approvals.push({ requestId: event.requestId, kind: 'tool' })
+          return approvals
+        }), done: page.done }
     },
     async acknowledge(owner: Owner, target: Target, sessionId: string, signal?: AbortSignal) {
       const document = await requireTask(owner, target, sessionId, signal, true)
@@ -272,7 +277,7 @@ function progressEvents(event: AgentRunEvent): ExtensionAgentTaskProgressEvent[]
     case 'usage': return [{ type: 'usage', usage: event.usage }]
     case 'transcript-appended': return event.entries.flatMap(({ entry }) => entry.kind === 'tool-invocation' || entry.kind === 'tool-result'
       ? [{ type: 'tool' as const, invocationId: entry.invocationId, toolId: entry.toolId, phase: entry.kind === 'tool-invocation' ? 'invocation' as const : 'result' as const, status: entry.status }] : [])
-    case 'mutation-approval-requested': case 'history-read-approval-requested': return [{ type: 'state', state: 'waiting-approval' }]
+    case 'mutation-approval-requested': case 'history-read-approval-requested': case 'tool-approval-requested': return [{ type: 'state', state: 'waiting-approval' }]
     case 'started': return [{ type: 'state', state: 'running' }]
     case 'completed': return [{ type: 'state', state: 'completed' }]
     case 'failed': return [{ type: 'state', state: 'failed', message: event.error.message }]

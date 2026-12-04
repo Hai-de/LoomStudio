@@ -14,6 +14,7 @@ import type {
   EventPublishIdentity,
   EventSubscriberIdentity,
   ExtensionActivationContext,
+  ExtensionAgentToolRegistrationOptions,
   ExtensionHookCaller,
   ExtensionHookDefineOptions,
   ExtensionHookDefinition,
@@ -961,7 +962,7 @@ export function createContext(
       },
     },
     agentTools: {
-      register: (toolId, handler) => {
+      register: (toolId, handler, registrationOptions?: ExtensionAgentToolRegistrationOptions) => {
         assertScopeActive(instance)
         const declared = moduleManifest.contributes?.agentToolHandlers?.some(item => item.toolId === toolId)
         if (!declared) {
@@ -991,6 +992,7 @@ export function createContext(
               signal: AbortSignal.any([context.signal, instance.scope.signal]),
             }))
           },
+          registrationOptions?.approve,
         )
         instance.scope.track(`agent-tool:${toolId}`, registration)
         instance.registeredAgentToolIds.add(toolId)

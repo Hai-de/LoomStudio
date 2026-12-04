@@ -27,6 +27,7 @@ import {
   type SourceNode,
 } from '../prompt/prompt-builder.js'
 import type {
+  ToolApprovalDecision,
   ToolDefinition,
   ToolExecutionScope,
   ToolInvocation,
@@ -798,6 +799,7 @@ async function runToolLoop(
           input.toolExecutionScope,
           input.requestContext?.abortSignal,
           observeToolEvent,
+          input.requestContext?.agentRun?.onToolApproval,
         ))
         input.ctx.observations?.capture(() => {
           const execution = toolExecutions.find(item => item.id === pair.invocation.id)
@@ -1420,6 +1422,11 @@ async function executeInvocation(
   scope?: ToolExecutionScope,
   externalSignal?: AbortSignal,
   observeToolEvent?: (event: unknown) => void,
+  requestToolApproval?: (
+    request: import('@loom-studio/extension-sdk').ExtensionToolApprovalRequest,
+    context: { toolId: string; invocationId: string },
+    signal: AbortSignal,
+  ) => Promise<ToolApprovalDecision>,
 ): Promise<ToolResult> {
   if (!expectedTransport)
     return failedResult(
@@ -1437,9 +1444,15 @@ async function executeInvocation(
           : `Tool ${invocation.toolId} is a Loom content tool. Do not call it through tool_calls; emit its <loom_tool> block in assistant content.`
         : `Tool ${invocation.toolId} must use ${expectedTransport}, not ${invocation.transport ?? 'an unspecified transport'}.`,
     )
+  const signal = externalSignal ?? new AbortController().signal
   let approval
   try {
-    approval = await ctx.agentTools.approve(invocation)
+    approval = await ctx.agentTools.approve(invocation, {
+      signal,
+      ...(requestToolApproval ? {
+        requestUserApproval: request => requestToolApproval(request, { toolId: invocation.toolId, invocationId: invocation.id }, signal),
+      } : {}),
+    })
     observeToolEvent?.({ kind: 'approval', decision: approval })
   } catch (error) {
     return failedResult(invocation, 'tool.approval_failed', errorMessage(error))
@@ -1456,7 +1469,6 @@ async function executeInvocation(
       },
     }
   }
-  const signal = externalSignal ?? new AbortController().signal
   try {
     // CodeAct terminates its Worker and drains accepted host operations before returning an abort result.
     if (codeActToolIds.has(invocation.toolId))

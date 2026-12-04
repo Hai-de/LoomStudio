@@ -253,6 +253,7 @@ export type ExtensionHostOptions = {
     ownerModuleId: string,
     ownerInstanceId: string,
     handler: ExtensionAgentToolHandler,
+    approval?: import('@loom-studio/extension-sdk').ExtensionAgentToolApprovalHandler,
   ): Disposable
   validateStorageScope?(scope: ExtensionStorageScope, target: ExtensionInstallationTarget, execution?: import('@loom-studio/extension-sdk').ExtensionTimelineTarget): Promise<void>
   validateEntityRef?(ref: ExtensionEntityRef, target: ExtensionInstallationTarget, execution?: import('@loom-studio/extension-sdk').ExtensionTimelineTarget): Promise<void>

@@ -31,6 +31,6 @@ export type ExtensionAgentTaskProgress = {
   nextCursor: number
   replayExpired: boolean
   partialText?: string
-  pendingApprovals: Array<{ requestId: string; kind: 'mutation' | 'history-read' }>
+  pendingApprovals: Array<{ requestId: string; kind: 'mutation' | 'history-read' | 'tool' }>
   done: boolean
 }

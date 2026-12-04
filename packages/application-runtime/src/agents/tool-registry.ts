@@ -1,6 +1,7 @@
 import { loreReferenceSchema } from '@loom-studio/shared/loom-scripts'
 import type { ToolContentPlacement } from '@loom-studio/shared/tool-mounts'
 import type { JsonObject, JsonValue } from '@loom-studio/shared'
+import type { ExtensionToolApprovalRequest } from '@loom-studio/extension-sdk'
 import { validateJsonSchemaSubset, type JsonSchemaValidationIssueCode } from '@loom-studio/shared'
 import {
   isPromptActivation,
@@ -113,16 +114,28 @@ export type ToolInvocationValidation = {
   diagnostics: ToolDiagnostic[]
 }
 
+export type ToolApprovalDecision =
+  { decision: 'allow' } | { decision: 'deny'; reason?: string }
+
+export type ToolUserApprovalHandler = (
+  request: ExtensionToolApprovalRequest,
+) => ToolApprovalDecision | Promise<ToolApprovalDecision>
+
+export type ToolApprovalOptions = {
+  signal?: AbortSignal
+  action?: NarrativeHistoryReadApproval
+  requestHistoryApproval?: ApproveNarrativeHistory
+  requestUserApproval?: ToolUserApprovalHandler
+}
+
 export type ToolApprovalContext = {
   tool: ToolDefinition
   invocation: ToolInvocation
   action?: NarrativeHistoryReadApproval
   signal?: AbortSignal
   requestHistoryApproval?: ApproveNarrativeHistory
+  requestUserApproval?: ToolUserApprovalHandler
 }
-
-export type ToolApprovalDecision =
-  { decision: 'allow' } | { decision: 'deny'; reason?: string }
 
 export type ToolContextItem = {
   id: string
@@ -279,7 +292,7 @@ export type AgentToolRegistry = {
   validateInvocation(invocation: ToolInvocation): ToolInvocationValidation
   getRegistration(toolId: string): ToolRuntimeRegistration | undefined
   getExecutor(toolId: string): ToolExecutor | undefined
-  approve(invocation: ToolInvocation): Promise<ToolApprovalDecision>
+  approve(invocation: ToolInvocation, options?: ToolApprovalOptions): Promise<ToolApprovalDecision>
   execute(invocation: ToolInvocation, signal: AbortSignal, scope?: ToolExecutionScope): Promise<ToolResult>
   analyze(
     toolIds: readonly string[],
@@ -326,7 +339,7 @@ export function createAgentToolRegistry(
     validateInvocation: (invocation) => validateInvocation(invocation, byId),
     getRegistration: (toolId) => registrations.get(toolId),
     getExecutor: (toolId) => registrations.get(toolId)?.execute,
-    approve: (invocation) => approveInvocation(invocation, byId, registrations),
+    approve: (invocation, options) => approveInvocation(invocation, byId, registrations, options),
     execute: (invocation, signal, scope) =>
       executeInvocation(invocation, signal, scope, byId, registrations),
     analyze: (toolIds, capabilities) =>
@@ -369,28 +382,27 @@ async function approveInvocation(
   invocation: ToolInvocation,
   byId: ReadonlyMap<string, ToolDefinition>,
   registrations: ReadonlyMap<string, ToolRuntimeRegistration>,
-  action?: NarrativeHistoryReadApproval,
-  signal?: AbortSignal,
-  requestHistoryApproval?: ApproveNarrativeHistory,
+  options: ToolApprovalOptions = {},
 ): Promise<ToolApprovalDecision> {
   const validation = validateInvocation(invocation, byId)
   if (!validation.valid || !validation.tool)
     throw invalidInvocationError(invocation, validation)
 
   const approval = registrations.get(invocation.toolId)?.approve
-  if (!approval) return action
+  if (!approval) return options.action
     ? { decision: 'deny', reason: 'Reading old Narrative requires an explicit Tools approval handler' }
     : { decision: 'allow' }
 
-  signal?.throwIfAborted()
+  options.signal?.throwIfAborted()
   const decision = await approval({
     tool: validation.tool,
     invocation,
-    ...(action ? { action } : {}),
-    ...(signal ? { signal } : {}),
-    ...(requestHistoryApproval ? { requestHistoryApproval } : {}),
+    ...(options.action ? { action: options.action } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.requestHistoryApproval ? { requestHistoryApproval: options.requestHistoryApproval } : {}),
+    ...(options.requestUserApproval ? { requestUserApproval: options.requestUserApproval } : {}),
   })
-  signal?.throwIfAborted()
+  options.signal?.throwIfAborted()
   if (decision?.decision !== 'allow' && decision?.decision !== 'deny') {
     throw new Error(
       `Agent tool approval handler returned an invalid decision: ${invocation.toolId}`,
@@ -429,7 +441,11 @@ async function executeInvocation(
           input, readSignal ?? signal,
           (action, approvalSignal) => {
             const approve = async () => {
-              const decision = await approveInvocation(invocation, byId, registrations, action, approvalSignal, scope.requestHistoryApproval)
+              const decision = await approveInvocation(invocation, byId, registrations, {
+                action,
+                signal: approvalSignal,
+                ...(scope.requestHistoryApproval ? { requestHistoryApproval: scope.requestHistoryApproval } : {}),
+              })
               scope.observeToolEvent?.({ kind: 'history-approval', action, decision })
               return decision
             }
