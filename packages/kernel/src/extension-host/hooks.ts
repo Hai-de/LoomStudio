@@ -24,7 +24,6 @@ import {
   type ExtensionHookInvocationResult,
   type ExtensionHookPointContribution,
   type ExtensionHookRegistrationInput,
-  type ExtensionObserveHookDefinition,
   type ExtensionRegistrationHandle,
   type ExtensionInstallationTarget,
 } from '@loom-studio/extension-sdk'
@@ -81,7 +80,33 @@ export type ServerHookRegistry = {
   list(owner: ServerHookOwner, input?: { hookId?: string; includeHandlers?: boolean }): Promise<readonly ExtensionHookDescriptor[]>
 }
 
-export const builtInServerHookDefinitions: readonly ExtensionObserveHookDefinition[] = [
+export const builtInServerHookDefinitions: readonly ExtensionHookDefinition[] = [
+  {
+    id: 'loom.document.beforeWrite',
+    version: 1,
+    mode: 'guard',
+    title: 'Document before write',
+    description: 'An Extension document write can be allowed or denied before the transaction starts.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+        operation: { type: 'string' },
+        type: { type: 'string' },
+        id: { type: 'string' },
+        reason: { type: 'string' },
+        content: {},
+      },
+      required: ['packageId', 'moduleId', 'type', 'operation', 'content'],
+      additionalProperties: false,
+    },
+    errorPolicy: 'fail-closed',
+  },
   {
     id: 'loom.extension.activated',
     version: 1,
@@ -125,6 +150,31 @@ export const builtInServerHookDefinitions: readonly ExtensionObserveHookDefiniti
       additionalProperties: false,
     },
     observationMode: 'sequential',
+  },
+  {
+    id: 'loom.rpc.beforeDispatch',
+    version: 1,
+    mode: 'guard',
+    title: 'Extension RPC before dispatch',
+    description: 'A Server Extension RPC dispatch can be allowed or denied before the handler runs.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        method: { type: 'string' },
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+        correlationId: { type: 'string' },
+        callId: { type: 'string' },
+        params: {},
+      },
+      required: ['method', 'packageId', 'moduleId', 'instanceId'],
+      additionalProperties: false,
+    },
+    errorPolicy: 'fail-closed',
   },
   {
     id: 'loom.rpc.invoked',
@@ -493,7 +543,13 @@ async function runHandlerChain(input: {
       if (input.signal.aborted) return chainedFailure(input, outcomes, { code: 'hook.aborted', message: 'Hook invocation was aborted' })
       if (execution.outcome.status !== 'completed' || execution.value === undefined) {
         if (input.contract.errorPolicy === 'fail-open') {
-          return { ...base, status: 'completed', value: current, durationMs: elapsed(input.startedAt), handlers: outcomes }
+          return {
+            ...base,
+            status: 'fallback',
+            ...(execution.outcome.error ? { reason: execution.outcome.error.message } : {}),
+            durationMs: elapsed(input.startedAt),
+            handlers: outcomes,
+          }
         }
         return chainedFailure(input, outcomes, execution.outcome.error ?? {
           code: 'hook.invalid_result', message: `Transform Hook Handler returned no value: ${execution.outcome.handlerKey}`,

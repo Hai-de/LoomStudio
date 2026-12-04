@@ -480,14 +480,35 @@ export function createContext(
           return observationContext.run({
             correlationId: context.correlationId, parentCallId: context.callId ?? context.parentCallId,
           }, async () => {
-            await dispatchServerHostHook(serverHooks, options, 'loom.rpc.invoked', record.target, payload)
+            const guardPayload = { ...payload, ...(params === undefined ? {} : { params }) }
+            const guard = await dispatchServerHostHook(serverHooks, options, 'loom.rpc.beforeDispatch', record.target, guardPayload, instance.scope.signal)
+            if (!guard || guard.status === 'failed' || guard.status === 'timed_out' || guard.status === 'skipped') {
+              await dispatchServerHostHook(serverHooks, options, 'loom.rpc.completed', record.target, {
+                ...payload,
+                outcome: 'guard_failed',
+                durationMs: Number((performance.now() - startedAt).toFixed(2)),
+                ...(guard?.status === 'failed' ? { errorMessage: guard.error.message } : { errorMessage: 'RPC guard did not complete' }),
+              })
+              throw Object.assign(new Error(guard?.status === 'failed' ? guard.error.message : 'RPC guard dispatch failed'), { code: 'rpc.guard_failed' })
+            }
+            if (guard.status === 'denied') {
+              const reason = guard.reason ?? 'RPC dispatch denied by extension Hook'
+              await dispatchServerHostHook(serverHooks, options, 'loom.rpc.completed', record.target, {
+                ...payload,
+                outcome: 'denied',
+                durationMs: Number((performance.now() - startedAt).toFixed(2)),
+                errorMessage: reason,
+              })
+              throw Object.assign(new Error(reason), { code: 'rpc.denied' })
+            }
+            await dispatchServerHostHook(serverHooks, options, 'loom.rpc.invoked', record.target, payload, instance.scope.signal)
             try {
               const result = await instance.scope.run(() => handler(params, context))
               await dispatchServerHostHook(serverHooks, options, 'loom.rpc.completed', record.target, {
                 ...payload,
                 outcome: 'success',
                 durationMs: Number((performance.now() - startedAt).toFixed(2)),
-              })
+              }, instance.scope.signal)
               return result
             } catch (error) {
               await dispatchServerHostHook(serverHooks, options, 'loom.rpc.completed', record.target, {
@@ -495,7 +516,7 @@ export function createContext(
                 outcome: 'error',
                 durationMs: Number((performance.now() - startedAt).toFixed(2)),
                 errorMessage: error instanceof Error ? error.message : String(error),
-              })
+              }, instance.scope.signal)
               throw error
             }
           })
@@ -1059,6 +1080,22 @@ export function createContext(
           actor: extensionActor,
         }
         assertDeclaredDocumentType(record, write.type)
+        const guard = await dispatchServerHostHook(serverHooks, options, 'loom.document.beforeWrite', record.target, {
+          packageId: packageManifest.id,
+          moduleId: moduleManifest.id,
+          instanceId: instance.instanceId,
+          operation: write.id === undefined ? 'create' : 'update',
+          type: write.type,
+          ...(write.id === undefined ? {} : { id: write.id }),
+          ...(write.reason === undefined ? {} : { reason: write.reason }),
+          content: write.content,
+        }, instance.scope.signal)
+        if (!guard || guard.status === 'failed' || guard.status === 'timed_out' || guard.status === 'skipped') {
+          throw Object.assign(new Error(guard?.status === 'failed' ? guard.error.message : 'Document write guard did not complete'), { code: 'document.write_guard_failed' })
+        }
+        if (guard.status === 'denied') {
+          throw Object.assign(new Error(guard.reason ?? 'Document write denied by extension Hook'), { code: 'document.write_denied' })
+        }
         const result = await options.documents.transact({ actor: extensionActor, reason: write.reason }, async tx => {
           const existing = write.id !== undefined ? await tx.get(write.id, { includeTombstone: true }) : null
           if (existing && (existing.meta.ownerExtensionId !== packageManifest.id || existing.type !== write.type)) {
@@ -1452,14 +1489,19 @@ async function dispatchServerHostHook(
   hookId: string,
   target: ExtensionInstallationTarget,
   payload: JsonValue,
-): Promise<void> {
+  signal?: AbortSignal,
+): Promise<ExtensionHookInvocationResult | undefined> {
   try {
-    await serverHooks.dispatchHost({ hookId, version: 1, payload }, { target: structuredClone(target) })
+    return await serverHooks.dispatchHost({ hookId, version: 1, payload }, {
+      target: structuredClone(target),
+      ...(signal ? { signal } : {}),
+    })
   } catch (error) {
     options.logger?.warn?.('Extension RPC Hook dispatch failed', {
       event: 'extension.hook.dispatch_failed',
       data: { hookId, message: error instanceof Error ? error.message : String(error) },
     })
+    return undefined
   }
 }
 

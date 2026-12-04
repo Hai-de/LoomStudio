@@ -380,14 +380,71 @@ describe('server Extension Hook registry', () => {
     })
     expect((await host.activate('example.open', 'server')).state).toBe('active')
     expect(transformed).toMatchObject({
-      status: 'completed',
-      value: { value: 9 },
+      status: 'fallback',
+      reason: 'transform broke',
       handlers: [{ handlerKey: 'valid', status: 'completed' }, { handlerKey: 'broken', status: 'failed' }],
     })
     expect(guarded).toMatchObject({
       status: 'completed',
       handlers: [{ handlerKey: 'broken', status: 'failed' }],
     })
+  })
+
+  it('denies document writes before the transaction when the guard rejects them', async () => {
+    const { host, documents } = createHookTestHost()
+    let blockedError: string | undefined
+    const manifest: ExtensionManifest = {
+      manifestVersion: 2,
+      id: 'example.doc-guard',
+      version: '1.0.0',
+      displayName: 'Document guard',
+      engines: { studio: '^0.1.0' },
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './unused.js',
+        capabilities: { 'hooks.handle': ['loom.*'] },
+        contributes: {
+          documentTypes: [{ type: 'example.doc-guard.note' }],
+          hookHandlers: [{ hookId: 'loom.document.beforeWrite', version: 1, key: 'document-guard' }],
+        },
+      }],
+    }
+    host.registerModule({
+      manifest,
+      moduleId: 'server',
+      grantCapabilities: { hooks: { handle: ['loom.*'], invoke: [], define: [] } },
+      load: async () => ({
+        async activate(context) {
+          context.hooks.register({
+            hookId: 'loom.document.beforeWrite', version: 1, key: 'document-guard',
+            handler: payload => (payload as { content?: { blocked?: boolean } }).content?.blocked
+              ? { decision: 'deny', reason: 'blocked document' }
+              : { decision: 'allow' },
+          })
+          try {
+            await context.documents.write({
+              id: 'example.doc-guard:blocked',
+              type: 'example.doc-guard.note',
+              content: { blocked: true },
+              expectedVersion: 'new',
+            })
+          } catch (error) {
+            blockedError = error instanceof Error ? error.message : String(error)
+          }
+          await context.documents.write({
+            id: 'example.doc-guard:allowed',
+            type: 'example.doc-guard.note',
+            content: { blocked: false },
+            expectedVersion: 'new',
+          })
+        },
+      }),
+    })
+    expect((await host.activate('example.doc-guard', 'server')).state).toBe('active')
+    expect(blockedError).toBe('blocked document')
+    expect(await documents.get('example.doc-guard:blocked')).toBeNull()
+    expect(await documents.get('example.doc-guard:allowed')).not.toBeNull()
   })
 
   it('dispatches built-in Host lifecycle Hooks to declared observe handlers', async () => {
@@ -486,6 +543,8 @@ describe('server Extension Hook registry', () => {
     activeHosts.push({ host, documents })
     const invoked: JsonValue[] = []
     const completed: JsonValue[] = []
+    const guardCalls: JsonValue[] = []
+    let rpcCalls = 0
     const manifest: ExtensionManifest = {
       manifestVersion: 2,
       id: 'example.rpc-hook',
@@ -500,6 +559,7 @@ describe('server Extension Hook registry', () => {
         contributes: {
           rpc: [{ name: 'example.rpc-hook.run' }],
           hookHandlers: [
+            { hookId: 'loom.rpc.beforeDispatch', version: 1, key: 'rpc-guard' },
             { hookId: 'loom.rpc.invoked', version: 1, key: 'rpc-invoked' },
             { hookId: 'loom.rpc.completed', version: 1, key: 'rpc-completed' },
           ],
@@ -512,26 +572,39 @@ describe('server Extension Hook registry', () => {
       grantCapabilities: { hooks: { handle: ['loom.*'], invoke: [], define: [] } },
       load: async () => ({
         async activate(context) {
+          context.hooks.register({
+            hookId: 'loom.rpc.beforeDispatch', version: 1, key: 'rpc-guard',
+            handler: payload => {
+              guardCalls.push(payload)
+              return (payload as { params?: { blocked?: boolean } }).params?.blocked
+                ? { decision: 'deny', reason: 'blocked rpc' }
+                : { decision: 'allow' }
+            },
+          })
           context.hooks.register({ hookId: 'loom.rpc.invoked', version: 1, key: 'rpc-invoked', handler: payload => { invoked.push(payload) } })
           context.hooks.register({ hookId: 'loom.rpc.completed', version: 1, key: 'rpc-completed', handler: payload => { completed.push(payload) } })
-          context.rpc.register('example.rpc-hook.run', async () => ({ ok: true }))
+          context.rpc.register('example.rpc-hook.run', async () => { rpcCalls += 1; return { ok: true } })
         },
       }),
     })
 
     expect((await host.activate('example.rpc-hook', 'server')).state).toBe('active')
     await expect(invokeRpc!({}, { correlationId: 'corr-rpc', callId: 'call-rpc', packageId: 'example.rpc-hook', moduleId: 'server', instanceId: 'test-instance' })).resolves.toEqual({ ok: true })
+    await expect(invokeRpc!({ blocked: true }, { correlationId: 'corr-denied', callId: 'call-denied', packageId: 'example.rpc-hook', moduleId: 'server', instanceId: 'test-instance' }))
+      .rejects.toThrow('blocked rpc')
+    expect(rpcCalls).toBe(1)
+    expect(guardCalls).toHaveLength(2)
+    expect(invoked).toHaveLength(1)
+    expect(completed).toEqual([
+      expect.objectContaining({ method: 'example.rpc-hook.run', outcome: 'success', durationMs: expect.any(Number) }),
+      expect.objectContaining({ method: 'example.rpc-hook.run', outcome: 'denied', errorMessage: 'blocked rpc' }),
+    ])
     expect(invoked).toEqual([expect.objectContaining({
       method: 'example.rpc-hook.run',
       packageId: 'example.rpc-hook',
       moduleId: 'server',
       correlationId: 'corr-rpc',
       callId: 'call-rpc',
-    })])
-    expect(completed).toEqual([expect.objectContaining({
-      method: 'example.rpc-hook.run',
-      outcome: 'success',
-      durationMs: expect.any(Number),
     })])
   })
 
@@ -656,7 +729,7 @@ describe('server Extension Hook registry', () => {
 })
 
 
-function createHookTestHost(): { host: ReturnType<typeof createExtensionHost> } {
+function createHookTestHost(): { host: ReturnType<typeof createExtensionHost>; documents: ReturnType<typeof createInMemoryDocumentStore> } {
   const documents = createInMemoryDocumentStore()
   const diagnostics = createInMemoryDiagnosticsRegistry()
   const host = createExtensionHost({
@@ -673,5 +746,5 @@ function createHookTestHost(): { host: ReturnType<typeof createExtensionHost> } 
     }),
   })
   activeHosts.push({ host, documents })
-  return { host }
+  return { host, documents }
 }
