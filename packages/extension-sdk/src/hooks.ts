@@ -44,8 +44,7 @@ export type ExtensionHookError = {
 export const extensionHookModes = ['observe', 'transform', 'guard', 'action'] as const
 export type ExtensionHookMode = (typeof extensionHookModes)[number]
 
-/** V1 only accepts observe. The remaining modes are reserved API surface. */
-export const supportedExtensionHookModes = ['observe'] as const
+export const supportedExtensionHookModes = extensionHookModes
 export type SupportedExtensionHookMode = (typeof supportedExtensionHookModes)[number]
 
 export function isSupportedExtensionHookMode(mode: ExtensionHookMode): mode is SupportedExtensionHookMode {
@@ -84,26 +83,31 @@ export type ExtensionObserveHookDefinition = ExtensionHookDefinitionBase & {
   errorPolicy?: never
 }
 
-/** Reserved for a later mode rollout; V1 Manifest and runtime validation must reject it. */
 export type ExtensionTransformHookDefinition = ExtensionHookDefinitionBase & {
   mode: 'transform'
+  /** Every transform Handler output must validate against this schema. */
   resultSchema: ExtensionHookJsonSchema
+  /** fail-open keeps the last valid payload; fail-closed aborts the invocation. */
   errorPolicy: ExtensionHookErrorPolicy
+  observationMode?: never
 }
 
-/** Reserved for a later mode rollout; V1 Manifest and runtime validation must reject it. */
 export type ExtensionGuardHookDefinition = ExtensionHookDefinitionBase & {
   mode: 'guard'
-  resultSchema: ExtensionHookJsonSchema
+  /** Guard handlers return the fixed allow/deny decision shape, not a transformed payload. */
+  resultSchema?: never
+  /** fail-open allows on Handler failure; fail-closed aborts the invocation. */
   errorPolicy: ExtensionHookErrorPolicy
+  observationMode?: never
 }
 
-/** Reserved for a later mode rollout; V1 Manifest and runtime validation must reject it. */
 export type ExtensionActionHookDefinition = ExtensionHookDefinitionBase & {
   mode: 'action'
+  /** The single action Handler result must validate against this schema. */
   resultSchema: ExtensionHookJsonSchema
   errorPolicy: 'fail-closed'
-  maxHandlers: 1
+  maxHandlers?: 1
+  observationMode?: never
 }
 
 export type ExtensionHookDefinition =
@@ -191,8 +195,30 @@ export type ExtensionObserveHookHandler = (
   context: ExtensionHookHandlerContext,
 ) => void | Promise<void>
 
-/** V1 exposes observe only. Later modes should add explicit mode-specific handler types. */
-export type ExtensionHookHandler = ExtensionObserveHookHandler
+export type ExtensionTransformHookHandler = (
+  payload: ExtensionHookJson,
+  context: ExtensionHookHandlerContext,
+) => ExtensionHookJson | Promise<ExtensionHookJson>
+
+export type ExtensionGuardHookDecision =
+  | { decision: 'allow' }
+  | { decision: 'deny'; reason?: string; details?: ExtensionHookJson }
+
+export type ExtensionGuardHookHandler = (
+  payload: ExtensionHookJson,
+  context: ExtensionHookHandlerContext,
+) => ExtensionGuardHookDecision | Promise<ExtensionGuardHookDecision>
+
+export type ExtensionActionHookHandler = (
+  payload: ExtensionHookJson,
+  context: ExtensionHookHandlerContext,
+) => ExtensionHookJson | Promise<ExtensionHookJson>
+
+export type ExtensionHookHandler =
+  | ExtensionObserveHookHandler
+  | ExtensionTransformHookHandler
+  | ExtensionGuardHookHandler
+  | ExtensionActionHookHandler
 
 export type ExtensionHookRegistrationInput = {
   hookId: string
@@ -251,7 +277,7 @@ export type ExtensionHookHandlerOutcome = {
   moduleId: string
   instanceId: string
   runtime: ExtensionRuntime
-  status: 'completed' | 'skipped' | 'failed' | 'timed_out'
+  status: 'completed' | 'skipped' | 'failed' | 'timed_out' | 'denied'
   durationMs?: number
   error?: ExtensionHookError
   reason?: string

@@ -4,6 +4,8 @@ import {
   supportedExtensionHookModes,
   type ExtensionAgentToolRegistrationOptions,
   type ExtensionHistoryApi,
+  type ExtensionActionHookDefinition,
+  type ExtensionGuardHookDefinition,
   type ExtensionHookDefinition,
   type ExtensionHookHostApi,
   type ExtensionHookInvocationResult,
@@ -11,15 +13,18 @@ import {
   type ExtensionManifest,
   type ExtensionObserveHookDefinition,
   type ExtensionObserveHookHandler,
+  type ExtensionTransformHookDefinition,
 } from '@loom-studio/extension-sdk'
 import { describe, expect, it } from 'vitest'
 
 describe('Host Hook API types', () => {
-  it('exposes observe as the only V1 mode', () => {
+  it('exposes all supported Hook modes', () => {
     expect(extensionHookModes).toEqual(['observe', 'transform', 'guard', 'action'])
-    expect(supportedExtensionHookModes).toEqual(['observe'])
+    expect(supportedExtensionHookModes).toEqual(extensionHookModes)
     expect(isSupportedExtensionHookMode('observe')).toBe(true)
-    expect(isSupportedExtensionHookMode('transform')).toBe(false)
+    expect(isSupportedExtensionHookMode('transform')).toBe(true)
+    expect(isSupportedExtensionHookMode('guard')).toBe(true)
+    expect(isSupportedExtensionHookMode('action')).toBe(true)
   })
 
   it('constructs a V1 observe contract and manifest declaration', () => {
@@ -73,6 +78,40 @@ describe('Host Hook API types', () => {
     expect(registration.handler).toBe(handler)
     expect(manifest.modules?.[0]?.capabilities?.['hooks.handle']).toEqual(['loom.*'])
     expect(manifest.modules?.[0]?.contributes?.dynamicHookPoints).toHaveLength(1)
+  })
+
+  it('constructs mode-specific transform, guard, and action contracts', () => {
+    const base = {
+      version: 1,
+      title: 'Mode Hook',
+      stability: 'experimental' as const,
+      visibility: 'public' as const,
+      invocableBy: 'owner' as const,
+      inputSchema: { type: 'object' },
+    }
+    const transform: ExtensionTransformHookDefinition = {
+      ...base,
+      id: 'example.mode.transform',
+      mode: 'transform',
+      resultSchema: { type: 'object', properties: { value: { type: 'integer' } }, required: ['value'] },
+      errorPolicy: 'fail-closed',
+    }
+    const guard: ExtensionGuardHookDefinition = {
+      ...base,
+      id: 'example.mode.guard',
+      mode: 'guard',
+      errorPolicy: 'fail-open',
+    }
+    const action: ExtensionActionHookDefinition = {
+      ...base,
+      id: 'example.mode.action',
+      mode: 'action',
+      resultSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+      errorPolicy: 'fail-closed',
+      maxHandlers: 1,
+    }
+
+    expect([transform.mode, guard.mode, action.mode]).toEqual(['transform', 'guard', 'action'])
   })
 
   it('keeps invocation and discovery results JSON-shaped and discriminated', () => {
