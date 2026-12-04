@@ -138,6 +138,48 @@ describe('Client Extension Host', () => {
     } finally { await host.dispose() }
   })
 
+  it('dispatches Client Renderer mount and dispose Hooks', async () => {
+    const rendererHost = createClientRendererHost()
+    const pkg = extensionPackage()
+    pkg.modules[0]!.contributions.hookHandlers = [
+      { hookId: 'loom.client.renderer.mounted', version: 1, key: 'renderer-mounted' },
+      { hookId: 'loom.client.renderer.disposed', version: 1, key: 'renderer-disposed' },
+    ]
+    pkg.modules[0]!.desired.grants = { hooks: { handle: ['loom.*'], invoke: [], define: [] } }
+    const mounted: unknown[] = []
+    const disposed: unknown[] = []
+    const host = createClientExtensionHost({
+      rendererHost,
+      data: createUnavailableClientExtensionDataApi(),
+      loadModule: async () => ({ activate: ctx => {
+        ctx.hooks.register({ hookId: 'loom.client.renderer.mounted', version: 1, key: 'renderer-mounted', handler: payload => { mounted.push(payload) } })
+        ctx.hooks.register({ hookId: 'loom.client.renderer.disposed', version: 1, key: 'renderer-disposed', handler: payload => { disposed.push(payload) } })
+        ctx.renderers.register(pkg.modules[0]!.contributions.renderers![0]!, { mount() {} })
+      } }),
+    })
+    try {
+      await host.reconcile([pkg])
+      const registration = rendererHost.list('narrative.timeline.tail')[0]!
+      await registration.mount({} as HTMLElement, {} as never)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(mounted).toEqual([expect.objectContaining({
+        packageId: 'example.client',
+        moduleId: 'client',
+        rendererId: 'tail',
+        surface: 'narrative.timeline.tail',
+        instanceScope: 'timeline',
+      })])
+
+      await host.reconcile([extensionPackage(false)])
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(disposed).toEqual([expect.objectContaining({
+        packageId: 'example.client',
+        moduleId: 'client',
+        rendererId: 'tail',
+      })])
+    } finally { await host.dispose() }
+  })
+
   it('blocks Timeline State in preview and rejects reads completing after returning to preview', async () => {
     const rendererHost = createClientRendererHost()
     const target = { scope: 'timeline' as const, timelineId: 'story', branchId: 'main' }

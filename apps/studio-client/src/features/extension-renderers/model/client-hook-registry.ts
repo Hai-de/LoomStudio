@@ -69,7 +69,7 @@ export type ClientHookRegistry = {
   define(owner: ClientHookOwner, input: ExtensionHookDefinition, options?: ExtensionHookDefineOptions): ExtensionRegistrationHandle
   register(owner: ClientHookOwner, input: ExtensionHookRegistrationInput): ExtensionRegistrationHandle
   invoke(owner: ClientHookOwner, input: ExtensionHookInvokeInput, options?: InvocationOptions): Promise<ExtensionHookInvocationResult>
-  dispatchHost(input: ExtensionHookInvokeInput, options: { target: ExtensionInstallationTarget; signal?: AbortSignal }): Promise<ExtensionHookInvocationResult>
+  dispatchHost(input: ExtensionHookInvokeInput, options: { target: ExtensionInstallationTarget; signal?: AbortSignal; allowAbortedOwner?: boolean }): Promise<ExtensionHookInvocationResult>
   list(owner: ClientHookOwner, input?: { hookId?: string; includeHandlers?: boolean }): Promise<readonly ExtensionHookDescriptor[]>
 }
 
@@ -116,6 +116,54 @@ export const builtInClientHookDefinitions: readonly ExtensionObserveHookDefiniti
         runtime: { type: 'string' },
       },
       required: ['packageId', 'moduleId'],
+      additionalProperties: false,
+    },
+    observationMode: 'sequential',
+  },
+  {
+    id: 'loom.client.renderer.mounted',
+    version: 1,
+    mode: 'observe',
+    title: 'Client Renderer mounted',
+    description: 'An Extension Renderer instance completed its mount call.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+        rendererId: { type: 'string' },
+        surface: { type: 'string' },
+        instanceScope: { type: 'string' },
+      },
+      required: ['packageId', 'moduleId', 'rendererId'],
+      additionalProperties: false,
+    },
+    observationMode: 'sequential',
+  },
+  {
+    id: 'loom.client.renderer.disposed',
+    version: 1,
+    mode: 'observe',
+    title: 'Client Renderer disposed',
+    description: 'An Extension Renderer registration was released.',
+    stability: 'experimental',
+    visibility: 'public',
+    invocableBy: 'host-only',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        packageId: { type: 'string' },
+        moduleId: { type: 'string' },
+        instanceId: { type: 'string' },
+        rendererId: { type: 'string' },
+        surface: { type: 'string' },
+        instanceScope: { type: 'string' },
+      },
+      required: ['packageId', 'moduleId', 'rendererId'],
       additionalProperties: false,
     },
     observationMode: 'sequential',
@@ -330,6 +378,7 @@ export function createClientHookRegistry(): ClientHookRegistry {
         caller,
         payload: input.payload,
         signal,
+        ...(options.allowAbortedOwner ? { allowAbortedOwner: true } : {}),
       })
       const outcomes = contract.mode === 'observe' && contract.observationMode === 'parallel'
         ? await Promise.all(activeHandlers.map(execute))
@@ -390,9 +439,10 @@ async function executeHandler(input: {
   caller: ExtensionHookCaller
   payload: JsonValue
   signal: AbortSignal
+  allowAbortedOwner?: boolean
 }): Promise<ExtensionHookHandlerOutcome> {
   const startedAt = performance.now()
-  const signal = AbortSignal.any([input.signal, input.handler.owner.signal])
+  const signal = input.allowAbortedOwner ? input.signal : AbortSignal.any([input.signal, input.handler.owner.signal])
   const base = {
     handlerKey: input.handler.key,
     packageId: input.handler.owner.packageId,

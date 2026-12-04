@@ -286,6 +286,24 @@ export function createClientExtensionHost(options: {
   }
 
   async function stop(record: ActiveClientModule): Promise<void> {
+    const extension = { packageId: record.summary.packageId, moduleId: record.summary.moduleId, instanceId: record.summary.instanceId, runtime: 'client' as const,
+      ...(record.summary.target?.kind === 'card' ? { installationId: extensionInstallationId(record.summary.packageId, record.summary.target) } : {}) }
+    const hookTarget = record.summary.target ?? { kind: 'global' as const }
+    for (const rendererId of record.registeredRendererIds) {
+      await dispatchClientHostHook(hookRegistry, logger, 'loom.client.renderer.disposed', hookTarget, {
+        packageId: record.summary.packageId,
+        moduleId: record.summary.moduleId,
+        ...(record.summary.instanceId ? { instanceId: record.summary.instanceId } : {}),
+        rendererId,
+      }, true)
+    }
+    record.registeredRendererIds.clear()
+    await dispatchClientHostHook(hookRegistry, logger, 'loom.client.extensionDisposed', hookTarget, {
+      packageId: record.summary.packageId,
+      moduleId: record.summary.moduleId,
+      ...(record.summary.instanceId ? { instanceId: record.summary.instanceId } : {}),
+      runtime: record.runtimeKind,
+    }, true)
     record.abortController.abort()
     appearance?.scoped?.clear(record.key)
     const errors: unknown[] = []
@@ -297,8 +315,6 @@ export function createClientExtensionHost(options: {
       }
     }
     active.delete(record.key)
-    const extension = { packageId: record.summary.packageId, moduleId: record.summary.moduleId, instanceId: record.summary.instanceId, runtime: 'client' as const,
-      ...(record.summary.target?.kind === 'card' ? { installationId: extensionInstallationId(record.summary.packageId, record.summary.target) } : {}) }
     const message = errors.length ? errors.map(error => error instanceof Error ? error.message : String(error)).join('; ') : undefined
     summaries.set(record.key, {
       packageId: record.summary.packageId,
@@ -323,12 +339,6 @@ export function createClientExtensionHost(options: {
     } else {
       logger.info('Client extension disposed', { extension, event: 'extension.disposed' })
     }
-    await dispatchClientHostHook(hookRegistry, logger, 'loom.client.extensionDisposed', record.summary.target ?? { kind: 'global' }, {
-      packageId: record.summary.packageId,
-      moduleId: record.summary.moduleId,
-      ...(record.summary.instanceId ? { instanceId: record.summary.instanceId } : {}),
-      runtime: record.runtimeKind,
-    })
   }
 
   async function activate(extensionPackage: ManagedClientExtensionPackage, module: ManagedClientExtensionModule): Promise<void> {
@@ -957,6 +967,14 @@ function createActivationContext(input: {
         if ((definition.surface === 'narrative.entry.inline' || definition.surface === 'agent.message.inline') && !renderer.projectNode && !renderer.projectNodeWithAnchors) {
           throw new Error(`Inline Renderer ${definition.id} must provide projectNode(context) or projectNodeWithAnchors(context)`)
         }
+        const rendererHookPayload = {
+          packageId: input.extensionPackage.packageId,
+          moduleId: input.module.moduleId,
+          instanceId: input.record.summary.instanceId ?? '',
+          rendererId: definition.id,
+          surface: definition.surface,
+          instanceScope: definition.instanceScope,
+        }
         const registration = input.rendererHost.register({
           isAvailable: () => {
             const current = input.rendererHost.scopeSnapshot()
@@ -969,7 +987,12 @@ function createActivationContext(input: {
             ...(installationTarget.kind === 'card' ? { target: installationTarget } : {}),
           },
           definition,
-          mount: (root, context) => { assertActive(); return renderer.mount(root, context) },
+          mount: (root, context) => {
+            assertActive()
+            const mounted = renderer.mount(root, context)
+            void dispatchClientHostHook(input.hookRegistry, input.logger, 'loom.client.renderer.mounted', installationTarget, rendererHookPayload)
+            return mounted
+          },
           ...(renderer.update ? { update: (context: Parameters<NonNullable<ClientRenderer['update']>>[0]) => {
             assertActive(); return renderer.update!(context)
           } } : {}),
@@ -983,9 +1006,12 @@ function createActivationContext(input: {
           frameNotifications: { ...notifications, signal: input.record.abortController.signal },
         })
         const invalidate = () => input.rendererHost.invalidate()
-        const handle = { dispose: () => {
+        const handle = { dispose: async () => {
           signal.removeEventListener('abort', invalidate)
-          return registration.dispose()
+          if (input.record.registeredRendererIds.delete(definition.id)) {
+            await dispatchClientHostHook(input.hookRegistry, input.logger, 'loom.client.renderer.disposed', installationTarget, rendererHookPayload, true)
+          }
+          await registration.dispose()
         } }
         input.record.registeredRendererIds.add(definition.id)
         input.record.handles.push(handle)
@@ -1163,9 +1189,10 @@ async function dispatchClientHostHook(
   hookId: string,
   target: ExtensionInstallationTarget,
   payload: JsonValue,
+  allowAbortedOwner = false,
 ): Promise<void> {
   try {
-    await hookRegistry.dispatchHost({ hookId, version: 1, payload }, { target })
+    await hookRegistry.dispatchHost({ hookId, version: 1, payload }, { target, ...(allowAbortedOwner ? { allowAbortedOwner: true } : {}) })
   } catch (error) {
     logger.warn?.('Client Host Hook dispatch failed', {
       event: 'extension.hook.dispatch_failed',
