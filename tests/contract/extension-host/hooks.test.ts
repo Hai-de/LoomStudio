@@ -3,6 +3,7 @@ import { createInMemoryDocumentStore } from '@loom-studio/kernel/document-store'
 import { createExtensionHost } from '@loom-studio/kernel/extension-host'
 import type {
   ExtensionHookInvocationResult,
+  ExtensionRpcHandler,
   ExtensionManifest,
   JsonValue,
   ServerExtensionModule,
@@ -147,6 +148,7 @@ describe('server Extension Hook registry', () => {
     })
     activeHosts.push({ host, documents })
     const observed: JsonValue[] = []
+    const disposed: JsonValue[] = []
     const manifest: ExtensionManifest = {
       manifestVersion: 2,
       id: 'example.lifecycle-hook',
@@ -159,7 +161,10 @@ describe('server Extension Hook registry', () => {
         entry: './unused.js',
         capabilities: { 'hooks.handle': ['loom.*'] },
         contributes: {
-          hookHandlers: [{ hookId: 'loom.extension.activated', version: 1, key: 'lifecycle-observer' }],
+          hookHandlers: [
+            { hookId: 'loom.extension.activated', version: 1, key: 'lifecycle-observer' },
+            { hookId: 'loom.extension.disposed', version: 1, key: 'dispose-observer' },
+          ],
         },
       }],
     }
@@ -174,6 +179,12 @@ describe('server Extension Hook registry', () => {
             version: 1,
             key: 'lifecycle-observer',
             handler: payload => { observed.push(payload) },
+          })
+          context.hooks.register({
+            hookId: 'loom.extension.disposed',
+            version: 1,
+            key: 'dispose-observer',
+            handler: payload => { disposed.push(payload) },
           })
           const contracts = await context.hooks.list({ hookId: 'loom.extension.activated' })
           expect(contracts).toHaveLength(1)
@@ -191,6 +202,77 @@ describe('server Extension Hook registry', () => {
       version: '1.0.0',
       state: 'active',
     }])
+    await host.dispose('example.lifecycle-hook', 'server')
+    expect(disposed).toEqual([{
+      packageId: 'example.lifecycle-hook',
+      moduleId: 'server',
+      instanceId: expect.any(String),
+    }])
+  })
+
+  it('dispatches host RPC lifecycle Hooks around registered Server RPC handlers', async () => {
+    const documents = createInMemoryDocumentStore()
+    const diagnostics = createInMemoryDiagnosticsRegistry()
+    let invokeRpc: ExtensionRpcHandler | undefined
+    const host = createExtensionHost({
+      documents,
+      diagnostics,
+      callRpc: async () => { throw new Error('unused') },
+      registerRpc: (name, ownerPackageId, ownerModuleId, handler, ownerInstanceId) => {
+        invokeRpc = handler
+        return { name, ownerPackageId, ownerModuleId, handler, ownerInstanceId, dispose: () => undefined }
+      },
+    })
+    activeHosts.push({ host, documents })
+    const invoked: JsonValue[] = []
+    const completed: JsonValue[] = []
+    const manifest: ExtensionManifest = {
+      manifestVersion: 2,
+      id: 'example.rpc-hook',
+      version: '1.0.0',
+      displayName: 'RPC Hook',
+      engines: { studio: '^0.1.0' },
+      modules: [{
+        id: 'server',
+        runtime: 'server',
+        entry: './unused.js',
+        capabilities: { 'hooks.handle': ['loom.*'] },
+        contributes: {
+          rpc: [{ name: 'example.rpc-hook.run' }],
+          hookHandlers: [
+            { hookId: 'loom.rpc.invoked', version: 1, key: 'rpc-invoked' },
+            { hookId: 'loom.rpc.completed', version: 1, key: 'rpc-completed' },
+          ],
+        },
+      }],
+    }
+    host.registerModule({
+      manifest,
+      moduleId: 'server',
+      grantCapabilities: { hooks: { handle: ['loom.*'], invoke: [], define: [] } },
+      load: async () => ({
+        async activate(context) {
+          context.hooks.register({ hookId: 'loom.rpc.invoked', version: 1, key: 'rpc-invoked', handler: payload => { invoked.push(payload) } })
+          context.hooks.register({ hookId: 'loom.rpc.completed', version: 1, key: 'rpc-completed', handler: payload => { completed.push(payload) } })
+          context.rpc.register('example.rpc-hook.run', async () => ({ ok: true }))
+        },
+      }),
+    })
+
+    expect((await host.activate('example.rpc-hook', 'server')).state).toBe('active')
+    await expect(invokeRpc!({}, { correlationId: 'corr-rpc', callId: 'call-rpc', packageId: 'example.rpc-hook', moduleId: 'server', instanceId: 'test-instance' })).resolves.toEqual({ ok: true })
+    expect(invoked).toEqual([expect.objectContaining({
+      method: 'example.rpc-hook.run',
+      packageId: 'example.rpc-hook',
+      moduleId: 'server',
+      correlationId: 'corr-rpc',
+      callId: 'call-rpc',
+    })])
+    expect(completed).toEqual([expect.objectContaining({
+      method: 'example.rpc-hook.run',
+      outcome: 'success',
+      durationMs: expect.any(Number),
+    })])
   })
 
   it('exposes read-only Server History with installation Target provenance', async () => {

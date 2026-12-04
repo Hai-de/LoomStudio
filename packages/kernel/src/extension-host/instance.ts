@@ -23,6 +23,7 @@ import type {
   ExtensionHookInvocationResult,
   ExtensionHookListInput,
   ExtensionHookRegistrationInput,
+  ExtensionInstallationTarget,
   ExtensionTimelineExecution,
   ExtensionTimelineLease,
   ExtensionTimelineTarget,
@@ -466,9 +467,39 @@ export function createContext(
         if (isKernelNamespace(name)) throw new Error(`Extension cannot register Kernel namespace RPC: ${name}`)
         if (isStudioReservedNamespace(name)) throw new Error(`Extension cannot register reserved Studio namespace RPC: ${name}`)
         if (!name.startsWith(`${packageManifest.id}.`)) throw new Error(`Extension RPC must use package namespace: ${name}`)
-        const wrapped: ExtensionRpcHandler = (params, context) => observationContext.run({
-          correlationId: context.correlationId, parentCallId: context.callId ?? context.parentCallId,
-        }, () => instance.scope.run(() => handler(params, context)))
+        const wrapped: ExtensionRpcHandler = (params, context) => {
+          const startedAt = performance.now()
+          const payload = {
+            method: name,
+            packageId: packageManifest.id,
+            moduleId: moduleManifest.id,
+            instanceId: instance.instanceId,
+            correlationId: context.correlationId ?? '',
+            callId: context.callId ?? context.parentCallId ?? '',
+          }
+          return observationContext.run({
+            correlationId: context.correlationId, parentCallId: context.callId ?? context.parentCallId,
+          }, async () => {
+            await dispatchServerHostHook(serverHooks, options, 'loom.rpc.invoked', record.target, payload)
+            try {
+              const result = await instance.scope.run(() => handler(params, context))
+              await dispatchServerHostHook(serverHooks, options, 'loom.rpc.completed', record.target, {
+                ...payload,
+                outcome: 'success',
+                durationMs: Number((performance.now() - startedAt).toFixed(2)),
+              })
+              return result
+            } catch (error) {
+              await dispatchServerHostHook(serverHooks, options, 'loom.rpc.completed', record.target, {
+                ...payload,
+                outcome: 'error',
+                durationMs: Number((performance.now() - startedAt).toFixed(2)),
+                errorMessage: error instanceof Error ? error.message : String(error),
+              })
+              throw error
+            }
+          })
+        }
         const registration = options.registerRpc(name, packageManifest.id, moduleManifest.id, wrapped, instance.instanceId, structuredClone(record.target))
         instance.scope.track(`rpc:${name}`, registration)
         instance.registeredRpcNames.add(name)
@@ -1412,6 +1443,23 @@ export function toSummary(record: ExtensionModuleRecord): ExtensionModuleSummary
       hookPoints: record.moduleManifest.contributes?.hookPoints?.map(item => item.id),
       hookHandlers: record.moduleManifest.contributes?.hookHandlers?.map(item => `${item.hookId}@${item.version}`),
     },
+  }
+}
+
+async function dispatchServerHostHook(
+  serverHooks: ServerHookRegistry,
+  options: ExtensionHostOptions,
+  hookId: string,
+  target: ExtensionInstallationTarget,
+  payload: JsonValue,
+): Promise<void> {
+  try {
+    await serverHooks.dispatchHost({ hookId, version: 1, payload }, { target: structuredClone(target) })
+  } catch (error) {
+    options.logger?.warn?.('Extension RPC Hook dispatch failed', {
+      event: 'extension.hook.dispatch_failed',
+      data: { hookId, message: error instanceof Error ? error.message : String(error) },
+    })
   }
 }
 
