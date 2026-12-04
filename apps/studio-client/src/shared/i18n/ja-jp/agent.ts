@@ -53,6 +53,7 @@ export const messages = {
   'agent.approvalReadTitle': '過去の本文読み取りを許可',
   'agent.approvalAuthorTitle': '作成者ビューを許可',
   'agent.approvalMutationTitle': 'リソースの変更を確認',
+  'agent.approvalToolTitle': 'ツール実行を確認',
   'agent.approvalReadDescription': '今回のリクエストのみ許可します（ストーリーや記憶範囲は変更されません）',
   'agent.approvalDeny': '拒否',
   'agent.approvalAllow': '許可',

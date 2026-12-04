@@ -21,7 +21,11 @@ import type {
 } from '../../entities/index.js'
 import { createDefaultTitle } from '../i18n/creation-title.js'
 import { createStudioTrpcClient, type StudioRpcInputs, type StudioRpcOutputs, type StudioTrpcClient } from './trpc-client.js'
-export type AgentMutationApproval = Pick<Extract<StudioRpcOutputs['application']['agent.run.subscribe']['events'][number], { type: 'mutation-approval-requested' }>, 'requestId' | 'preview'> & { action?: never } | Pick<Extract<StudioRpcOutputs['application']['agent.run.subscribe']['events'][number], { type: 'history-read-approval-requested' }>, 'requestId' | 'action'> & { preview?: never }
+type AgentRunEvent = StudioRpcOutputs['application']['agent.run.subscribe']['events'][number]
+export type AgentMutationApproval =
+  | (Pick<Extract<AgentRunEvent, { type: 'mutation-approval-requested' }>, 'requestId' | 'preview'> & { action?: never; tool?: never })
+  | (Pick<Extract<AgentRunEvent, { type: 'history-read-approval-requested' }>, 'requestId' | 'action'> & { preview?: never; tool?: never })
+  | { requestId: string; tool: Extract<AgentRunEvent, { type: 'tool-approval-requested' }>['request']; preview?: never; action?: never }
 
 type LogsListInput = Omit<LogQuery, 'limit'> & { limit?: number }
 
@@ -336,6 +340,9 @@ export function createStudioApi(trpc: StudioTrpcClient = createStudioTrpcClient(
         runId, requestId, allow, ...(reason ? { reason } : {}),
       }),
       approveMutation: (runId: string, requestId: string, allow: boolean, reason?: string) => trpc.application['agent.run.mutation-approval'].mutate({
+        runId, requestId, allow, ...(reason ? { reason } : {}),
+      }),
+      approveTool: (runId: string, requestId: string, allow: boolean, reason?: string) => trpc.application['agent.run.tool-approval'].mutate({
         runId, requestId, allow, ...(reason ? { reason } : {}),
       }),
       runState: (runId: string, agentSessionId?: string) => trpc.application['agent.run.state'].query({ runId, agentSessionId }),

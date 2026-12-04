@@ -191,7 +191,14 @@ export function useSessionRun(input: Input) {
   async function approve(allow: boolean, reason?: string) {
     const approval = activeRun?.approval
     if (!activeRun || !approval) return false
-    const result = await (approval.action ? input.api.agentSessions.approveHistoryRead : input.api.agentSessions.approveMutation)(activeRun.runId, approval.requestId, allow, reason)
+    const result = await (approval.tool
+      ? input.api.agentSessions.approveTool
+      : approval.action ? input.api.agentSessions.approveHistoryRead : input.api.agentSessions.approveMutation)(
+      activeRun.runId,
+      approval.requestId,
+      allow,
+      reason,
+    )
     if (result.accepted) setActiveRun(current => current?.runId === activeRun.runId && current.approval?.requestId === approval.requestId
       ? { ...current, approval: undefined } : current)
     return result.accepted

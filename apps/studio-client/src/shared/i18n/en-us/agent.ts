@@ -53,6 +53,7 @@ export const messages = {
   'agent.approvalReadTitle': 'Allow history access',
   'agent.approvalAuthorTitle': 'Allow author view',
   'agent.approvalMutationTitle': 'Confirm resource change',
+  'agent.approvalToolTitle': 'Confirm tool execution',
   'agent.approvalReadDescription': 'Authorize this request only, without changing story or memory scope',
   'agent.approvalDeny': 'Deny',
   'agent.approvalAllow': 'Allow',

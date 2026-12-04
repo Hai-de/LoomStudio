@@ -53,6 +53,7 @@ export const messages = {
   'agent.approvalReadTitle': '이전 본문 읽기 허용',
   'agent.approvalAuthorTitle': '작성자 뷰 허용',
   'agent.approvalMutationTitle': '리소스 변경 확인',
+  'agent.approvalToolTitle': '도구 실행 확인',
   'agent.approvalReadDescription': '이번 요청에만 권한을 부여하며, 스토리나 기억 범위는 수정되지 않습니다',
   'agent.approvalDeny': '거부',
   'agent.approvalAllow': '허용',

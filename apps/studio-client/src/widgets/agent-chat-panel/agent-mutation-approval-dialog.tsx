@@ -35,14 +35,19 @@ export function AgentMutationApprovalDialog(props: {
     }
   }
   return <Dialog closeLabel={defaultDialogT('common.close')} open dismissible={Boolean(props.onClose) && !busy} onClose={() => props.onClose?.()} className={styles.mutationApproval}
-    title={t(approval.action ? 'agent.approvalReadTitle' : approval.preview.action === 'author-mode' ? 'agent.approvalAuthorTitle' : 'agent.approvalMutationTitle')}
-    description={approval.action ? t('agent.approvalReadDescription') : `${approval.preview.action} · ${approval.preview.path}`}
+    title={t(approval.tool ? 'agent.approvalToolTitle' : approval.action ? 'agent.approvalReadTitle' : approval.preview?.action === 'author-mode' ? 'agent.approvalAuthorTitle' : 'agent.approvalMutationTitle')}
+    description={approval.tool ? approval.tool.title : approval.action ? t('agent.approvalReadDescription') : approval.preview ? `${approval.preview.action} · ${approval.preview.path}` : undefined}
     actions={<>
       <Button disabled={busy || !props.onApprove} onClick={() => void submit(false)}>{t('agent.approvalDeny')}</Button>
       <Button disabled={busy || !props.onApprove} onClick={() => void submit(true)}>{t('agent.approvalAllow')}</Button>
     </>}>
     <div className={styles.mutationApprovalDiff}>
-      {approval.action ? <div>
+      {approval.tool ? <div>
+        <p>{approval.tool.message}</p>
+        {approval.tool.preview?.kind === 'text' ? <pre>{approval.tool.preview.content}</pre> : null}
+        {approval.tool.preview?.kind === 'json' ? <pre>{JSON.stringify(approval.tool.preview.value, null, 2)}</pre> : null}
+        {approval.tool.severity ? <small>{approval.tool.severity}</small> : null}
+      </div> : approval.action ? <div>
         <span>{t('agent.approvalReadScope')}</span>
         <pre>{[
           `Timeline: ${approval.action.timelineId}`,
@@ -54,12 +59,12 @@ export function AgentMutationApprovalDialog(props: {
           t('agent.approvalThrough', { id: approval.action.selection.throughNodeId ?? t('agent.approvalPinnedHead') }),
           t('agent.approvalLimits', { nodes: approval.action.maxNodes, characters: approval.action.maxCharacters }),
         ].join('\n')}</pre>
-      </div> : approval.preview.action === 'author-mode' ? <>
+      </div> : approval.preview ? approval.preview.action === 'author-mode' ? <>
         <div><span>{t('agent.approvalCurrentScope')}</span><pre>{approval.preview.before}</pre></div>
         <div><span>{t('agent.approvalRequestedScope')}</span><pre>{approval.preview.after}</pre></div>
       </> : <Suspense fallback={<LoadingText />}>
         <LazyReadOnlyDiff before={approval.preview.before} after={approval.preview.after} t={t} />
-      </Suspense>}
+      </Suspense> : null}
     </div>
     {approval.preview?.kind === 'state' && approval.preview.pointer
       ? <code className={styles.mutationApprovalPointer}>{approval.preview.pointer}</code> : null}

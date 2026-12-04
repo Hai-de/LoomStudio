@@ -51,6 +51,7 @@ export const messages = {
   'agent.approvalReadTitle': '允许读取历史正文',
   'agent.approvalAuthorTitle': '允许作者视图',
   'agent.approvalMutationTitle': '确认资源修改',
+  'agent.approvalToolTitle': '确认工具执行',
   'agent.approvalReadDescription': '仅授权本次请求，不修改剧情或记忆范围',
   'agent.approvalDeny': '拒绝',
   'agent.approvalAllow': '允许',

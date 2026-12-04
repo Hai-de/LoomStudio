@@ -200,6 +200,18 @@ export async function runAgentTurn(
           },
         })
       }
+      if (event.type === 'tool-approval-requested'
+        && (!pendingApprovals || pendingApprovals[0] && pendingApprovals[0].requestId === event.requestId)
+        && event.requestId !== lastApprovalId) {
+        lastApprovalId = event.requestId
+        updateRun({
+          runId, status: 'running',
+          approval: {
+            requestId: event.requestId,
+            tool: event.request,
+          },
+        })
+      }
       if (event.type === 'completed') {
         run.status = 'completed'
         updateRun({ runId, status: 'completed' })
