@@ -1038,7 +1038,7 @@ function PackageControls(props: {
             const current = module.desired.grants?.hooks ?? { handle: [], invoke: [], define: [] }
             return <label key={`hooks-${capability}-${selector}`}>
               <input type="checkbox" disabled={props.busy} checked={current[capability].includes(selector)}
-                onChange={event => void props.onGrant(module, { hookCapabilities: {
+                onChange={event => void props.onGrant(module, { hooks: {
                   ...current,
                   [capability]: event.currentTarget.checked
                     ? [...current[capability], selector]
