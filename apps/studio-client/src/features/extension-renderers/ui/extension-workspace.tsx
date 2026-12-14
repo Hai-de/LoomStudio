@@ -311,6 +311,26 @@ export function ExtensionWorkspace(props: {
 
   const selected = props.packages.find(item => item.packageId === selection?.packageId) ?? props.packages[0]
   const installation = props.installations.find(item => item.packageId === selected?.packageId && item.target.kind === 'global')
+
+  function openInstallationSync(extensionPackage: ManagedExtensionPackage, installed: ListExtensionInstallationsResult['installations'][number]) {
+    setActionError(undefined)
+    const input = {
+      packageId: extensionPackage.packageId,
+      packageVersion: extensionPackage.version,
+      expectedInstallationVersion: installed.version,
+      target: { kind: 'global' as const },
+    }
+    setResourceUpdate({
+      title: extensionPackage.displayName || extensionPackage.packageId,
+      fromVersion: installed.packageVersion,
+      input,
+      apply: async (fingerprint: string, keepPromptResourceIds: string[]) => {
+        await props.onUpdateResources({ ...input, expectedPreviewFingerprint: fingerprint, keepPromptResourceIds })
+        notify.success(props.t('renderer.installationSynced', { version: extensionPackage.version }))
+        await props.onRefreshExtensions()
+      },
+    })
+  }
   const selectedItem = selection && selected?.packageId === selection.packageId ? selection : selected ? { kind: 'package' as const, packageId: selected.packageId } : undefined
   const clientSummaries = props.extensionHost.summaries()
   const rendererDiagnostics = props.host.diagnostics()
@@ -740,6 +760,7 @@ export function ExtensionWorkspace(props: {
             <>
               {(() => {
                 const packageEnabled = selected.modules.length > 0 && selected.modules.every(module => module.desired.enabled)
+                const installationOutdated = Boolean(installation && installation.packageVersion !== selected.version)
                 return (
                   <header className={styles.packageHeader}>
                     <div className={styles.packageTitleRow}>
@@ -750,7 +771,7 @@ export function ExtensionWorkspace(props: {
                           title={props.t(packageEnabled ? 'renderer.disablePackage' : 'renderer.enablePackage')}
                           aria-label={props.t(packageEnabled ? 'renderer.disablePackage' : 'renderer.enablePackage')}
                           aria-pressed={packageEnabled}
-                          disabled={Boolean(busyKey) || !selected.available}
+                          disabled={Boolean(busyKey) || !selected.available || installationOutdated}
                           onClick={() => void togglePackage(selected)}
                         >
                           <Power size={18} aria-hidden="true" />
@@ -855,6 +876,26 @@ export function ExtensionWorkspace(props: {
                   </div>
                 ) : null
               })()}
+              {installation && installation.packageVersion !== selected.version ? (
+                <div className={styles.inPlaceUpdateBanner}>
+                  <div className={styles.updateBannerContent}>
+                    <ArrowUpCircle size={18} className={styles.updateBannerIcon} aria-hidden="true" />
+                    <div>
+                      <strong>{props.t('renderer.installationOutdatedTitle', { version: selected.version })}</strong>
+                      <small>{props.t('renderer.installationOutdatedDesc', { code: selected.version, installed: installation.packageVersion })}</small>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.inPlaceUpdateBtn}
+                    disabled={Boolean(busyKey)}
+                    onClick={() => openInstallationSync(selected, installation)}
+                  >
+                    <RefreshCw size={13} aria-hidden="true" />
+                    <span>{props.t('renderer.syncInstallation')}</span>
+                  </button>
+                </div>
+              ) : null}
               <ExtensionPackageTabs key={selected.packageId} t={props.t} resources={resourcePanel(selected)} settings={settingsPanel(selected)} overview={<>
               {selected.description ? <p>{selected.description}</p> : null}
               <ExtensionRemoteControls key={selected.packageId} api={props.extensionApi} t={props.t}

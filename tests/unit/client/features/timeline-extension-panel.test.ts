@@ -55,7 +55,8 @@ function fixture(adopted = false) {
     initializeState: vi.fn(async () => ({ participation: config, revisionId: 'state-2', mutation: { changesetId: 'change' } })),
     adopt: vi.fn(async () => ({ participation: config, revisionId: 'state-2', mutation: { changesetId: 'change' } })),
     previewRecovery: vi.fn(async () => ({
-      ...preview, previousSource: source, source: { kind: 'git' as const, url: 'https://example.com/replacement.git' }, sourceChanged: true,
+      ...preview, previousPackageVersion: '1.0.0', packageVersionChanged: false,
+      previousSource: source, source: { kind: 'git' as const, url: 'https://example.com/replacement.git' }, sourceChanged: true,
     })),
     recover: vi.fn(async () => ({ participation: config, revisionId: 'state-2', mutation: { changesetId: 'change' } })),
   }
@@ -174,6 +175,42 @@ describe('Timeline extension participation panel', () => {
     click(f.button('participation.confirm'))
     await f.settle()
     expect(f.api.recover).toHaveBeenCalledWith(expect.objectContaining({ timelineId: 'story', acceptSourceChange: true, expectedVersion: 4 }))
+  })
+
+  it('flags an outdated installation record and withholds adoption actions until synced', async () => {
+    const f = fixture(true)
+    f.props.installations[0]!.packageVersion = '0.1.0'
+    f.props.packages = [{
+      packageId, version: '2.0.0', displayName: 'Example World', tags: [], available: true,
+      sourceKinds: ['installed'], modules: [], participation: 'timeline',
+    }]
+    f.render()
+    await f.settle()
+    expect(f.render().some(element => element.props.children === t('participation.installationUpdateRequired'))).toBe(true)
+    expect(f.render().some(element => element.type === Button && element.props.children === t('participation.recover'))).toBe(false)
+    expect(f.api.previewRecovery).not.toHaveBeenCalled()
+  })
+
+  it('requires explicit version upgrade confirmation before cross-version recovery', async () => {
+    const f = fixture(true)
+    f.props.installations[0]!.version = 2
+    f.api.previewRecovery.mockResolvedValue({
+      ...f.preview,
+      packageVersion: '2.0.0', previousPackageVersion: '1.0.0', packageVersionChanged: true,
+      expectedInstallationVersion: 2, previousSource: source, source, sourceChanged: false,
+    })
+    f.render()
+    await f.settle()
+    click(f.button('participation.recover'))
+    await f.settle()
+    expect(f.button('participation.confirm').props.disabled).toBe(true)
+    check(f.render().find(element => element.type === Checkbox)!, true)
+    expect(f.button('participation.confirm').props.disabled).toBe(false)
+    click(f.button('participation.confirm'))
+    await f.settle()
+    expect(f.api.recover).toHaveBeenCalledWith(expect.objectContaining({
+      timelineId: 'story', acceptPackageVersionChange: true, expectedVersion: 4,
+    }))
   })
 
   it('pauses only the current story without changing other stories', async () => {

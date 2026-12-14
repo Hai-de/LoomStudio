@@ -76,6 +76,8 @@ export type TimelineExtensionRecoveryPreview = {
   installationId: string
   packageId: string
   packageVersion: string
+  previousPackageVersion: string
+  packageVersionChanged: boolean
   expectedVersion: number
   expectedInstallationVersion: number
   source: ExtensionInstallationSource

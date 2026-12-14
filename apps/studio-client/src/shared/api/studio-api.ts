@@ -541,7 +541,7 @@ export function createStudioApi(trpc: StudioTrpcClient = createStudioTrpcClient(
       initializeState: (input: TimelineExtensionAdoptionPreview) => trpc.application['initializeTimelineExtensionState'].mutate(input),
       adopt: (input: TimelineExtensionAdoptionPreview) => trpc.application['adoptTimelineExtension'].mutate(input),
       previewRecovery: (input: { timelineId: string; installationId: string }) => trpc.application['previewTimelineExtensionRecovery'].query(input),
-      recover: (input: TimelineExtensionRecoveryPreview & { acceptSourceChange?: boolean }) => trpc.application['recoverTimelineExtension'].mutate(input),
+      recover: (input: TimelineExtensionRecoveryPreview & { acceptSourceChange?: boolean; acceptPackageVersionChange?: boolean }) => trpc.application['recoverTimelineExtension'].mutate(input),
     },
     portableExtensionPayloads: {
       list: (packageId?: string) => trpc.application['listPortableExtensionPayloads'].query(packageId ? { packageId } : {}),

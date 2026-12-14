@@ -33,11 +33,13 @@ async function readRecovery(
   if (!entry) throw new Error('Extension has not been adopted by this Timeline')
   if (entry.packageId !== installation.content.packageId) throw new Error('Extension recovery identity mismatch')
   if (!entry.source || !installation.content.source) throw new Error('Extension recovery requires an accepted installation source')
-  // ponytail: recovery accepts the same declared package version; cross-version data migration needs an explicit extension migration contract.
-  if (entry.packageVersion !== installation.content.packageVersion) {
-    throw new Error('Extension package version changed; data compatibility review or migration is required')
+  const packageVersionChanged = entry.packageVersion !== installation.content.packageVersion
+  if (packageVersionChanged && entry.installationVersion === installation.version) {
+    throw new Error('Extension installation record has an inconsistent package version; update installation resources first')
   }
-  if (entry.installationVersion === installation.version) throw new Error('Installation has not changed; use pause or resume')
+  if (!packageVersionChanged && entry.installationVersion === installation.version) {
+    throw new Error('Installation has not changed; use pause or resume')
+  }
   const runtime = await readDocument<TimelineRuntimeContextContent>(
     documents, timelineRuntimeContextId(input.timelineId), applicationDocumentTypes.timelineRuntimeContext,
   )
@@ -51,8 +53,14 @@ async function readRecovery(
       packageId: source.packageId, packageVersion: source.packageVersion, moduleId: source.moduleId,
       declaration: source.contribution,
     }))
-  // Match the persisted JSON representation; optional JS properties may be explicitly undefined.
-  if (!isDeepStrictEqual(accepted, JSON.parse(JSON.stringify(registered)))) {
+  if (packageVersionChanged) {
+    // Cross-version recovery is only automatic when the extension owns no accepted or live State declarations.
+    // Stateful packages need an explicit compatibility migration contract before their adoption version can advance.
+    if (accepted.length > 0 || registered.length > 0) {
+      throw new Error('Extension package version changed with accepted State contributions; data compatibility review or migration is required')
+    }
+  } else if (!isDeepStrictEqual(accepted, JSON.parse(JSON.stringify(registered)))) {
+    // Match the persisted JSON representation; optional JS properties may be explicitly undefined.
     throw new Error('Extension State declarations changed or are unavailable; compatibility review or migration is required')
   }
   const preview: TimelineExtensionRecoveryPreview = {
@@ -60,7 +68,9 @@ async function readRecovery(
     expectedVersion: config.version,
     expectedInstallationVersion: installation.version,
     packageId: entry.packageId,
-    packageVersion: entry.packageVersion,
+    packageVersion: installation.content.packageVersion,
+    previousPackageVersion: entry.packageVersion,
+    packageVersionChanged,
     previousSource: structuredClone(entry.source),
     source: structuredClone(installation.content.source),
     sourceChanged: !isDeepStrictEqual(entry.source, installation.content.source),
@@ -87,6 +97,10 @@ export function createTimelineExtensionRecoveryMethods(ctx: Context) {
           if (preview.sourceChanged && input.acceptSourceChange !== true) {
             throw new Error('Extension source changed; explicit source replacement confirmation is required')
           }
+          if (preview.packageVersionChanged && input.acceptPackageVersionChange !== true) {
+            throw new Error('Extension package version changed; explicit version upgrade confirmation is required')
+          }
+          entry.packageVersion = preview.packageVersion
           entry.source = preview.source
           entry.installationVersion = installation.version
           entry.enabled = true

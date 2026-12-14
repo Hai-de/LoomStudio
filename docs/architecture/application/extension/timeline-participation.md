@@ -12,6 +12,10 @@ Branch 不单独保存采用开关，State 仍跟随各自的修订与 checkpoin
 暂停或卸载保留 State、携带资源和挂载。恢复不会运行初始化器；同版本重装也须显式确认，
 安装来源改变须另外确认。恢复核对接受时的完整 State 声明，不自动推断 Schema 兼容性。
 旧 checkpoint 缺失实体或组件可以显式预览并补齐，不覆盖已有值，不做组件字段迁移。
+扩展代码 manifest 版本与持久化 installation 记录的 `packageVersion` 不一致时，不恢复或启用其模块，
+需先同步安装记录；同步会递增 installation version，并让已采用的 Timeline 进入显式恢复确认。
+恢复时来源变化与采用版本升级分别确认：没有已接受 State 贡献的扩展可在确认版本升级后推进采用版本；
+带 State 贡献的跨版本升级仍要求显式 State 兼容迁移合同。启动或恢复后不会再出现“模块以新版本运行但采用仍记录旧版本”的状态。
 
 只有代码、没有声明式可导入资源的全局扩展仍需要 Application installation 身份。故事扩展面板会为
 `installed` / `dev-link` 来源显示“未注册”行；用户显式注册时走既有资源导入链并创建空资源 installation

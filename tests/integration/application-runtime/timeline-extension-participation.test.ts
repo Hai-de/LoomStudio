@@ -760,6 +760,63 @@ describe('Timeline extension participation', () => {
     } finally { engine.close() }
   })
 
+  it('allows explicit cross-version recovery when the extension has no State contributions', async () => {
+    const f = await setup()
+    try {
+      const packageId = 'example.postprocessor'
+      const installationId = extensionInstallationId(packageId, { kind: 'global' })
+      const { card } = await f.runtime.createCard({ name: 'No state extension' })
+      const timeline = await f.runtime.createNarrativeTimeline({ cardId: card.id })
+      const source = { kind: 'local' as const, directory: '/extensions/postprocessor' }
+      await f.documents.write({
+        id: installationId, type: applicationDocumentTypes.extensionInstallation,
+        content: { packageId, packageVersion: '1.0.0', participation: 'timeline', target: { kind: 'global' },
+          source, createdAt: '2026-10-07T00:00:00.000Z', updatedAt: '2026-10-07T00:00:00.000Z' },
+        expectedVersion: 'new', actor: f.actor,
+      })
+      const adoption = await f.runtime.previewTimelineExtensionAdoption({
+        timelineId: timeline.timeline.id, branchId: timeline.branch.id, installationId,
+      })
+      await f.runtime.adoptTimelineExtension(adoption)
+      const installation = (await f.documents.get(installationId))!
+      await f.documents.write({
+        id: installationId, type: installation.type,
+        content: { ...(installation.content as object), packageVersion: '2.0.0', updatedAt: '2026-10-07T00:00:01.000Z' },
+        expectedVersion: installation.version, actor: f.actor,
+      })
+      const preview = await f.runtime.previewTimelineExtensionRecovery({
+        timelineId: timeline.timeline.id, installationId,
+      })
+      expect(preview).toMatchObject({
+        packageVersion: '2.0.0', previousPackageVersion: '1.0.0', packageVersionChanged: true,
+        expectedInstallationVersion: 2, sourceChanged: false,
+      })
+      await expect(f.runtime.recoverTimelineExtension(preview)).rejects.toThrow('explicit version upgrade')
+      const recovered = await f.runtime.recoverTimelineExtension({ ...preview, acceptPackageVersionChange: true })
+      expect(recovered.participation.entries.find(entry => entry.installationId === installationId)).toMatchObject({
+        packageVersion: '2.0.0', installationVersion: 2, enabled: true,
+      })
+      await expect(captureTimelineExtensionLease(f.context, timeline.timeline.id, installationId, '2.0.0')).resolves.toMatchObject({
+        installationVersion: 2,
+      })
+    } finally { await f.engine.close() }
+  })
+
+  it('rejects cross-version recovery when accepted State contributions exist', async () => {
+    const f = await setup()
+    try {
+      const installation = (await f.documents.get(f.installationId))!
+      await f.documents.write({
+        id: f.installationId, type: installation.type,
+        content: { ...(installation.content as object), packageVersion: '2.0.0' },
+        expectedVersion: installation.version, actor: f.actor,
+      })
+      await expect(f.runtime.previewTimelineExtensionRecovery({
+        timelineId: f.a.timeline.id, installationId: f.installationId,
+      })).rejects.toThrow('accepted State contributions')
+    } finally { await f.engine.close() }
+  })
+
   it.each(['missing', 'changed'] as const)('rejects same-version recovery when accepted State declarations are %s', async mode => {
     const f = await setup()
     try {

@@ -1906,6 +1906,8 @@ export type TimelineExtensionRecoveryPreview = {
   expectedInstallationVersion: number
   packageId: string
   packageVersion: string
+  previousPackageVersion: string
+  packageVersionChanged: boolean
   previousSource: ExtensionInstallationSource
   source: ExtensionInstallationSource
   sourceChanged: boolean
@@ -1938,6 +1940,7 @@ export type RecoverTimelineExtensionInput = {
   expectedVersion: number
   expectedInstallationVersion: number
   acceptSourceChange?: boolean
+  acceptPackageVersionChange?: boolean
 }
 
 export type UpdateTimelineExtensionParticipationInput = {

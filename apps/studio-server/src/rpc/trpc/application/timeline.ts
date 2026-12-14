@@ -110,6 +110,7 @@ export const timelineProcedures = {
       expectedVersion: readNumber(params, 'expectedVersion'),
       expectedInstallationVersion: readNumber(params, 'expectedInstallationVersion'),
       acceptSourceChange: readOptionalBoolean(params, 'acceptSourceChange'),
+      acceptPackageVersionChange: readOptionalBoolean(params, 'acceptPackageVersionChange'),
     }
   })).mutation(({ ctx, input }) => ctx.runtime.recoverTimelineExtension(input, ctx.request)),
   'inspectTimelineExtensionResources': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['inspectTimelineExtensionResources']>[0] => {
