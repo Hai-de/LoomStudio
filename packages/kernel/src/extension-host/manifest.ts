@@ -18,11 +18,17 @@ import {
 import { isRecord } from '@loom-studio/shared'
 import { assertExtensionHookId, extensionHookSelectorMatches, isExtensionHookSelector, readExtensionHookSelectors } from '@loom-studio/extension-sdk'
 
-const clientActionSurfaces = ['composer.quick-actions', 'extension.workbench.actions', 'stage.header.actions'] as const
+const clientActionSurfaces = ['composer.quick-actions', 'extension.workbench.actions', 'stage.header.actions', 'narrative.message.actions'] as const
 
 const clientHostIcons = ['image', 'refresh', 'settings', 'sparkles'] as const
 
+const extensionSlotSurfacePattern = /^ext:[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/
+
 const connectionCategories = ['model-endpoint', 'resource-platform', 'authorization', 'custom'] as const
+
+function isBuiltinRendererSurface(surface: string): surface is (typeof rendererSurfaces)[number] {
+  return (rendererSurfaces as readonly string[]).includes(surface)
+}
 
 const rendererSurfaceScopes: Record<(typeof rendererSurfaces)[number], readonly (typeof rendererScopes)[number][]> = {
   'shell.background': ['workspace'],
@@ -366,10 +372,17 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
       if (rendererIds.has(renderer.id)) throw new Error(`Manifest Renderer id must be unique within a module: ${renderer.id}`)
       rendererIds.add(renderer.id)
       assertOptionalManifestText(renderer.name, `Renderer name (${renderer.id})`, 255)
-      if (!rendererSurfaces.includes(renderer.surface)) throw new Error(`Manifest Renderer surface is invalid: ${renderer.id}`)
-      if (!rendererScopes.includes(renderer.instanceScope)) throw new Error(`Manifest Renderer instanceScope is invalid: ${renderer.id}`)
-      if (!rendererSurfaceScopes[renderer.surface].includes(renderer.instanceScope)) {
-        throw new Error(`Manifest Renderer scope does not match surface: ${renderer.id}`)
+      if (typeof renderer.surface !== 'string') throw new Error(`Manifest Renderer surface is invalid: ${renderer.id}`)
+      if (isBuiltinRendererSurface(renderer.surface)) {
+        if (!rendererScopes.includes(renderer.instanceScope)) throw new Error(`Manifest Renderer instanceScope is invalid: ${renderer.id}`)
+        if (!rendererSurfaceScopes[renderer.surface].includes(renderer.instanceScope)) {
+          throw new Error(`Manifest Renderer scope does not match surface: ${renderer.id}`)
+        }
+      } else {
+        if (!extensionSlotSurfacePattern.test(renderer.surface)) {
+          throw new Error(`Manifest Renderer surface is invalid: ${renderer.id}`)
+        }
+        if (!rendererScopes.includes(renderer.instanceScope)) throw new Error(`Manifest Renderer instanceScope is invalid: ${renderer.id}`)
       }
       if (renderer.suggestedOrder !== undefined && (!Number.isInteger(renderer.suggestedOrder) || Math.abs(renderer.suggestedOrder) > 1_000_000)) {
         throw new Error(`Manifest Renderer suggestedOrder is invalid: ${renderer.id}`)
@@ -380,6 +393,9 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
       }
       if (renderer.adapter !== undefined && renderer.adapter !== 'direct' && renderer.adapter !== 'shadow' && renderer.adapter !== 'sandbox-iframe') {
         throw new Error(`Manifest Renderer adapter is invalid: ${renderer.id}`)
+      }
+      if (renderer.presentation !== undefined && renderer.presentation !== 'modal' && renderer.presentation !== 'overlay') {
+        throw new Error(`Manifest Renderer presentation is invalid: ${renderer.id}`)
       }
     }
     const commandIds = new Set<string>()
@@ -393,6 +409,12 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
       if (command.icon !== undefined && !clientHostIcons.includes(command.icon)) {
         throw new Error(`Manifest Client Command icon is invalid: ${command.id}`)
       }
+      if (command.appearance !== undefined && command.appearance !== 'default' && command.appearance !== 'orb') {
+        throw new Error(`Manifest Client Command appearance is invalid: ${command.id}`)
+      }
+      if (command.customIcon !== undefined && typeof command.customIcon !== 'boolean') {
+        throw new Error(`Manifest Client Command customIcon must be a boolean: ${command.id}`)
+      }
     }
     const actionKeys = new Set<string>()
     for (const action of moduleManifest.contributes?.actions ?? []) {
@@ -404,9 +426,10 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
         throw new Error(`Manifest Client Action suggestedOrder is invalid: ${action.commandId}`)
       }
       if (action.when !== undefined) {
-        if (typeof action.when !== 'object' || action.when === null
-          || Object.keys(action.when).some(key => key !== 'active')
-          || (action.when.active !== undefined && action.when.active !== 'timeline' && action.when.active !== 'agent-session')) {
+        if (typeof action.when !== 'object' || action.when === null || Array.isArray(action.when)
+          || Object.keys(action.when).some(key => key !== 'active' && key !== 'messageRole')
+          || (action.when.active !== undefined && action.when.active !== 'timeline' && action.when.active !== 'agent-session')
+          || (action.when.messageRole !== undefined && action.when.messageRole !== 'assistant' && action.when.messageRole !== 'user')) {
           throw new Error(`Manifest Client Action condition is invalid: ${action.commandId}`)
         }
       }
@@ -436,7 +459,7 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
     if (eventCapabilities !== undefined && (!Array.isArray(eventCapabilities) || !eventCapabilities.every(value => typeof value === 'string'))) {
       throw new Error(`Module capabilities.events.subscribe must be a string array: ${moduleManifest.id}`)
     }
-    for (const capability of ['assets.publish', 'assets.read', 'ai.invoke', 'ai.profiles.read', 'ai.provider.read', 'ai.provider.invoke', 'connections.use', 'network.fetch', 'macros.provide', 'prompt.process', 'narrative.context.provide', 'narrative.read', 'narrative.postprocess', 'credentials.use', 'credentials.manage', 'agent.tasks', 'composer.submitTransform', 'vfs.provide', 'resources.provide', 'state.contribute', 'state.read', 'state.write', 'state.processContent', 'ui.notify', 'history.read'] as const) {
+    for (const capability of ['assets.publish', 'assets.read', 'ai.invoke', 'ai.profiles.read', 'ai.provider.read', 'ai.provider.invoke', 'connections.use', 'network.fetch', 'macros.provide', 'prompt.process', 'narrative.context.provide', 'narrative.read', 'narrative.write', 'narrative.postprocess', 'credentials.use', 'credentials.manage', 'agent.tasks', 'composer.submitTransform', 'vfs.provide', 'resources.provide', 'state.contribute', 'state.read', 'state.write', 'state.processContent', 'ui.notify', 'history.read'] as const) {
       const requested = moduleManifest.capabilities?.[capability]
       if (requested !== undefined && typeof requested !== 'boolean') {
         throw new Error(`Module capabilities.${capability} must be a boolean: ${moduleManifest.id}`)

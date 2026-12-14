@@ -48,6 +48,8 @@ import type { ClientRendererScope } from '../shared/extension-renderer-runtime/c
 import { toast } from 'sonner'
 import { NotificationToaster } from '../shared/ui/notification-toaster/notification-toaster.js'
 import { ConfirmDialogHost } from '../shared/ui/confirm-dialog/index.js'
+import { ConversationMessageAction } from '../shared/ui/conversation-message-chrome/conversation-message-chrome.js'
+import type { NarrativeNode } from '../entities/index.js'
 import type { StudioApi } from '../shared/api/studio-api.js'
 import { notify } from '../shared/notifications/index.js'
 import { t as translate } from '../shared/i18n/index.js'
@@ -414,12 +416,12 @@ export function App(props: {
     surface: 'stage.header.actions',
     context: composerCommandContext,
   }).map(action => {
-    const extensionPackage = clientExtensions.packages.find(item => item.packageId === action.packageId)
+    const extensionPackage = [...clientExtensions.packages, ...clientExtensions.cardPackages].find(item => item.packageId === action.packageId)
     const iconUrl = extensionIconUrl(extensionPackage)
     return (
       <button
         aria-label={action.command.title}
-        className={`loom-stage-extension-action${action.packageId === 'official.the-world' ? ' loom-stage-the-world-action' : ''}`}
+        className={`loom-stage-extension-action${action.command.appearance === 'orb' ? ' loom-stage-orb-action' : ''}`}
         key={action.key}
         title={action.command.title}
         type="button"
@@ -429,12 +431,63 @@ export function App(props: {
           })
         }}
       >
-        {action.packageId === 'official.the-world'
-          ? <span data-the-world-toggle="" aria-hidden="true" />
+        {action.command.customIcon === true
+          ? <span data-loom-action-icon={action.command.id} aria-hidden="true" />
           : iconUrl ? <img src={iconUrl} alt="" aria-hidden="true" /> : <ClientActionIcon name={action.command.icon} />}
       </button>
     )
   })
+  const renderNarrativeMessageActions = useCallback((node: NarrativeNode, role: 'user' | 'assistant') => {
+    const allPackages = [...clientExtensions.packages, ...clientExtensions.cardPackages]
+    const actions = listClientActions({
+      packages: allPackages,
+      isAvailable: clientExtensions.host.isPackageAvailable,
+      surface: 'narrative.message.actions',
+      context: {
+        sourceSurface: 'narrative.message.actions',
+        workspaceId: 'workspace',
+        ...(appearanceCardId ? { cardId: appearanceCardId } : {}),
+        ...(state.narrativeTimeline ? { timelineId: state.narrativeTimeline.id } : {}),
+        ...(state.branch ? { branchId: state.branch.id } : {}),
+        nodeId: node.id,
+        messageRole: role,
+        ...(state.agentChatSession ? { agentSessionId: state.agentChatSession.id } : {}),
+      },
+    })
+    if (actions.length === 0) return null
+    return actions.map(action => {
+      const extensionPackage = allPackages.find(item => item.packageId === action.packageId)
+      const iconUrl = extensionIconUrl(extensionPackage)
+      return (
+        <ConversationMessageAction
+          key={action.key}
+          label={action.command.title}
+          onClick={() => {
+            void clientExtensions.host.executeCommand({
+              packageId: action.packageId,
+              moduleId: action.moduleId,
+              commandId: action.command.id,
+              target: action.target,
+              sourceSurface: 'narrative.message.actions',
+              ...(state.branch ? { branchId: state.branch.id } : {}),
+              nodeId: node.id,
+              messageRole: role,
+            }).then(result => {
+              if (result.status === 'failed') notify.failure(state.t('misc.app.extensionCommandFailed', { name: action.command.title }), result.message)
+            })
+          }}
+        >
+          {action.command.customIcon === true
+            ? <span data-loom-action-icon={action.command.id} aria-hidden="true" />
+            : action.command.icon
+              ? <ClientActionIcon name={action.command.icon} />
+              : iconUrl
+                ? <img src={iconUrl} alt="" aria-hidden="true" style={{ width: 'var(--loom-icon-size-3)', height: 'var(--loom-icon-size-3)', objectFit: 'contain' }} />
+                : <ClientActionIcon name={action.command.icon} />}
+        </ConversationMessageAction>
+      )
+    })
+  }, [appearanceCardId, clientExtensions.cardPackages, clientExtensions.host, clientExtensions.packages, state.agentChatSession, state.branch, state.narrativeTimeline, state.t])
 
   function focusHistoryAsset(target: Awaited<ReturnType<typeof state.undoEdit>>) {
     if (!target) return
@@ -771,6 +824,7 @@ export function App(props: {
         <div
           ref={narrativeSelectionRef}
           className={styles.canvasStack}
+          data-loom-canvas-stack=""
           style={{
             '--loom-composer-height': uiState.composerHeight ? `${uiState.composerHeight}px` : undefined,
           } as CSSProperties}
@@ -849,6 +903,7 @@ export function App(props: {
                 if (activated) navigation.openNarrative(activated.timelineId, activated.branchId)
               })
             }}
+            renderMessageActions={renderNarrativeMessageActions}
             rendererHost={rendererHost}
             macroContext={state.macroContext}
             t={state.t}
@@ -1036,12 +1091,15 @@ async function resolveLoomScriptInputs(input: {
     ...(source.consumerAgentSessionId ? { consumerAgentSessionId: source.consumerAgentSessionId } : {}),
   })
   const entryId = source.entryId
+  const entryDepth = entryId ? inspection.snapshot.entries.find(entry => entry.id === entryId)?.depth : undefined
   return {
+    ...(entryDepth !== undefined ? { entryDepth } : {}),
     matches: inspection.snapshot.matches
       .filter(match => !entryId || match.entryId === entryId)
       .map(match => ({
         matchId: match.matchId,
         ruleId: match.ruleId,
+        depth: match.depth,
         value: {
           entryId: match.entryId,
           match: match.match,

@@ -44,6 +44,7 @@ import {
   type ExtensionModuleRecord,
   type ExtensionModuleSummary,
   type ExtensionScope,
+  type ExtensionServiceRegistry,
   type ScopeEntry,
 } from './types.js'
 import { createServerHookRegistry, type ServerHookOwner, type ServerHookRegistry } from './hooks.js'
@@ -95,6 +96,7 @@ export function createContext(
   instance: ExtensionInstance,
   options: ExtensionHostOptions,
   hookRegistry?: ServerHookRegistry,
+  serviceRegistry?: ExtensionServiceRegistry,
 ): ExtensionActivationContext {
   const packageManifest = record.packageManifest
   const moduleManifest = record.moduleManifest
@@ -233,7 +235,7 @@ export function createContext(
   }
 
 
-  const requireTimelineCapability = async (capability: 'narrative.read' | 'agent.tasks' | 'vfs.provide') => {
+  const requireTimelineCapability = async (capability: 'narrative.read' | 'narrative.write' | 'agent.tasks' | 'vfs.provide') => {
     assertScopeActive(instance)
     if (moduleManifest.capabilities?.[capability] !== true) throw new Error(`Extension module requires ${capability}`)
     const execution = timelineWork.getStore()
@@ -452,6 +454,28 @@ export function createContext(
         })
         instance.scope.track(`narrative-postprocessor:${processor.id}`, handle)
         return handle
+      },
+      editNode: async input => {
+        const execution = await requireTimelineCapability('narrative.write')
+        if (!options.editExtensionNarrative) throw new Error('Narrative editing is unavailable')
+        const result = await options.editExtensionNarrative(
+          { timelineId: execution.target.timelineId, branchId: execution.target.branchId },
+          structuredClone(input),
+          taskOwner,
+        )
+        await executionSignal()
+        return result
+      },
+      appendSwipe: async input => {
+        const execution = await requireTimelineCapability('narrative.write')
+        if (!options.appendExtensionNarrativeSwipe) throw new Error('Narrative swipe appending is unavailable')
+        const result = await options.appendExtensionNarrativeSwipe(
+          { timelineId: execution.target.timelineId, branchId: execution.target.branchId },
+          structuredClone(input),
+          taskOwner,
+        )
+        await executionSignal()
+        return result
       },
     },
     agentTasks: {
@@ -1488,6 +1512,23 @@ export function createContext(
             instanceId: instance.instanceId,
           })
           : fetch(input, requestInit))
+      },
+    },
+    services: {
+      provide: (serviceId, implementation) => {
+        assertScopeActive(instance)
+        if (!serviceRegistry) throw new Error('Extension services are not available in this host')
+        return serviceRegistry.provide(record, instance, serviceId, implementation)
+      },
+      get: serviceId => {
+        assertScopeActive(instance)
+        if (!serviceRegistry) return undefined
+        return serviceRegistry.get(record, instance, serviceId)
+      },
+      require: serviceId => {
+        assertScopeActive(instance)
+        if (!serviceRegistry) throw new Error(`Required extension service is not available: ${serviceId}`)
+        return serviceRegistry.require(record, instance, serviceId)
       },
     },
     diagnostics: {

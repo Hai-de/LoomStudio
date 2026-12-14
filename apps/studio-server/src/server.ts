@@ -211,7 +211,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
           const createSqliteBackup = (prefix: string): Promise<{ filename: string; path: string; sizeBytes: number }> => {
             const run = backupQueue.then(async () => {
               if (databaseFile === ':memory:') {
-                await dataEngine.backup(join(backupRoot, `${prefix}.sqlite`))
+                throw Object.assign(new Error('In-memory SQLite databases cannot be backed up'), { code: 'data.backup_unsupported' })
               }
               await mkdir(backupRoot, { recursive: true })
               const stamp = nowIso().replace(/[:.]/g, '-')
@@ -401,6 +401,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
           resources.resourceDownloads = resourceDownloads
 
           const extensionHost = createExtensionHost({
+            now: nowIso,
             resourceSourceCredentials: createSourceCredentialStore(join(localPaths.configRoot, 'source-credentials.json'), secrets),
             useExtensionCredential: (input, signal, operation) => extensionCredentials.use(input, signal, operation),
             extensionCredentialStatus: input => extensionCredentials.status(input),
@@ -457,10 +458,8 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             deleteData: extensionFileData.removeGlobal,
             officialSetupFile,
             bundledDirectories: useOfficialExtensions
-              ? [
-                join(installationRoot, 'official/extensions/loom-assistant'),
-                join(installationRoot, 'official/extensions/story-memory'),
-              ] : [],
+              ? [join(installationRoot, 'official/extensions/story-memory')]
+              : [],
             bundledEnabledModules: { 'official.story-memory': ['server', 'client'] },
             readCardPackage: input => applicationRuntime.getCardExtensionPackage(input),
             listInstallations: () => applicationRuntime.listExtensionInstallations(),

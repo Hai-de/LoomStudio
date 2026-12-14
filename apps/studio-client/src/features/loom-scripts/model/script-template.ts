@@ -23,7 +23,7 @@ export function createScriptTemplate(t: Translator = defaultT): string {
 export function createTextRuleScriptTemplate(t: Translator = defaultT): string {
   return [
     '---', `id: rule.${createId('rule')}`, `name: ${t('scripts.template.newTextRule')}`, 'version: 1.0.0', 'tags: [text]',
-    `regex: '${t('scripts.template.replaceText').replaceAll("'", "''")}'`, 'regex_flags: g', 'phases: [display]', 'order: 0', 'streaming: false', '---',
+    `regex: '${t('scripts.template.replaceText').replaceAll("'", "''")}'`, 'regex_flags: g', 'phases: [display]', 'roles: [assistant]', 'order: 0', 'streaming: false', '---',
     t('scripts.template.replacement'),
   ].join('\n')
 }

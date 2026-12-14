@@ -1,3 +1,5 @@
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { createExtensionLogWriter, readLogFailure, type ExtensionHostLogWriter, type ExtensionLogQuery, type ExtensionLogPage } from '@loom-studio/logging'
 import { countText } from '../../../shared/tokenizer/client.js'
 import type {
@@ -26,6 +28,7 @@ import type {
   ExtensionHookRegistrationInput,
   ExtensionRecordEntry,
   ExtensionRegistrationHandle,
+  ExtensionSlotSurface,
   ExtensionStorageScope,
   ExtensionInstallationTarget,
   ExtensionTimelineTarget,
@@ -45,6 +48,8 @@ import { readClientNotification, readClientNotificationId } from '../../../share
 import { styleKey, styleRegistry } from '../../themes/model/style-registry.js'
 import { createComposerSubmitTransformRegistry, type ComposerSubmitTransformRegistry } from './composer-submit-transform-registry.js'
 import { createClientHookRegistry, emptyHookCapabilityGrant, type ClientHookOwner, type ClientHookRegistry } from './client-hook-registry.js'
+import { RendererSurfaceHost } from '../ui/renderer-surface-host.js'
+import { ContentErrorBoundary } from '../../../shared/ui/content-error-boundary.js'
 
 export type { ManagedClientExtensionPackage } from '../../../entities/index.js'
 
@@ -85,6 +90,9 @@ export type ClientExtensionHost = {
     moduleId: string
     commandId: string
     sourceSurface: ClientActionSurface
+    branchId?: string
+    nodeId?: string
+    messageRole?: 'assistant' | 'user'
   }): Promise<ClientCommandExecutionResult>
   dispose(): Promise<void>
   commandRegistrations(): ClientCommandRegistrationSummary[]
@@ -673,6 +681,9 @@ export function createClientExtensionHost(options: {
         workspaceId: scopes.workspace,
         ...(scopes.cardId ? { cardId: scopes.cardId } : {}),
         ...(scopes.timelineId ? { timelineId: scopes.timelineId } : {}),
+        ...(input.branchId ? { branchId: input.branchId } : {}),
+        ...(input.nodeId ? { nodeId: input.nodeId } : {}),
+        ...(input.messageRole ? { messageRole: input.messageRole } : {}),
         ...(scopes.agentSessionId ? { agentSessionId: scopes.agentSessionId } : {}),
       }
       const resolved = await serialize(async () => {
@@ -1058,7 +1069,10 @@ function createActivationContext(input: {
         input.record.abortController.signal.throwIfAborted()
         const declared = input.module.contributions.renderers?.find(candidate => candidate.id === definition.id)
         if (!declared) throw new Error(`Renderer ${definition.id} is not declared in manifest contributes.renderers`)
-        if (declared.surface !== definition.surface || declared.instanceScope !== definition.instanceScope || declared.adapter !== definition.adapter) {
+        if (declared.surface !== definition.surface
+          || declared.instanceScope !== definition.instanceScope
+          || declared.adapter !== definition.adapter
+          || (definition.presentation !== undefined && (declared.presentation ?? 'modal') !== definition.presentation)) {
           throw new Error(`Renderer ${definition.id} does not match its manifest surface/scope`)
         }
         if ((definition.surface === 'narrative.entry.inline' || definition.surface === 'agent.message.inline') && !renderer.projectNode && !renderer.projectNodeWithAnchors) {
@@ -1083,7 +1097,12 @@ function createActivationContext(input: {
             moduleId: input.module.moduleId,
             ...(installationTarget.kind === 'card' ? { target: installationTarget } : {}),
           },
-          definition,
+          definition: {
+            ...definition,
+            ...(definition.presentation === undefined && declared.presentation !== undefined
+              ? { presentation: declared.presentation }
+              : {}),
+          },
           mount: (root, context) => {
             assertActive()
             const mounted = renderer.mount(root, context)
@@ -1139,6 +1158,57 @@ function createActivationContext(input: {
         if (!scope) throw new Error(`No active Renderer scope is available for ${registration.definition.instanceScope}`)
         const handle = input.sessionHost.open(registration, scope)
         input.record.handles.push(handle)
+        return handle
+      },
+      mountSlot: (slotId, container, mountOptions) => {
+        assertActive()
+        if (!container || typeof container !== 'object' || container.nodeType !== 1 || typeof container.appendChild !== 'function') {
+          throw new Error('mountSlot requires an HTMLElement container')
+        }
+        if (typeof slotId !== 'string' || !slotId.trim()) {
+          throw new Error('Renderer slot surface id is required')
+        }
+        const prefix = `ext:${input.extensionPackage.packageId}/`
+        const localSlot = slotId.startsWith('ext:')
+          ? (slotId.startsWith(prefix) ? slotId.slice(prefix.length) : '')
+          : slotId
+        if (!localSlot || !/^[A-Za-z0-9._-]+$/.test(localSlot)) {
+          throw new Error(`Renderer slot surface must belong to package ${input.extensionPackage.packageId}: ${slotId}`)
+        }
+        const fullSurface = `${prefix}${localSlot}` as ExtensionSlotSurface
+        const policy = mountOptions?.policy
+        if (policy !== undefined && policy !== 'collection' && policy !== 'exclusive') {
+          throw new Error(`Invalid renderer slot policy: ${String(policy)}`)
+        }
+        const resolvedScope: ClientRendererScope = mountOptions?.scope
+          ? structuredClone(mountOptions.scope)
+          : { kind: 'workspace', key: input.rendererHost.scopeSnapshot().workspace }
+        const policyHandle = policy ? input.rendererHost.setSurfacePolicy?.(fullSurface, policy) : undefined
+        const slotRoot = (container.ownerDocument ?? document).createElement('div')
+        slotRoot.dataset.loomExtensionSlot = fullSurface
+        container.appendChild(slotRoot)
+        const root = createRoot(slotRoot)
+        root.render(createElement(ContentErrorBoundary, {
+          fallback: error => createElement('p', { role: 'alert' }, error.message),
+          children: createElement(RendererSurfaceHost, {
+            host: input.rendererHost,
+            scope: resolvedScope,
+            surface: fullSurface,
+            ...(policy ? { policy } : {}),
+          }),
+        }))
+        let disposed = false
+        const dispose = () => {
+          if (disposed) return
+          disposed = true
+          signal.removeEventListener('abort', dispose)
+          root.unmount()
+          slotRoot.remove()
+          void policyHandle?.dispose()
+        }
+        const handle = { dispose }
+        input.record.handles.push(handle)
+        signal.addEventListener('abort', dispose, { once: true })
         return handle
       },
     },

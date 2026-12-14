@@ -64,7 +64,7 @@ const MAX_OBSERVED_TOOLS = 128
 const MAX_OBSERVED_TOOL_EVENTS = 128
 const MAX_OBSERVED_TOOL_BYTES = 1024 * 1024
 
-const safeToolCodes = new Set(['tool.unknown', 'tool.transport_mismatch', 'tool.approval_failed', 'tool.denied', 'tool.timeout', 'tool.aborted', 'codeact.source_transformed', 'codeact.incomplete_step'])
+const safeToolCodes = new Set(['tool.unknown', 'tool.transport_mismatch', 'tool.approval_failed', 'tool.denied', 'tool.timeout', 'tool.aborted', 'tool.abort_unconfirmed', 'codeact.source_transformed', 'codeact.incomplete_step'])
 
 export type AgentRunProgress = {
   stage: string
@@ -1495,20 +1495,23 @@ async function executeInvocation(
     // CodeAct terminates its Worker and drains accepted host operations before returning an abort result.
     if (codeActToolIds.has(invocation.toolId))
       return await ctx.agentTools.execute(invocation, signal, scope)
-    return await raceWithAbort(
+    return await waitWithAbortGrace(
       ctx.agentTools.execute(invocation, signal, scope),
       signal,
     )
   } catch (error) {
     if (!signal.aborted) throw error
+    const unconfirmed = error instanceof Error && error.name === 'AbortUnconfirmedError'
     return {
       invocationId: invocation.id,
       toolId: invocation.toolId,
       status: 'aborted',
       content: [],
       error: {
-        code: 'tool.aborted',
-        message: 'Tool execution was aborted',
+        code: unconfirmed ? 'tool.abort_unconfirmed' : 'tool.aborted',
+        message: unconfirmed
+          ? 'Tool execution did not stop within the cancellation grace period; side effects may still be in progress'
+          : 'Tool execution was aborted',
       },
     }
   }
@@ -1598,24 +1601,55 @@ function createAbortError(reason: unknown): Error {
   error.name = 'AbortError'
   return error
 }
-function raceWithAbort<T>(
+const TOOL_ABORT_GRACE_MS = 5_000
+
+function createAbortUnconfirmedError(reason: unknown): Error {
+  const error = createAbortError(reason)
+  error.name = 'AbortUnconfirmedError'
+  return error
+}
+
+function waitWithAbortGrace<T>(
   operation: Promise<T>,
   signal: AbortSignal,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const abort = () => {
-      cleanup()
-      reject(createAbortError(signal.reason))
+    let settled = false
+    let graceTimer: ReturnType<typeof setTimeout> | undefined
+    const cleanup = () => {
+      signal.removeEventListener('abort', startGrace)
+      if (graceTimer !== undefined) clearTimeout(graceTimer)
     }
-    const cleanup = () => signal.removeEventListener('abort', abort)
-    if (signal.aborted) return abort()
-    signal.addEventListener('abort', abort, { once: true })
+    const startGrace = () => {
+      if (settled || graceTimer !== undefined) return
+      if (signal.reason === 'user-pause') {
+        // Pausing a Run must suspend immediately so the user can resume without waiting on a stalled tool.
+        settled = true
+        cleanup()
+        reject(createAbortError(signal.reason))
+        return
+      }
+      // Allow cooperative tools a short window to finish or abort cleanly before reporting unconfirmed cancellation.
+      graceTimer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(createAbortUnconfirmedError(signal.reason))
+      }, TOOL_ABORT_GRACE_MS)
+      graceTimer.unref?.()
+    }
+    if (signal.aborted) startGrace()
+    else signal.addEventListener('abort', startGrace, { once: true })
     operation.then(
       (value) => {
+        if (settled) return
+        settled = true
         cleanup()
         resolve(value)
       },
       (error) => {
+        if (settled) return
+        settled = true
         cleanup()
         reject(error)
       },

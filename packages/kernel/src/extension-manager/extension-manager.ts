@@ -22,6 +22,7 @@ import type { SqliteDataEngine } from '../data-engine/index.js'
 import type { DiagnosticsRegistry } from '../diagnostics/index.js'
 import {
   parseExtensionManifest,
+  sortByManifestDependencies,
   type ExtensionHost,
   type ExtensionModuleSummary,
 } from '../extension-host/index.js'
@@ -1107,14 +1108,32 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
           })
         }
       }
-      for (const [packageId, record] of [...catalog.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+      const orderedGlobalEntries = sortByManifestDependencies(
+        catalog.entries(),
+        ([packageId, record]) => ({
+          packageId,
+          target: { kind: 'global' },
+          dependencies: record.manifest.dependencies,
+          sortKey: packageId,
+        }),
+      )
+      for (const [packageId, record] of orderedGlobalEntries) {
         if (!record.available) continue
         for (const moduleManifest of serverModules(record.manifest)) {
           if (!options.stateStore.get(packageId, moduleManifest.id)?.enabled) continue
           await restoreModule(record, moduleManifest.id, { kind: 'global' })
         }
       }
-      for (const { record, target } of cardCatalog.values()) {
+      const orderedCardEntries = sortByManifestDependencies(
+        cardCatalog.values(),
+        ({ record, target }) => ({
+          packageId: record.manifest.id,
+          target,
+          dependencies: record.manifest.dependencies,
+          sortKey: extensionInstallationId(record.manifest.id, target),
+        }),
+      )
+      for (const { record, target } of orderedCardEntries) {
         for (const moduleManifest of serverModules(record.manifest)) {
           if (options.stateStore.get(record.manifest.id, moduleManifest.id, target)?.enabled) {
             await restoreModule(record, moduleManifest.id, target)

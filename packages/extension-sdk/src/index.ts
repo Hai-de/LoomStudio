@@ -11,7 +11,18 @@ import type { ExtensionAgentToolInput, ExtensionAgentToolRegistrationOptions } f
 import type { ExtensionHistoryApi, ExtensionHistorySource } from './history.js'
 import type { ExtensionHookCapabilityRequest, ExtensionHookHostApi, ExtensionHookRuntimeContributions } from './hooks.js'
 import type { ExtensionRegistrationHandle } from './registration.js'
-export type { ExtensionNarrativeSource, ExtensionNarrativeRead, ExtensionNarrativeSnapshot, ExtensionNarrativeActivity, ExtensionReadonlyFiles, ExtensionRecordArchive } from './narrative-work.js'
+export type {
+  ExtensionNarrativeSource,
+  ExtensionNarrativeRead,
+  ExtensionNarrativeSnapshot,
+  ExtensionNarrativeActivity,
+  ExtensionReadonlyFiles,
+  ExtensionRecordArchive,
+  ExtensionNarrativeEditInput,
+  ExtensionNarrativeEditResult,
+  ExtensionNarrativeAppendSwipeInput,
+  ExtensionNarrativeAppendSwipeResult,
+} from './narrative-work.js'
 import type { ClientStyleFactory, ExtensionStyleContribution } from './styles.js'
 export * from './styles.js'
 import type { TextTokenCounter, TokenUsage } from '@loom-studio/shared/tokenizer/contracts'
@@ -306,7 +317,9 @@ export type ExtensionModuleRuntime = 'server' | 'client' | 'client-worker'
 import { rendererSurfaces, rendererInstanceScopes } from '@loom-studio/shared/loom-scripts'
 export { rendererSurfaces, rendererInstanceScopes }
 
-export type RendererSurface = (typeof rendererSurfaces)[number]
+export type BuiltinRendererSurface = (typeof rendererSurfaces)[number]
+export type ExtensionSlotSurface = `ext:${string}/${string}`
+export type RendererSurface = BuiltinRendererSurface | ExtensionSlotSurface
 
 export type RendererInstanceScope = (typeof rendererInstanceScopes)[number]
 
@@ -407,7 +420,11 @@ export type ClientComposerTransformContribution = {
   suggestedOrder?: number
 }
 
-export type ClientActionSurface = 'composer.quick-actions' | 'extension.workbench.actions' | 'stage.header.actions'
+export type ClientActionSurface =
+  | 'composer.quick-actions'
+  | 'extension.workbench.actions'
+  | 'stage.header.actions'
+  | 'narrative.message.actions'
 
 export type ClientHostIconName = 'image' | 'refresh' | 'settings' | 'sparkles'
 
@@ -415,10 +432,15 @@ export type ClientCommandDeclaration = {
   id: string
   title: string
   icon?: ClientHostIconName
+  /** Visual container style for action buttons (e.g. 'orb' renders a frameless circular 40x40 badge). */
+  appearance?: 'default' | 'orb'
+  /** Renders a custom icon host slot (`[data-loom-action-icon="<commandId>"]`) inside the button for dynamic Shadow DOM icons. */
+  customIcon?: boolean
 }
 
 export type ClientActionCondition = {
   active?: 'timeline' | 'agent-session'
+  messageRole?: 'assistant' | 'user'
 }
 
 export type ClientActionPlacement = {
@@ -503,6 +525,9 @@ export type ClientCommandInvocationContext = {
   sourceSurface: ClientActionSurface
   workspaceId: string
   timelineId?: string
+  branchId?: string
+  nodeId?: string
+  messageRole?: 'assistant' | 'user'
   agentSessionId?: string
 }
 
@@ -517,6 +542,8 @@ export type RendererContributionDefinition = {
   artifactType?: string
   fallback?: RendererFallback
   adapter?: RendererMountAdapter
+  /** Presentation mode for `shell.focus-surface` ('modal' uses `<dialog>.showModal()`, 'overlay' renders non-modal overlay). */
+  presentation?: 'modal' | 'overlay'
 }
 
 export type RendererContributionOwner =
@@ -794,6 +821,11 @@ export type ClientExtensionActivationContext = {
     open(contributionId: string, options?: { scope?: ClientRendererScope; replace?: boolean }): boolean
     close(contributionId: string, scope?: ClientRendererScope): void
     openStandalone(contributionId: string, options?: { scope?: ClientRendererScope }): ClientRendererSessionHandle
+    mountSlot(
+      slotId: string,
+      container: HTMLElement,
+      options?: { scope?: ClientRendererScope; policy?: 'collection' | 'exclusive' },
+    ): ExtensionRegistrationHandle
   }
   records: {
     list(input?: { scope?: ExtensionStorageScope; recordType?: string; binding?: ExtensionEntityRef }): Promise<ExtensionRecordEntry[]>
@@ -987,6 +1019,7 @@ export type ExtensionModuleManifest = {
     'narrative.context.provide'?: boolean
     'narrative.read'?: boolean
     'narrative.postprocess'?: boolean
+    'narrative.write'?: boolean
     'credentials.use'?: boolean
     'credentials.manage'?: boolean
     'agent.tasks'?: boolean
@@ -1269,6 +1302,10 @@ export type ExtensionActivationContext = {
     subscribe(handler: (event: import('./narrative-work.js').ExtensionNarrativeActivity) => void | Promise<void>): ExtensionRegistrationHandle
     /** Registers a final narrative-prose postprocessor for automatic and manual replacement. */
     registerPostprocessor(processor: import('./narrative-postprocess.js').ExtensionNarrativePostprocessor): ExtensionRegistrationHandle
+    /** Direct optimistic edit of a node inside timeline.run; requires narrative.write. */
+    editNode(input: import('./narrative-work.js').ExtensionNarrativeEditInput): Promise<import('./narrative-work.js').ExtensionNarrativeEditResult>
+    /** Appends a candidate Swipe to the latest active round inside timeline.run; requires narrative.write. */
+    appendSwipe(input: import('./narrative-work.js').ExtensionNarrativeAppendSwipeInput): Promise<import('./narrative-work.js').ExtensionNarrativeAppendSwipeResult>
   }
   agentTasks: {
     create(input: ExtensionAgentTaskCreate): Promise<{ sessionId: string }>
@@ -1459,6 +1496,11 @@ export type ExtensionActivationContext = {
   }
   network: {
     fetch(input: string | URL, init?: RequestInit): Promise<Response>
+  }
+  services: {
+    provide<TService = unknown>(serviceId: string, implementation: TService): ExtensionRegistrationHandle
+    get<TService = unknown>(serviceId: string): TService | undefined
+    require<TService = unknown>(serviceId: string): TService
   }
   diagnostics: {
     report(input: Omit<DiagnosticInput, 'packageId' | 'moduleId' | 'extensionId' | 'source'> & { source?: string }): void
