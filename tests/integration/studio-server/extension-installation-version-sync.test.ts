@@ -99,8 +99,13 @@ describe('Studio Server extension installation version sync', () => {
       expect(installation).toMatchObject({ version: 1, packageVersion: '1.0.0' })
       const preview = await callRpc<{ fingerprint: string; items: unknown[] }>(port, 'extensions.previewPackageResources', {
         packageId, packageVersion: '2.0.0', expectedInstallationVersion: installation.version,
+        target: { kind: 'global' },
       })
       expect(preview.items).toEqual([])
+      await expect(callRpc(port, 'extensions.updatePackageResources', {
+        packageId, packageVersion: '2.0.0', expectedInstallationVersion: installation.version,
+        expectedPreviewFingerprint: preview.fingerprint, target: { kind: 'global' },
+      })).rejects.toThrow('Extension installation targets are not exposed by this endpoint yet')
       await expect(callRpc(port, 'extensions.updatePackageResources', {
         packageId, packageVersion: '2.0.0', expectedInstallationVersion: installation.version,
         expectedPreviewFingerprint: preview.fingerprint,

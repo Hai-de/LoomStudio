@@ -314,18 +314,22 @@ export function ExtensionWorkspace(props: {
 
   function openInstallationSync(extensionPackage: ManagedExtensionPackage, installed: ListExtensionInstallationsResult['installations'][number]) {
     setActionError(undefined)
-    const input = {
+    const common = {
       packageId: extensionPackage.packageId,
       packageVersion: extensionPackage.version,
       expectedInstallationVersion: installed.version,
-      target: { kind: 'global' as const },
+    }
+    const previewInput: Parameters<StudioApi['extensions']['previewPackageResources']>[0] = {
+      ...common,
+      target: { kind: 'global' },
     }
     setResourceUpdate({
       title: extensionPackage.displayName || extensionPackage.packageId,
       fromVersion: installed.packageVersion,
-      input,
+      input: previewInput,
       apply: async (fingerprint: string, keepPromptResourceIds: string[]) => {
-        await props.onUpdateResources({ ...input, expectedPreviewFingerprint: fingerprint, keepPromptResourceIds })
+        // updatePackageResources is intentionally global-only and rejects a target key.
+        await props.onUpdateResources({ ...common, expectedPreviewFingerprint: fingerprint, keepPromptResourceIds })
         notify.success(props.t('renderer.installationSynced', { version: extensionPackage.version }))
         await props.onRefreshExtensions()
       },
