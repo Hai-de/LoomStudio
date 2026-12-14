@@ -13,9 +13,10 @@ import {
 } from '@loom-studio/application-runtime/data'
 import { createExtensionAgentTasks } from './extensions/extension-agent-tasks.js'
 import { createExtensionCredentialStore } from './extensions/extension-credentials.js'
+import { createExtensionConnectionService } from './extensions/extension-connections.js'
 import { createExtensionApplicationAdapter } from './extensions/extension-application-adapter.js'
 import { createCardTransferService } from './codecs/card-transfer-service.js'
-import { createApplicationRuntime, createObservationStore } from '@loom-studio/application-runtime'
+import { createApplicationRuntime, createObservationStore, createProxiedFetch } from '@loom-studio/application-runtime'
 import { canReadCardExtensionAsset, canExtensionConsumeAsset } from './extensions/extension-asset-access.js'
 import { createAssetStore, createBlobStore } from '@loom-studio/kernel/asset-store'
 import { createInMemoryDiagnosticsRegistry } from '@loom-studio/kernel/diagnostics'
@@ -258,7 +259,15 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             createId,
             now: nowIso,
             authorizeUse: (metadata, context) => context.caller === 'application.ai-gateway'
-              || context.caller === 'extension-credential' && metadata.owner.type === 'extension-credential' && metadata.purpose === 'extension.credentials',
+              || (context.caller === 'extension-credential'
+                && metadata.owner.type === 'extension-credential'
+                && metadata.purpose === 'extension.credentials')
+              || (metadata.owner.type === 'resource-source'
+                && metadata.purpose === 'platform-authentication'
+                && context.caller === metadata.owner.id)
+              || (context.caller === 'extension-connection'
+                && metadata.owner.type === 'extension-connection'
+                && metadata.purpose === 'extension.connections'),
             onCleanupFailure: () => {
               diagnostics.add({
                 severity: 'warning',
@@ -371,6 +380,20 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             now: nowIso,
             validateScope: ({ scope, target }) => applicationRuntime.scopeValidator.validateStorageScope(scope, target),
           })
+          const proxiedFetch = createProxiedFetch(networkSettings.resolveProxyUrl)
+          const extensionConnections = createExtensionConnectionService({
+            documents,
+            secrets,
+            createId,
+            now: nowIso,
+            listPackages: () => extensionManager ? extensionManager.listPackages().map(pkg => ({
+              packageId: pkg.packageId,
+              displayName: pkg.displayName,
+              target: pkg.target ?? { kind: 'global' as const },
+              connections: pkg.resources?.connections ?? [],
+            })) : [],
+            fetch: proxiedFetch,
+          })
           const resourceDownloads = createResourceDownloadService({
             directory: join(localPaths.cacheRoot, 'resource-downloads'),
             logger: options.logger?.child('resource.downloads'),
@@ -383,6 +406,11 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             extensionCredentialStatus: input => extensionCredentials.status(input),
             setExtensionCredential: (input, value) => extensionCredentials.set(input, value),
             removeExtensionCredential: input => extensionCredentials.remove(input),
+            extensionConnections: {
+              list: (packageId, target, connectionId) => extensionConnections.listForExtension(packageId, target, connectionId),
+              use: (input, signal, operation) => extensionConnections.use(input, signal, operation),
+            },
+            extensionFetch: (input, init) => proxiedFetch(input, init),
             registerResourceSource: adapter => resourceDownloads.registerAdapter({
               ...adapter,
               matches: url => url.protocol === 'https:' && adapter.links.some(link => url.hostname === link.hostname && url.pathname.startsWith(link.pathPrefix)),
@@ -579,6 +607,12 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             kernel,
             extensionManager,
             extensionHost,
+            extensionConnections,
+            serverOrigin: () => {
+              const addr = resources.httpServer?.address()
+              const activePort = typeof addr === 'object' && addr ? addr.port : port
+              return `http://127.0.0.1:${activePort}`
+            },
             diagnostics,
             characterCatalog,
             logs: options.logs,
@@ -666,6 +700,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
                 return eventBus.subscribe(['extensions.changed', 'extensions.data.changed', 'entity.lifecycle.changed', 'directories.media.changed', 'data.changed', agentRunListChanged], handler)
               },
             },
+            handleExtensionOAuthCallback: url => extensionConnections.handleOAuthCallback(url),
             logger: options.rpcLogger,
           })
           resources.httpServer = httpServer

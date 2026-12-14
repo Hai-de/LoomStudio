@@ -1,4 +1,5 @@
 export type { ResourceSourceKind, ResourceSourceReference, ResourceSourceCandidate, ResourceSourceAdapter, ResourceDistribution } from './resource-sources.js'
+export type * from './connections.js'
 export type * from './agent-tasks.js'
 export type * from './agent-tool-approval.js'
 export type * from './history.js'
@@ -199,6 +200,22 @@ export type ExtensionProviderJsonResponse = {
   ok: boolean
   body?: JsonValue
 }
+
+/**
+ * Host-mediated same-origin HTTP request (GET or POST) against a configured Provider Profile
+ * (e.g. /v1/models, /v1/embeddings, /v1/rerank). Host injects credentials and proxy transport.
+ */
+export type ExtensionProviderEndpointRequest = {
+  providerProfileId: string
+  method?: 'GET' | 'POST'
+  path: string
+  body?: JsonValue
+  headers?: Record<string, string>
+  auth?: { kind: 'bearer' | 'x-api-key' | 'none' }
+  timeoutMs?: number
+}
+
+export type ExtensionProviderEndpointResponse = ExtensionProviderJsonResponse
 
 /** Terminal provider call usage delivered to modules granted events.subscribe:usage. */
 export type AiUsageRecordedEvent = {
@@ -948,6 +965,7 @@ export type ExtensionPackageContributions = {
   promptResources?: ExtensionPromptResourceContribution[]
   agentTools?: ExtensionAgentToolContribution[]
   settings?: ExtensionSettingContribution[]
+  connections?: import('./connections.js').ExtensionConnectionContribution[]
 }
 
 export type ExtensionModuleManifest = {
@@ -961,6 +979,9 @@ export type ExtensionModuleManifest = {
     'ai.invoke'?: boolean
     'ai.profiles.read'?: boolean
     'ai.provider.read'?: boolean
+    'ai.provider.invoke'?: boolean
+    'connections.use'?: boolean
+    'network.fetch'?: boolean
     'macros.provide'?: boolean
     'prompt.process'?: boolean
     'narrative.context.provide'?: boolean
@@ -1310,6 +1331,8 @@ export type ExtensionActivationContext = {
     listProviderProfiles(): Promise<ExtensionProviderProfileSummary[]>
     /** Same-origin GET with a Host-injected Provider credential; requires ai.provider.read. */
     getProviderJson(input: ExtensionProviderJsonRequest): Promise<ExtensionProviderJsonResponse>
+    /** Same-origin GET or POST against a Provider Profile origin; GET requires ai.provider.read or ai.provider.invoke, POST requires ai.provider.invoke. */
+    requestProviderEndpoint(input: ExtensionProviderEndpointRequest): Promise<ExtensionProviderEndpointResponse>
     invoke(input: Omit<AiGatewayInvokeInput, 'caller'>): Promise<AiGatewayInvokeResult>
     invokeModel(input: {
       model: { providerProfileId: string; modelId: string }
@@ -1426,6 +1449,16 @@ export type ExtensionActivationContext = {
       asset: ExtensionMediaAsset
       path: string
     }>
+  }
+  connections: {
+    list(connectionId?: string): Promise<import('./connections.js').ExtensionConnectionProfileSummary[]>
+    use<T>(
+      input: { connectionId: string; profileId?: string },
+      operation: (session: import('./connections.js').ExtensionConnectionActiveSession) => Promise<T>,
+    ): Promise<T>
+  }
+  network: {
+    fetch(input: string | URL, init?: RequestInit): Promise<Response>
   }
   diagnostics: {
     report(input: Omit<DiagnosticInput, 'packageId' | 'moduleId' | 'extensionId' | 'source'> & { source?: string }): void

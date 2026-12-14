@@ -94,7 +94,7 @@ export type {
   ApplicationExtensionPorts,
   ApplicationScopeValidator,
 } from './foundation/application-context.js'
-export { officialFakeModelId } from './runtime/providers-runtime.js'
+export { officialFakeModelId, createProxiedFetch } from './runtime/providers-runtime.js'
 export {
   buildOpenAIChatPayload,
 } from './providers/provider-payload.js'

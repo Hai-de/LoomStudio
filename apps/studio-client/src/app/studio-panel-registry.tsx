@@ -177,6 +177,7 @@ export function createStudioPanels(input: {
         providerAccountDraft={state.providerAccountDraft}
         modelProfiles={state.modelProfiles}
         providerAccounts={state.providerAccounts}
+        connectionsApi={state.api.extensionConnections}
         t={state.t}
         onChangeProviderAccountDraft={state.setProviderAccountDraft}
         onCreateModelProfile={state.createModelProfile}

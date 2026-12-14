@@ -190,6 +190,27 @@ export type ExtensionHostOptions = {
     ReturnType<import('@loom-studio/extension-sdk').ExtensionActivationContext['ai']['invokeModel']>
   listProviderProfiles?(owner: { packageId: string; moduleId: string; instanceId: string; target: ExtensionInstallationTarget }): Promise<import('@loom-studio/extension-sdk').ExtensionProviderProfileSummary[]>
   getProviderJson?(input: import('@loom-studio/extension-sdk').ExtensionProviderJsonRequest, owner: { packageId: string; moduleId: string; instanceId: string; target: ExtensionInstallationTarget }): Promise<import('@loom-studio/extension-sdk').ExtensionProviderJsonResponse>
+  requestProviderEndpoint?(
+    input: import('@loom-studio/extension-sdk').ExtensionProviderEndpointRequest,
+    owner: { packageId: string; moduleId: string; instanceId: string; target: ExtensionInstallationTarget },
+  ): Promise<import('@loom-studio/extension-sdk').ExtensionProviderEndpointResponse>
+  extensionConnections?: {
+    list(
+      packageId: string,
+      target: ExtensionInstallationTarget,
+      connectionId?: string,
+    ): Promise<import('@loom-studio/extension-sdk').ExtensionConnectionProfileSummary[]>
+    use<T>(
+      input: { packageId: string; target: ExtensionInstallationTarget; connectionId: string; profileId?: string },
+      signal: AbortSignal,
+      operation: (session: import('@loom-studio/extension-sdk').ExtensionConnectionActiveSession) => Promise<T>,
+    ): Promise<T>
+  }
+  extensionFetch?: (
+    input: string | URL,
+    init: RequestInit | undefined,
+    owner: { packageId: string; moduleId: string; instanceId: string },
+  ) => Promise<Response>
   buildPrompt?: (input: import('@loom-studio/extension-sdk').ExtensionPromptBuildInput, target: ExtensionInstallationTarget, packageId: string, lease?: import('@loom-studio/extension-sdk').ExtensionTimelineLease, observation?: ExtensionObservationContext) =>
     Promise<import('@loom-studio/extension-sdk').ExtensionPromptBuildResult>
   registerPromptProcessor?(processor: import('@loom-studio/extension-sdk').ExtensionPromptProcessor, owner: {

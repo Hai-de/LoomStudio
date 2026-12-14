@@ -42,6 +42,7 @@ type ApplicationAdapter = Pick<Parameters<typeof createExtensionHost>[0],
   | 'invokeModel'
   | 'listProviderProfiles'
   | 'getProviderJson'
+  | 'requestProviderEndpoint'
   | 'buildPrompt'
   | 'registerMacroProvider'
   | 'registerPromptProcessor'
@@ -298,6 +299,7 @@ export function createExtensionApplicationAdapter({
       return profiles
     },
     getProviderJson: (input, _owner) => applicationRuntime.getProviderJson(input),
+    requestProviderEndpoint: (input, _owner) => applicationRuntime.requestProviderEndpoint(input),
     buildPrompt: async (input, target, packageId, lease, observation) => await applicationRuntime.buildExtensionPrompt(
       input, target, packageId, lease, { observationOrigin: observation },
     ),

@@ -1591,6 +1591,7 @@ function toManagedPackage(
       promptResources: record.manifest.contributes?.promptResources ?? [],
       agentTools: record.manifest.contributes?.agentTools ?? [],
       settings: record.manifest.contributes?.settings ?? [],
+      connections: record.manifest.contributes?.connections ?? [],
       backgrounds: record.manifest.contributes?.backgrounds ?? [],
       themes: record.manifest.contributes?.themes ?? [],
       styles: record.manifest.contributes?.styles ?? [],

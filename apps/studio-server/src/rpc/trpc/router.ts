@@ -3,6 +3,7 @@ import { dashboardRouter } from './dashboard.js'
 import { observabilityProcedures } from './application/observability.js'
 import { agentsProcedures } from './application/agents.js'
 import { cardsProcedures } from './application/cards.js'
+import { extensionConnectionProcedures } from './application/extension-connections.js'
 import { extensionRecordsProcedures } from './application/extension-records.js'
 import { extensionCredentialProcedures } from './application/extension-credentials.js'
 import { narrativePostprocessProcedures } from './application/narrative-postprocess.js'
@@ -31,6 +32,7 @@ export const studioTrpcRouter = t.router({
     ...agentsProcedures,
     ...loomScriptsProcedures,
     ...cardsProcedures,
+    ...extensionConnectionProcedures,
     ...extensionRecordsProcedures,
     ...extensionCredentialProcedures,
     ...narrativePostprocessProcedures,

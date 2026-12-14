@@ -132,6 +132,7 @@ export type ManagedExtensionPackage = {
     promptResources?: ExtensionPromptResourceContribution[]
     agentTools?: ExtensionAgentToolContribution[]
     settings?: ExtensionSettingContribution[]
+    connections?: import('@loom-studio/extension-sdk').ExtensionConnectionContribution[]
     loomScripts?: Array<{ id: string; source: string }>
   }
   importedResources?: {
