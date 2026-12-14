@@ -145,8 +145,11 @@ export const builtInClientHookDefinitions: readonly ExtensionHookDefinition[] = 
         notification: {
           type: 'object',
           properties: {
+            id: { type: 'string' },
             message: { type: 'string' },
-            level: { type: 'string', enum: ['info', 'success', 'warning', 'error'] },
+            description: { type: 'string' },
+            level: { type: 'string', enum: ['info', 'success', 'warning', 'error', 'loading'] },
+            persistent: { type: 'boolean' },
           },
           required: ['message'],
           additionalProperties: false,
@@ -158,8 +161,11 @@ export const builtInClientHookDefinitions: readonly ExtensionHookDefinition[] = 
     resultSchema: {
       type: 'object',
       properties: {
+        id: { type: 'string' },
         message: { type: 'string' },
-        level: { type: 'string', enum: ['info', 'success', 'warning', 'error'] },
+        description: { type: 'string' },
+        level: { type: 'string', enum: ['info', 'success', 'warning', 'error', 'loading'] },
+        persistent: { type: 'boolean' },
       },
       required: ['message'],
       additionalProperties: false,

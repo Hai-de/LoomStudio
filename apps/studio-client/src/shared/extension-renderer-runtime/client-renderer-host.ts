@@ -38,7 +38,7 @@ export type ClientRendererRegistration = RegisteredRendererContribution & {
     matches: ReadonlyMap<string, { start: number; end: number }>
   }>
   frame?: ClientRenderer['frame']
-  frameNotifications?: { show(input: ClientNotification): Promise<void>; signal: AbortSignal }
+  frameNotifications?: { show(input: ClientNotification): Promise<void>; dismiss?(id: string): Promise<void>; signal: AbortSignal }
   sandboxMount?: (root: HTMLElement, context: ClientRendererContext) => ClientRendererInstanceHandle
 }
 

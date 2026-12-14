@@ -45,6 +45,7 @@ import { type LoomScriptInputProjection, type LoomScriptRendererContribution } f
 import { useScriptRuntime } from '../features/loom-scripts/model/use-script-runtime.js'
 import type { ClientRendererScope } from '../shared/extension-renderer-runtime/client-renderer-host.js'
 
+import { toast } from 'sonner'
 import { NotificationToaster } from '../shared/ui/notification-toaster/notification-toaster.js'
 import { ConfirmDialogHost } from '../shared/ui/confirm-dialog/index.js'
 import type { StudioApi } from '../shared/api/studio-api.js'
@@ -117,15 +118,37 @@ export function App(props: {
   const effectiveMotion = useEffectiveMotion()
   useEffect(() => applyEffectiveMotion(effectiveMotion), [effectiveMotion])
   const rendererHost = useMemo(() => createClientRendererHost(), [])
-  const notifications = useMemo(() => createRendererNotifications((owner, input) => {
-    notify[input.level ?? 'info'](input.message, { description: translate('misc.app.extensionNotification'), details: translate('misc.app.extensionNotificationSource', { source: owner }), duration: 4000 })
-  }), [])
+  const notifications = useMemo(() => createRendererNotifications(
+    (owner, input) => {
+      const duration = input.persistent || input.level === 'loading' ? Infinity : 4000
+      const notifyOptions: Parameters<typeof notify.info>[1] = {
+        ...(input.id ? { id: input.id } : {}),
+        description: input.description ?? translate('misc.app.extensionNotification'),
+        details: translate('misc.app.extensionNotificationSource', { source: owner }),
+        duration,
+      }
+      if (input.level === 'loading') {
+        if ('loading' in notify && typeof (notify as Record<string, unknown>).loading === 'function') {
+          return (notify as unknown as { loading(message: string, options?: Parameters<typeof notify.info>[1]): string | number }).loading(input.message, notifyOptions)
+        }
+        return toast.loading(input.message, {
+          ...(input.id ? { id: input.id } : {}),
+          description: notifyOptions.description,
+          duration,
+        })
+      }
+      return notify[input.level ?? 'info'](input.message, notifyOptions)
+    },
+    id => { notify.dismiss(id) },
+  ), [])
   const clientExtensions = useClientExtensionRuntime({
     api: state.clientExtensionApi,
     rendererHost,
     logger: props.extensionLogger,
     clientLogs: props.clientLogs,
     notify: notifications.show,
+    dismissNotification: notifications.dismiss,
+    clearOwnerNotifications: notifications.clearOwner,
     composerTransforms,
   })
   const extensionCardContext = useExtensionCardContext(state.api, appearanceCardId, state.selectedCardDetails, `${clientExtensions.refreshSequence}:${state.cards.find(card => card.id === appearanceCardId)?.version ?? ''}`, state.readCardDetails)

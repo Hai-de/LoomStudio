@@ -814,19 +814,67 @@ describe('Client Extension Host', () => {
         value.hooks.register({
           hookId: 'loom.client.notification.transform', version: 1, key: 'notification-transform',
           handler: payload => {
-            const input = payload as { notification: { message: string } }
-            return { message: `[hook] ${input.notification.message}`, level: 'warning' }
+            const input = payload as { notification: { id?: string; message: string; description?: string } }
+            return {
+              ...(input.notification.id ? { id: input.notification.id } : {}),
+              message: `[hook] ${input.notification.message}`,
+              ...(input.notification.description ? { description: input.notification.description } : {}),
+              level: 'loading',
+              persistent: true,
+            }
           },
         })
       } }),
     })
     try {
       await host.reconcile([pkg])
-      await context.notifications.show({ message: 'Ready', level: 'info' })
-      expect(notify).toHaveBeenCalledWith('extension:example.client/client', {
-        message: '[hook] Ready',
-        level: 'warning',
+      await context.notifications.show({
+        id: 'progress',
+        message: 'Ready',
+        description: 'Working',
+        level: 'info',
+        persistent: true,
       })
+      expect(notify).toHaveBeenCalledWith('extension:example.client/client', {
+        id: 'progress',
+        message: '[hook] Ready',
+        description: 'Working',
+        level: 'loading',
+        persistent: true,
+      })
+      await context.notifications.dismiss!('progress')
+    } finally { await host.dispose() }
+  })
+
+  it('tracks persistent notifications and clears them when the extension instance is disposed', async () => {
+    const notify = vi.fn()
+    const dismissNotification = vi.fn()
+    const clearOwnerNotifications = vi.fn()
+    let context!: ClientExtensionActivationContext
+    const pkg = extensionPackage()
+    pkg.modules[0]!.requestedUiCapabilities = ['ui.notify']
+    pkg.modules[0]!.desired.grants = { ui: ['ui.notify'] }
+    const host = createClientExtensionHost({
+      data: createUnavailableClientExtensionDataApi(),
+      rendererHost: createClientRendererHost(),
+      notify,
+      dismissNotification,
+      clearOwnerNotifications,
+      loadModule: async () => ({ activate: value => { context = value } }),
+    })
+    try {
+      await host.reconcile([pkg])
+      await context.notifications.show({ id: 'progress', message: 'Working', level: 'loading' })
+      expect(notify).toHaveBeenCalledWith('extension:example.client/client', {
+        id: 'progress',
+        message: 'Working',
+        level: 'loading',
+      })
+      await context.notifications.dismiss!('missing')
+      expect(dismissNotification).toHaveBeenCalledWith('extension:example.client/client', 'missing')
+      await context.notifications.show({ id: 'progress-2', message: 'Still working', persistent: true })
+      await host.dispose()
+      expect(clearOwnerNotifications).toHaveBeenCalledWith('extension:example.client/client')
     } finally { await host.dispose() }
   })
 

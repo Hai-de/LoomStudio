@@ -559,7 +559,10 @@ export type LoomSandboxRendererWireContext = {
 
 export type LoomSandboxRendererContext = LoomSandboxRendererWireContext & {
   close(): void
-  notifications: { show(input: import('./iframe-context.js').ClientNotification): Promise<void> }
+  notifications: {
+    show(input: import('./iframe-context.js').ClientNotification): Promise<void>
+    dismiss?(id: string): Promise<void>
+  }
   capabilities: {
     request(request: LoomSandboxCapabilityRequest): Promise<JsonValue>
   }
@@ -748,7 +751,10 @@ export type ClientExtensionActivationContext = {
   styles: { register(contributionId: string, activate: ClientStyleFactory): ExtensionRegistrationHandle }
   /** Fixed for a Timeline-participating instance; changing Branch cancels the old instance. */
   timeline: { readonly target?: Readonly<import('./timeline.js').ExtensionTimelineTarget> }
-  notifications: { show(input: import('./iframe-context.js').ClientNotification): Promise<void> }
+  notifications: {
+    show(input: import('./iframe-context.js').ClientNotification): Promise<void>
+    dismiss?(id: string): Promise<void>
+  }
   extension: {
     packageId: string
     moduleId: string

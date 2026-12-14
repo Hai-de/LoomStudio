@@ -5,3 +5,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+
+// 减弱动态效果偏好收口
+@mixin reduced-motion {
+  @media (prefers-reduced-motion: reduce) {
+    @content;
+  }
+}
+
+// 毛玻璃滤镜前缀收口
+@mixin backdrop-blur($filter) {
+  -webkit-backdrop-filter: $filter;
+  backdrop-filter: $filter;
+}

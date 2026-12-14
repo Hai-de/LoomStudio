@@ -41,7 +41,7 @@ import { createClientWorkerModule, type ClientWorkerHandle } from '../../../shar
 import type { RendererSessionHost } from './renderer-session.js'
 import { rendererContributionKey } from '../../../shared/extension-renderer-runtime/renderer-registry.js'
 import { clientCommandKey, clientModuleKey as moduleKey, matchesClientActionCondition } from './client-actions.js'
-import { readClientNotification } from '../../../shared/extension-renderer-runtime/renderer-notifications.js'
+import { readClientNotification, readClientNotificationId } from '../../../shared/extension-renderer-runtime/renderer-notifications.js'
 import { styleKey, styleRegistry } from '../../themes/model/style-registry.js'
 import { createComposerSubmitTransformRegistry, type ComposerSubmitTransformRegistry } from './composer-submit-transform-registry.js'
 import { createClientHookRegistry, emptyHookCapabilityGrant, type ClientHookOwner, type ClientHookRegistry } from './client-hook-registry.js'
@@ -187,6 +187,8 @@ export function createClientExtensionHost(options: {
   queryLogs?(packageId: string, input: ExtensionLogQuery, installationId?: string): Promise<ExtensionLogPage>
   appearance?: ClientExtensionAppearance
   notify?(owner: string, input: ClientNotification): void
+  dismissNotification?(owner: string, id: string): void
+  clearOwnerNotifications?(owner: string): void
   composerTransforms?: ComposerSubmitTransformRegistry
 }): ClientExtensionHost {
   const active = new Map<string, ActiveClientModule>()
@@ -395,6 +397,8 @@ export function createClientExtensionHost(options: {
         backgrounds,
         appearance,
         notify: options.notify,
+        dismissNotification: options.dismissNotification,
+        clearOwnerNotifications: options.clearOwnerNotifications,
         emit,
       })
       const returnedHandle = await extensionModule.activate(context)
@@ -835,6 +839,8 @@ function createActivationContext(input: {
   backgrounds: Map<string, RegisteredClientBackground>
   appearance?: ClientExtensionAppearance
   notify?(owner: string, input: ClientNotification): void
+  dismissNotification?(owner: string, id: string): void
+  clearOwnerNotifications?(owner: string): void
   emit(): void
   registerCommand(
     extensionPackage: ManagedClientExtensionPackage,
@@ -888,6 +894,8 @@ function createActivationContext(input: {
     assertTarget(target)
     return snapshot
   }
+  const notificationOwner = `extension:${input.record.key}`
+  const persistentNotificationIds = new Set<string>()
   const notifications = {
     async show(value: ClientNotification): Promise<void> {
       input.record.abortController.signal.throwIfAborted()
@@ -913,9 +921,35 @@ function createActivationContext(input: {
           })
         }
       }
-      input.notify(`extension:${input.record.key}`, nextNotification)
+      input.notify(notificationOwner, nextNotification)
+      if (nextNotification.id !== undefined) {
+        if (nextNotification.persistent === true || nextNotification.level === 'loading') {
+          persistentNotificationIds.add(nextNotification.id)
+        } else {
+          persistentNotificationIds.delete(nextNotification.id)
+        }
+      }
+    },
+    async dismiss(id: string): Promise<void> {
+      input.record.abortController.signal.throwIfAborted()
+      if (!input.module.requestedUiCapabilities?.includes('ui.notify') || !input.module.desired.grants?.ui?.includes('ui.notify')) {
+        throw Object.assign(new Error('Capability ui.notify is not granted'), { code: 'capability.denied' })
+      }
+      const validId = readClientNotificationId(id)
+      persistentNotificationIds.delete(validId)
+      input.dismissNotification?.(notificationOwner, validId)
     },
   }
+  input.record.handles.push({
+    dispose: () => {
+      if (input.clearOwnerNotifications) {
+        input.clearOwnerNotifications(notificationOwner)
+      } else if (input.dismissNotification) {
+        for (const id of persistentNotificationIds) input.dismissNotification(notificationOwner, id)
+      }
+      persistentNotificationIds.clear()
+    },
+  })
   const hookOwner: ClientHookOwner = {
     packageId: input.extensionPackage.packageId,
     moduleId: input.module.moduleId,
