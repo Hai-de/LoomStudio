@@ -1,3 +1,4 @@
+import { notify } from '../shared/notifications/index.js'
 import type { RecentCharacter } from '../features/recent-characters/model/recent-characters.js'
 import { resolvePackageResourceTarget } from '../features/extension-renderers/model/package-resource-target.js'
 import { extensionInstallationId } from '@loom-studio/extension-sdk'
@@ -64,6 +65,7 @@ export function createStudioPanels(input: {
   openAgentSession: (sessionId: string) => Promise<void>
   onDeleteCards: StudioState['deleteCards']
   onTextTransformsChanged: () => void
+  onRerunOnboarding?: () => void
   uiScale: number
   setUiScale: (scale: number) => void
   userBackgrounds: UserBackgroundLibrary
@@ -138,10 +140,10 @@ export function createStudioPanels(input: {
       t={state.t}
       timelines={state.allTimelines.length > 0 ? state.allTimelines : state.cardTimelines}
       onDeleteAgentSession={state.deleteAgentSession}
-      onDeleteTimeline={async timelineId => {
+      onDeleteTimeline={async (timelineId, options) => {
         const timeline = state.narrativeTimeline?.id === timelineId
           ? state.narrativeTimeline : state.allTimelines.find(item => item.id === timelineId)
-        const deleted = await state.deleteTimeline(timelineId)
+        const deleted = await state.deleteTimeline(timelineId, options)
         if (deleted && navigation.isCurrent()) navigation.clearDeletedTimeline(timelineId, timeline?.createdFrom?.cardId)
         return deleted
       }}
@@ -173,6 +175,15 @@ export function createStudioPanels(input: {
     model: () => (
       <LazyModelPanel
         selectedProviderId={navigation.toolSearchParams.get('providerProfileId') ?? undefined}
+        defaultModel={state.defaultModel}
+        agentPresets={state.agentPresets}
+        aiCapabilityProfiles={state.aiCapabilityProfiles}
+        onOpenPreset={presetId => {
+          const preset = state.agentPresets.find(item => item.id === presetId)
+          if (preset) void navigation.openResource('agent', presetId, preset.rootNode.id)
+          else void navigation.openPanel('agent')
+        }}
+        onSetDefaultModel={state.setDefaultModel}
         busy={providerBusy}
         providerAccountDraft={state.providerAccountDraft}
         modelProfiles={state.modelProfiles}
@@ -186,6 +197,8 @@ export function createStudioPanels(input: {
         onDeleteProviderAccount={state.deleteProviderAccount}
         onListProviderModels={state.listProviderModels}
         onUpdateProviderConnection={state.updateProviderConnection}
+        onReplaceProviderCredential={state.replaceProviderCredential}
+        onClearProviderCredential={state.clearProviderCredential}
         onUpdateTokenMultiplier={(id, multiplier) => state.updateModelProfile(id, { tokenMultiplier: multiplier })}
       />
     ),
@@ -282,7 +295,6 @@ export function createStudioPanels(input: {
         onPreviewCardDeletion={state.previewCardDeletion}
         onExportCard={state.exportCard}
         onForkCard={state.forkCard}
-        directoryApi={state.directoryApi}
         resourceApi={state.api}
         endpoint={state.endpoint}
         onChangeResourceNode={state.previewContextAsset}
@@ -365,7 +377,6 @@ export function createStudioPanels(input: {
           onSave: async input => {
             const updated = await state.updateCardMacros({
               cardId: card.id,
-              expectedVersion: input.expectedVersion,
               macros: input.macros,
               macroOptions: input.macroOptions,
             })
@@ -546,6 +557,21 @@ export function createStudioPanels(input: {
         onChangeCustomCss={state.setCustomCss}
         onChangeLocale={state.setLocale}
         localePending={state.localePending}
+        modelProfiles={state.modelProfiles}
+        providerAccounts={state.providerAccounts}
+        defaultModel={state.defaultModel}
+        onChangeDefaultModel={state.setDefaultModel}
+        backupSettingsApi={state.api.settings}
+        onCreateBackup={async () => {
+          try {
+            const result = await state.api.dashboard.createBackup()
+            notify.success(state.t('dashboard.backup.created', { filename: result.filename }))
+          } catch (error) {
+            notify.failure(state.t('dashboard.backup.failed'), error instanceof Error ? error.message : String(error))
+          }
+        }}
+        onOpenLogs={() => navigation.openPanel('logs')}
+        onRerunOnboarding={input.onRerunOnboarding}
         onChangeUiScale={setUiScale}
         onUpdateNetworkSettings={state.updateNetworkSettings}
       />

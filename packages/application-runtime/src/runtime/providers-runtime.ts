@@ -2,12 +2,14 @@ import type { DocumentRecord } from '@loom-studio/kernel/document-store'
 import type { ApplicationRuntimeContext } from '../foundation/application-context.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { listDocuments, readDocument, writeDocument } from '../foundation/document-store.js'
-import { assertNonEmpty, assertProviderModelExists } from '../agents/agent.js'
+import { assertNonEmpty, assertProviderModelExists, DEFAULT_MODEL_CONFIG_ID, resolveDefaultProviderModel } from '../agents/agent.js'
 import type {
   AiCapabilityProfileContent,
   AiCapabilityProfileView,
   CreateAiCapabilityProfileInput,
   CreateAiCapabilityProfileResult,
+  ClearProviderCredentialInput,
+  ClearProviderCredentialResult,
   CreateProviderProfileInput,
   CreateProviderProfileResult,
   DeleteAiCapabilityProfileInput,
@@ -245,6 +247,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
       const id = ctx.createId('provider-profile')
       const timestamp = ctx.now()
       const enabledModelIds = normalizeProviderModelIds(input.providerExtensionId, input.enabledModelIds)
+      const credentialHint = formatCredentialHint(providerCredential)
       const secret = providerCredential
         ? await requireSecrets(ctx).create({
             ...secretWriteContext(requestContext, 'application.createProviderProfile.credential'),
@@ -267,10 +270,11 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
             config: providerConfig,
             enabledModelIds,
             ...(secret ? { secretRef: secret.metadata.ref } : {}),
+            ...(secret && credentialHint ? { credentialHint } : {}),
             createdAt: timestamp,
             updatedAt: timestamp,
           },
-          expectedVersion: 'new',
+          ifNotExists: true,
         })
       } catch (error) {
         if (secret) {
@@ -310,9 +314,6 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
     requestProviderEndpoint,
 
     updateProviderProfile: async (input: UpdateProviderProfileInput, requestContext?: RuntimeRequestContext): Promise<UpdateProviderProfileResult> => {
-      if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion! < 1) {
-        throw new Error('Provider updates require expectedVersion')
-      }
       if (input.tokenMultipliers !== undefined) {
         for (const [modelId, multiplier] of Object.entries(input.tokenMultipliers)) {
           if (!modelId.trim() || typeof multiplier !== 'number' || !Number.isFinite(multiplier) || multiplier <= 0) {
@@ -331,6 +332,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
       const providerCredential = input.credential === undefined ? undefined
         : ctx.providerAdapters.validateCredential(existing.content.providerExtensionId, input.credential)
       const owner = { type: 'provider-profile', id: existing.id }
+      const credentialHint = formatCredentialHint(providerCredential)
       const secret = providerCredential ? await requireSecrets(ctx).create({
         ...secretWriteContext(requestContext, 'application.updateProviderProfile.credential'),
         owner,
@@ -339,6 +341,19 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
         plaintext: { values: providerCredential },
       }) : undefined
       const timestamp = ctx.now()
+      const nextContent: ProviderProfileContent = {
+        ...existing.content,
+        ...(input.tokenMultipliers !== undefined ? { tokenMultipliers: input.tokenMultipliers } : {}),
+        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+        config: providerConfig,
+        enabledModelIds,
+        ...(secret ? { secretRef: secret.metadata.ref } : {}),
+        updatedAt: timestamp,
+      }
+      if (secret) {
+        if (credentialHint) nextContent.credentialHint = credentialHint
+        else delete nextContent.credentialHint
+      }
       let updated
       try {
         updated = await writeDocument<ProviderProfileContent>(ctx.documents, {
@@ -346,16 +361,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
           reason: 'application.updateProviderProfile',
           id: existing.id,
           type: applicationDocumentTypes.providerProfile,
-          content: {
-            ...existing.content,
-            ...(input.tokenMultipliers !== undefined ? { tokenMultipliers: input.tokenMultipliers } : {}),
-            ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
-            config: providerConfig,
-            enabledModelIds,
-            ...(secret ? { secretRef: secret.metadata.ref } : {}),
-            updatedAt: timestamp,
-          },
-          expectedVersion: input.expectedVersion!,
+          content: nextContent,
         })
       } catch (error) {
         if (secret) await requireSecrets(ctx).delete({
@@ -385,6 +391,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
     replaceProviderCredential: async (input: ReplaceProviderCredentialInput, requestContext?: RuntimeRequestContext): Promise<ReplaceProviderCredentialResult> => {
       const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
       const providerCredential = ctx.providerAdapters.validateCredential(existing.content.providerExtensionId, input.credential)
+      const credentialHint = formatCredentialHint(providerCredential)
       const secrets = requireSecrets(ctx)
       const owner = { type: 'provider-profile', id: existing.id }
       if (existing.content.secretRef) {
@@ -394,7 +401,17 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
           owner,
           plaintext: { values: providerCredential },
         })
-        return { credential: { configured: true, updatedAt: result.metadata.updatedAt } }
+        const nextContent: ProviderProfileContent = { ...existing.content, updatedAt: ctx.now() }
+        if (credentialHint) nextContent.credentialHint = credentialHint
+        else delete nextContent.credentialHint
+        await writeDocument<ProviderProfileContent>(ctx.documents, {
+          ...promptResourceWriteContext(requestContext),
+          reason: 'application.replaceProviderCredential',
+          id: existing.id,
+          type: applicationDocumentTypes.providerProfile,
+          content: nextContent,
+        })
+        return { credential: { configured: true, updatedAt: result.metadata.updatedAt, ...(credentialHint ? { hint: credentialHint } : {}) } }
       }
       const created = await secrets.create({
         ...secretWriteContext(requestContext, 'application.replaceProviderCredential'),
@@ -403,14 +420,16 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
         label: existing.content.displayName,
         plaintext: { values: providerCredential },
       })
+      const nextContent: ProviderProfileContent = { ...existing.content, secretRef: created.metadata.ref, updatedAt: ctx.now() }
+      if (credentialHint) nextContent.credentialHint = credentialHint
+      else delete nextContent.credentialHint
       try {
         await writeDocument<ProviderProfileContent>(ctx.documents, {
           ...promptResourceWriteContext(requestContext),
           reason: 'application.replaceProviderCredential',
           id: existing.id,
           type: applicationDocumentTypes.providerProfile,
-          content: { ...existing.content, secretRef: created.metadata.ref, updatedAt: ctx.now() },
-          expectedVersion: existing.version,
+          content: nextContent,
         })
       } catch (error) {
         await secrets.delete({
@@ -420,7 +439,39 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
         })
         throw error
       }
-      return { credential: { configured: true, updatedAt: created.metadata.updatedAt } }
+      return { credential: { configured: true, updatedAt: created.metadata.updatedAt, ...(credentialHint ? { hint: credentialHint } : {}) } }
+    },
+
+    clearProviderCredential: async (input: ClearProviderCredentialInput, requestContext?: RuntimeRequestContext): Promise<ClearProviderCredentialResult> => {
+      const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
+      const secretRef = existing.content.secretRef
+      const nextContent: ProviderProfileContent = { ...existing.content, updatedAt: ctx.now() }
+      delete nextContent.secretRef
+      delete nextContent.credentialHint
+      if (!secretRef && !existing.content.credentialHint) {
+        return { credential: { configured: false }, credentialCleanupPending: false }
+      }
+      await writeDocument<ProviderProfileContent>(ctx.documents, {
+        ...promptResourceWriteContext(requestContext),
+        reason: 'application.clearProviderCredential',
+        id: existing.id,
+        type: applicationDocumentTypes.providerProfile,
+        content: nextContent,
+      })
+      let credentialCleanupPending = false
+      if (secretRef) {
+        try {
+          const cleanup = await requireSecrets(ctx).delete({
+            ...secretWriteContext(requestContext, 'application.clearProviderCredential.cleanup'),
+            ref: secretRef,
+            owner: { type: 'provider-profile', id: existing.id },
+          })
+          credentialCleanupPending = cleanup.cleanupPending
+        } catch {
+          credentialCleanupPending = true
+        }
+      }
+      return { credential: { configured: false }, credentialCleanupPending }
     },
 
     deleteProviderProfile: async (input: DeleteProviderProfileInput, requestContext?: RuntimeRequestContext): Promise<DeleteProviderProfileResult> => {
@@ -431,7 +482,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
         reason: 'application.deleteProviderProfile',
       }, async dataTx => {
         await documentParticipant.participateTransaction(dataTx, async documents => {
-          await documents.delete({ id: existing.id, expectedVersion: existing.version })
+          await documents.delete({ id: existing.id })
         })
         return existing.content.secretRef
           ? requireSecrets(ctx).registerDelete(dataTx, {
@@ -474,7 +525,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
           createdAt: timestamp,
           updatedAt: timestamp,
         },
-        expectedVersion: 'new',
+        ifNotExists: true,
       })
       return { profile: await toAiCapabilityProfileView(ctx, profile) }
     },
@@ -539,7 +590,6 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
           config,
           updatedAt: ctx.now(),
         },
-        expectedVersion: existing.version,
       })
       return { profile: await toAiCapabilityProfileView(ctx, updated) }
     },
@@ -553,7 +603,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
       await ctx.documents.delete({
         ...promptResourceWriteContext(requestContext),
         reason: 'application.deleteAiCapabilityProfile',
-        id: existing.id, expectedVersion: existing.version,
+        id: existing.id,
       })
       return { deleted: true as const }
     },
@@ -586,6 +636,28 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
         raw: result.raw,
       }
     },
+
+    getDefaultModel: async (): Promise<{ model?: { providerProfileId: string; modelId: string } }> => {
+      const model = await resolveDefaultProviderModel(ctx.documents)
+      return { ...(model ? { model } : {}) }
+    },
+
+    setDefaultModel: async (
+      input: { model: { providerProfileId: string; modelId: string } | null },
+      requestContext?: RuntimeRequestContext,
+    ): Promise<{ model?: { providerProfileId: string; modelId: string } }> => {
+      if (input.model !== null) {
+        await assertProviderModelExists(ctx.documents, input.model)
+      }
+      await writeDocument<{ model?: { providerProfileId: string; modelId: string } }>(ctx.documents, {
+        ...promptResourceWriteContext(requestContext),
+        reason: 'application.setDefaultModel',
+        id: DEFAULT_MODEL_CONFIG_ID,
+        type: applicationDocumentTypes.defaultModelConfig,
+        content: input.model ? { model: input.model } : {},
+      })
+      return { ...(input.model ? { model: input.model } : {}) }
+    },
   }
 }
 
@@ -605,6 +677,13 @@ function isOfficialFakeProvider(providerExtensionId: string): boolean {
   return providerExtensionId === 'official.fake'
 }
 
+function formatCredentialHint(credential?: Record<string, string>): string | undefined {
+  if (!credential) return undefined
+  const raw = (credential.apiKey ?? Object.values(credential).find(value => typeof value === 'string' && value.trim().length > 0))?.trim()
+  if (!raw || raw.length < 10) return undefined
+  return `${raw.slice(0, 4)}…${raw.slice(-4)}`
+}
+
 async function toProviderProfileView(
   ctx: Pick<ApplicationRuntimeContext, 'secrets'>,
   profile: DocumentRecord<ProviderProfileContent>,
@@ -612,6 +691,7 @@ async function toProviderProfileView(
   const metadata = profile.content.secretRef && ctx.secrets
     ? await ctx.secrets.getMetadata(profile.content.secretRef)
     : undefined
+  const configured = metadata?.state === 'active'
   return {
     id: profile.id,
     version: profile.version,
@@ -621,8 +701,9 @@ async function toProviderProfileView(
     enabledModelIds: [...profile.content.enabledModelIds],
     ...(profile.content.tokenMultipliers ? { tokenMultipliers: { ...profile.content.tokenMultipliers } } : {}),
     credential: {
-      configured: metadata?.state === 'active',
+      configured,
       ...(metadata?.updatedAt ? { updatedAt: metadata.updatedAt } : {}),
+      ...(configured && profile.content.credentialHint ? { hint: profile.content.credentialHint } : {}),
     },
     createdAt: profile.content.createdAt,
     updatedAt: profile.content.updatedAt,
@@ -717,7 +798,6 @@ export async function initializeOfficialFakeProviderProfiles(
         enabledModelIds,
         updatedAt: ctx.now(),
       },
-      expectedVersion: profile.version,
     })
   }
 
@@ -735,7 +815,7 @@ export async function initializeOfficialFakeProviderProfiles(
         createdAt: timestamp,
         updatedAt: timestamp,
       },
-      expectedVersion: 'new',
+      ifNotExists: true,
     })
     providerProfileIds.add(providerProfileId)
   }
@@ -759,7 +839,6 @@ export async function initializeOfficialFakeProviderProfiles(
         config: {},
         updatedAt: ctx.now(),
       },
-      expectedVersion: profile.version,
     })
   }
 }

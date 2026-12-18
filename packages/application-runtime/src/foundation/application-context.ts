@@ -4,8 +4,8 @@ import type { ObservationStore } from '../observability/types.js'
 import { createNarrativeActivityRegistry } from '../extensions/narrative-activity.js'
 import { createNarrativePostprocessRegistry, type NarrativePostprocessRegistry } from '../extensions/narrative-postprocessors.js'
 import { createExtensionReadonlyFilesRegistry } from '../extensions/readonly-files.js'
-import type { AgentStore, NarrativeStore, PromptResourceStore, StateStore, NarrativeSwipeStore, WorkspaceStore } from '../data/index.js'
-import { createStateStore, createWorkspaceStore, createNarrativeSwipeStore } from '../data/index.js'
+import type { AgentCheckpointStore, AgentStore, NarrativeStore, PromptResourceStore, StateStore, NarrativeSwipeStore, WorkspaceStore } from '../data/index.js'
+import { createAgentCheckpointStore, createStateStore, createWorkspaceStore, createNarrativeSwipeStore } from '../data/index.js'
 import {
   createAiGatewayCapabilityRegistry,
   createOfficialProviderAdapterRegistry,
@@ -90,6 +90,7 @@ export type ApplicationRuntimeContext = {
   workspaces: WorkspaceStore
   states: StateStore
   swipes: NarrativeSwipeStore
+  agentCheckpoints: AgentCheckpointStore
   sourceArtifacts?: SourceArtifactStorage
   mediaAssets?: MediaAssetLookup
   resolveProxyUrl?: ApplicationRuntimeOptions['resolveProxyUrl']
@@ -125,6 +126,7 @@ export function createApplicationRuntimeContext(options: ApplicationRuntimeOptio
     now: runtimeNow,
   })
   const swipes = createNarrativeSwipeStore({ engine: options.dataEngine, createId: runtimeCreateId, now: runtimeNow })
+  const agentCheckpoints = createAgentCheckpointStore({ engine: options.dataEngine, createId: runtimeCreateId, now: runtimeNow })
   const narrativeActivity = createNarrativeActivityRegistry(options.dataEngine, options.runtimeLogger)
   const extensionReadonlyFiles = createExtensionReadonlyFilesRegistry()
   const timelineArchiveParticipants = createTimelineArchiveParticipantRegistry(options.timelineArchiveParticipants)
@@ -210,6 +212,7 @@ export function createApplicationRuntimeContext(options: ApplicationRuntimeOptio
     workspaces,
     states,
     swipes,
+    agentCheckpoints,
     sourceArtifacts: options.sourceArtifacts,
     mediaAssets: options.mediaAssets,
     secrets: options.secrets,

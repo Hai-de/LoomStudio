@@ -2,17 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ExtensionHostOptions } from '@loom-studio/kernel/extension-host'
 import { createExtensionFixture, createExtensionHostHarness } from './helpers.js'
 
-const lease = {
-  timelineId: 'timeline-1',
-  installationId: 'extension-installation:["global","example.postprocess"]',
-  installationVersion: 1,
-  generation: 'generation-1',
-}
-
 function fixture(capabilities: Record<string, boolean>, source?: string) {
   return createExtensionFixture('narrative-postprocess', {
     manifest: {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.postprocess',
       version: '1.0.0',
       displayName: 'Narrative Postprocessor',
@@ -46,13 +39,12 @@ describe('Extension narrative postprocessor contract', () => {
     const timelineWorkInputs: Array<Parameters<NonNullable<ExtensionHostOptions['runTimelineWork']>>[0]> = []
     const runTimelineWork: NonNullable<ExtensionHostOptions['runTimelineWork']> = async (input, work) => {
       timelineWorkInputs.push(input)
-      return await work({ lease, signal: new AbortController().signal })
+      return await work({ signal: new AbortController().signal })
     }
     const harness = createExtensionHostHarness({
       registerNarrativePostprocessor,
       useExtensionCredential,
       runTimelineWork,
-      assertTimelineWork: async () => undefined,
     })
     const source = `export function activate(ctx) {
       ctx.narrative.registerPostprocessor({

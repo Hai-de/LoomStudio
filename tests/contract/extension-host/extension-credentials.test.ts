@@ -49,7 +49,7 @@ describe('Extension credential host API', () => {
     activeHosts.push({ host, documents })
     const observed: unknown[] = []
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.credentials',
       version: '1.0.0',
       displayName: 'Credentials',

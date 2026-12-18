@@ -18,7 +18,7 @@ const packageId = 'example.version-sync'
 async function writeVersionedPackage(directory: string, version: string): Promise<void> {
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, 'manifest.json'), JSON.stringify({
-    manifestVersion: 2,
+    manifestVersion: 3,
     id: packageId,
     version,
     displayName: 'Version Sync',
@@ -39,7 +39,7 @@ export function activate(ctx) {
 }
 
 describe('Studio Server extension installation version sync', () => {
-  it('blocks mismatched module activation, syncs local package records, and supports explicit cross-version adoption recovery', async () => {
+  it('blocks mismatched module activation, syncs local package records, and reconciles adopted versions on re-enable', async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'loom-extension-version-sync-')))
     temporaryDirectories.push(root)
     const sourceDirectory = join(root, 'package-source')
@@ -113,20 +113,13 @@ describe('Studio Server extension installation version sync', () => {
       await expect(callRpc(port, 'extensions.invoke', { packageId, method: `${packageId}.version`, params: {} }))
         .resolves.toEqual({ version: '2.0.0' })
 
-      const recovery = await callRpc<Record<string, unknown>>(port, 'application.previewTimelineExtensionRecovery', {
-        timelineId, installationId,
+      // main 已移除独立恢复 RPC；Timeline 参与记录在重新启用时对齐当前 installation/package version。
+      await callRpc(port, 'application.updateTimelineExtensionParticipation', {
+        timelineId, installationId, enabled: false,
       })
-      expect(recovery).toMatchObject({
-        packageId,
-        packageVersion: '2.0.0',
-        previousPackageVersion: '1.0.0',
-        packageVersionChanged: true,
-        expectedInstallationVersion: 2,
-        sourceChanged: false,
+      await callRpc(port, 'application.updateTimelineExtensionParticipation', {
+        timelineId, installationId, enabled: true,
       })
-      await expect(callRpc(port, 'application.recoverTimelineExtension', recovery))
-        .rejects.toThrow('explicit version upgrade')
-      await callRpc(port, 'application.recoverTimelineExtension', { ...recovery, acceptPackageVersionChange: true })
       const participation = await callRpc<{ entries: Array<{ installationId: string; packageVersion: string; installationVersion: number; enabled: boolean }> }>(
         port, 'application.getTimelineExtensionParticipation', { timelineId },
       )

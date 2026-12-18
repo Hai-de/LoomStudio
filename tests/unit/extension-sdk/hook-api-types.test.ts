@@ -53,7 +53,7 @@ describe('Host Hook API types', () => {
       handler,
     }
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.hook-consumer',
       version: '1.0.0',
       displayName: 'Hook consumer',

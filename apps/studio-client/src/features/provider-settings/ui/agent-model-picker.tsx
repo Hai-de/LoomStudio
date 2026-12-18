@@ -7,6 +7,7 @@ import type { Translator } from '../../../shared/i18n/index.js'
 import { normalizeSearchText } from '../../../shared/lib/text.js'
 import { resolveModelBrand, resolveProviderBrand } from '../model/model-brand.js'
 import { ModelBrandIcon } from './model-brand-icon.js'
+import { ModelQuickFilters } from './model-quick-filters.js'
 import styles from './agent-model-picker.module.scss'
 
 type Catalog = { models?: string[]; loading?: boolean; error?: string }
@@ -169,7 +170,6 @@ export function AgentModelPicker(props: {
               disabled={props.pending}
               onClick={() => {
                 void props.onSelect(undefined, false)
-                if (props.asPopover) props.onClose()
               }}
             >
               {props.t('agent.model.unbind')}
@@ -189,6 +189,7 @@ export function AgentModelPicker(props: {
             onClear={() => setQuery('')}
           />
         </div>
+        <ModelQuickFilters compact query={query} onSelectQuery={setQuery} />
 
         {props.error && (
           <p className={styles.error} role="alert">

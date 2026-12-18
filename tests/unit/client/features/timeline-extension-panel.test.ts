@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isValidElement, type ReactElement } from 'react'
-import { Button, Checkbox, Dialog } from '@loom-studio/ui'
+import { Button, Dialog } from '@loom-studio/ui'
 import { extensionInstallationId } from '@loom-studio/extension-sdk'
 import { TimelineExtensionPanel, type TimelineExtensionPanelProps } from '../../../../apps/studio-client/src/features/extension-renderers/ui/timeline-extension-panel.js'
 import { createTranslator } from '../../../../apps/studio-client/src/shared/i18n/index.js'
@@ -54,11 +54,6 @@ function fixture(adopted = false) {
     previewStateInitialization: vi.fn(async () => preview),
     initializeState: vi.fn(async () => ({ participation: config, revisionId: 'state-2', mutation: { changesetId: 'change' } })),
     adopt: vi.fn(async () => ({ participation: config, revisionId: 'state-2', mutation: { changesetId: 'change' } })),
-    previewRecovery: vi.fn(async () => ({
-      ...preview, previousPackageVersion: '1.0.0', packageVersionChanged: false,
-      previousSource: source, source: { kind: 'git' as const, url: 'https://example.com/replacement.git' }, sourceChanged: true,
-    })),
-    recover: vi.fn(async () => ({ participation: config, revisionId: 'state-2', mutation: { changesetId: 'change' } })),
   }
   const props: TimelineExtensionPanelProps = {
     packages: [],
@@ -87,9 +82,6 @@ function fixture(adopted = false) {
   return { api, props, preview, render, settle, button }
 }
 function click(element: Element) { (element.props.onClick as () => void)() }
-function check(element: Element, checked: boolean) {
-  (element.props.onChange as (event: unknown) => void)({ target: { checked } })
-}
 beforeEach(() => { hooks.cursor = 0; hooks.values = []; hooks.effects = [] })
 
 describe('Timeline extension participation panel', () => {
@@ -161,20 +153,16 @@ describe('Timeline extension participation panel', () => {
     expect(f.props.onChanged).toHaveBeenCalledOnce()
   })
 
-  it('requires source replacement confirmation before recovery', async () => {
+  it('keeps the normal enable toggle after an installation version upgrade', async () => {
     const f = fixture(true)
     f.props.installations[0]!.version = 2
     f.render()
     await f.settle()
-    click(f.button('participation.recover'))
+    const toggle = f.render().find(element => element.type === 'button' && element.props['aria-pressed'] === true)!
+    expect(toggle.props.disabled).toBe(false)
+    click(toggle)
     await f.settle()
-    expect(f.button('participation.confirm').props.disabled).toBe(true)
-    expect(f.api.recover).not.toHaveBeenCalled()
-    check(f.render().find(element => element.type === Checkbox)!, true)
-    expect(f.button('participation.confirm').props.disabled).toBe(false)
-    click(f.button('participation.confirm'))
-    await f.settle()
-    expect(f.api.recover).toHaveBeenCalledWith(expect.objectContaining({ timelineId: 'story', acceptSourceChange: true, expectedVersion: 4 }))
+    expect(f.api.update).toHaveBeenCalledExactlyOnceWith({ timelineId: 'story', installationId, enabled: false })
   })
 
   it('flags an outdated installation record and withholds adoption actions until synced', async () => {
@@ -188,29 +176,6 @@ describe('Timeline extension participation panel', () => {
     await f.settle()
     expect(f.render().some(element => element.props.children === t('participation.installationUpdateRequired'))).toBe(true)
     expect(f.render().some(element => element.type === Button && element.props.children === t('participation.recover'))).toBe(false)
-    expect(f.api.previewRecovery).not.toHaveBeenCalled()
-  })
-
-  it('requires explicit version upgrade confirmation before cross-version recovery', async () => {
-    const f = fixture(true)
-    f.props.installations[0]!.version = 2
-    f.api.previewRecovery.mockResolvedValue({
-      ...f.preview,
-      packageVersion: '2.0.0', previousPackageVersion: '1.0.0', packageVersionChanged: true,
-      expectedInstallationVersion: 2, previousSource: source, source, sourceChanged: false,
-    })
-    f.render()
-    await f.settle()
-    click(f.button('participation.recover'))
-    await f.settle()
-    expect(f.button('participation.confirm').props.disabled).toBe(true)
-    check(f.render().find(element => element.type === Checkbox)!, true)
-    expect(f.button('participation.confirm').props.disabled).toBe(false)
-    click(f.button('participation.confirm'))
-    await f.settle()
-    expect(f.api.recover).toHaveBeenCalledWith(expect.objectContaining({
-      timelineId: 'story', acceptPackageVersionChange: true, expectedVersion: 4,
-    }))
   })
 
   it('pauses only the current story without changing other stories', async () => {
@@ -219,7 +184,7 @@ describe('Timeline extension participation panel', () => {
     await f.settle()
     click(f.render().find(element => element.type === 'button' && element.props['aria-pressed'] === true)!)
     await f.settle()
-    expect(f.api.update).toHaveBeenCalledExactlyOnceWith({ timelineId: 'story', installationId, expectedVersion: 4, enabled: false })
+    expect(f.api.update).toHaveBeenCalledExactlyOnceWith({ timelineId: 'story', installationId, enabled: false })
     expect(f.api.adopt).not.toHaveBeenCalled()
   })
 

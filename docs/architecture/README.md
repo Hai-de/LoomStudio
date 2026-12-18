@@ -35,7 +35,7 @@ Architecture
 3. 文档不包含 `Draft`、`Open Design` 或未落地的未来承诺；
 4. 文档与当前 package public API、依赖方向和运行时行为一致。
 
-未落地且仍需推进的问题由当前 Plan / Issue 承接；历史讨论稿和已被取代的正文保留在 `docs/archive/`，不能作为当前施工入口。
+未落地且仍需推进的问题由上层 LoomProject 工作区 Plan / Issue 承接；历史讨论稿和已被取代的正文已迁出本仓库（位于上层工作区 `archive/`），不能作为当前施工入口。
 
 ## 分类
 
@@ -48,7 +48,7 @@ Architecture
 | [`application/`](application/) | Studio 第一方 AIRP 领域层，包括 PromptBuild、Agent、Runtime 和默认体验 |
 | [`ui/`](ui/) | Studio Shell、通用界面容器和全局 UI 原语 |
 
-各领域的演进统一从 [`Workbench Plans`](../workbench/plans/README.md) 进入，不维护平行的领域讨论目录。
+各领域的演进统一从 `Workbench Plans` 进入，不维护平行的领域讨论目录。
 
 ## 权威入口
 

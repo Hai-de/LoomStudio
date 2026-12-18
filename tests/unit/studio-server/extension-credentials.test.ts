@@ -58,8 +58,7 @@ describe('Extension credential store', () => {
     await expect(store.remove(input)).resolves.toEqual({ configured: false })
     await expect(store.status(input)).resolves.toEqual({ configured: false })
     await expect(store.use(input, new AbortController().signal, async value => value)).rejects.toThrow('not configured')
-    const document = await documents.get('extension-credential:example.secure-extension:global:apiKey', { includeTombstone: true })
-    expect(document?.meta.tombstone).toBeTruthy()
+    await expect(documents.get('extension-credential:example.secure-extension:global:apiKey', { includeTombstone: true })).resolves.toBeNull()
   })
 
   it('validates scope before touching credentials', async () => {

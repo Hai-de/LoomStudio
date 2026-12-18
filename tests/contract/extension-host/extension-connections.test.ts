@@ -55,7 +55,7 @@ describe('Extension connection and network host APIs', () => {
 
     const observed: unknown[] = []
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.connections',
       version: '1.0.0',
       displayName: 'Connections',

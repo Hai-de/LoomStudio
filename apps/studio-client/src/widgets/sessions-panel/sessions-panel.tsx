@@ -106,7 +106,7 @@ type SessionsPanelProps = {
   onOpenTimeline(timeline: NarrativeTimeline): void
   onOpenAgentSessionInSidebar?(session: AgentSession): void
   onCreateAgentSession?(presetId: string): Promise<AgentSession | undefined>
-  onDeleteTimeline?(timelineId: string): Promise<boolean> | void
+  onDeleteTimeline?(timelineId: string, options?: { permanent?: boolean }): Promise<boolean> | void
   onRenameTimeline?(timelineId: string, title: string): Promise<unknown> | void
   onDeleteAgentSession?(sessionId: string): Promise<boolean> | void
   onRenameAgentSession?(sessionId: string, title: string): Promise<unknown> | void
@@ -115,8 +115,31 @@ type SessionsPanelProps = {
 
 export function SessionsPanel(props: SessionsPanelProps) {
   const mediaRevision = useCardMediaRevision()
-  const [showAll, setShowAll] = useState(false)
+  const [showAll, setShowAll] = useState(true)
   const cardId = props.activeTimeline?.createdFrom?.cardId ?? props.selectedCardId
+  const masterChatInputRef = useRef<HTMLInputElement>(null)
+  const [masterImportBusy, setMasterImportBusy] = useState(false)
+  async function handleMasterImportSillyTavernChat(file: File) {
+    const targetCard = cardId ? props.cards?.find(c => c.id === cardId) : undefined
+    if (!props.api || !targetCard || masterImportBusy) return
+    setMasterImportBusy(true)
+    try {
+      const converted = parseConvertedChat(await props.api.extensionRuntime.call('sillytavern.importer.convertChat', { jsonl: await file.text() }))
+      const result = await props.api.narratives.importHistory({
+        cardId: targetCard.id,
+        title: file.name.replace(/\.[^.]+$/, '') || targetCard.name,
+        messages: converted.messages,
+      })
+      const imported = { timelineId: result.timeline.id, unknownParticipantNamespaces: [], participantFailures: [] }
+      const notice = props.t('sessions.chatImported', { count: converted.messages.length, id: result.timeline.id })
+      notify.success(props.t('misc.sessions.importedMessages', { count: converted.messages.length }), { details: notice })
+      await props.onArchiveImported?.(result.timeline.id, imported)
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setMasterImportBusy(false)
+    }
+  }
   const scopedTimelines = useMemo(() => showAll ? props.timelines : props.timelines.filter(item => !!cardId && item.createdFrom?.cardId === cardId), [props.timelines, showAll, cardId])
   const scopedSessions = useMemo(() => showAll ? props.allAgentSessions : props.allAgentSessions.filter(item => scopedTimelines.some(timeline => timeline.id === item.timelineId)), [props.allAgentSessions, scopedTimelines, showAll])
   const [localFilter, setFilter] = useState<SessionFilter>('all')
@@ -134,6 +157,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
     batch: boolean
   }>()
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const [permanentDelete, setPermanentDelete] = useState(false)
   const [pendingRename, setPendingRename] = useState<{
     kind: 'timeline' | 'session'
     id: string
@@ -304,6 +328,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
         count: sessionCount,
       })
 
+    setPermanentDelete(false)
     setPendingDelete({
       timelineIds: Array.from(selectedTimelineIds),
       sessionIds: Array.from(selectedSessionIds),
@@ -320,6 +345,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
         timelineIds: pendingDelete.timelineIds,
         sessionIds: pendingDelete.sessionIds,
         sessions: props.allAgentSessions,
+        permanent: permanentDelete,
         onDeleteTimeline: props.onDeleteTimeline,
         onDeleteAgentSession: props.onDeleteAgentSession,
       })
@@ -409,6 +435,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
 
   const handleDeleteTimeline = (timeline: NarrativeTimeline) => {
     const title = timeline.title || props.t('sessions.untitledTimeline')
+    setPermanentDelete(false)
     setPendingDelete({
       timelineIds: [timeline.id], sessionIds: [],
       message: props.t('sessions.confirmDeleteTimeline', { title }), batch: false,
@@ -567,6 +594,28 @@ export function SessionsPanel(props: SessionsPanelProps) {
                 </div>
 
                 <div className={styles.toolbarActions}>
+                  {props.api && cardId ? <>
+                    <button
+                      aria-label={props.t('sessions.importChat')}
+                      title={props.t('sessions.importChat')}
+                      className={styles.toolbarIconBtn}
+                      disabled={masterImportBusy}
+                      type="button"
+                      onClick={() => masterChatInputRef.current?.click()}
+                    ><MessageSquareText aria-hidden="true" size={14} /></button>
+                    <input
+                      ref={masterChatInputRef}
+                      hidden
+                      type="file"
+                      accept=".jsonl,application/x-ndjson"
+                      disabled={masterImportBusy}
+                      onChange={event => {
+                        const file = event.target.files?.[0]
+                        event.target.value = ''
+                        if (file) void handleMasterImportSillyTavernChat(file)
+                      }}
+                    />
+                  </> : null}
                   {props.onCreateAgentSession ? <button
                     aria-label={props.t('agent.createSession')} title={props.t('agent.createSession')}
                     className={styles.toolbarIconBtn} type="button"
@@ -1138,7 +1187,14 @@ export function SessionsPanel(props: SessionsPanelProps) {
             </Button>
           </>
         )}
-      />
+      >
+        {(pendingDelete?.timelineIds.length ?? 0) > 0 ? (
+          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', cursor: 'pointer', marginTop: '4px' }}>
+            <input checked={permanentDelete} disabled={deleteBusy} type="checkbox" onChange={event => setPermanentDelete(event.target.checked)} />
+            <span>直接永久删除时间线（跳过回收站，无法恢复）</span>
+          </label>
+        ) : null}
+      </Dialog>
       <Dialog closeLabel={defaultDialogT('common.close')}
         open={Boolean(pendingRename)}
         title={props.t('sessions.rename')}
@@ -1576,6 +1632,23 @@ function SessionDetail(props: {
           <div className={styles.transcriptList}>
             {renderItems.map(item => item.kind === 'tool-group' ? (
               <AgentToolGroupBlock key={item.id} label={item.label} tools={item.tools} t={props.t} />
+            ) : item.kind === 'timeline-notice' ? (
+              <div
+                key={item.id}
+                role="status"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  margin: '8px 0',
+                  fontSize: 'var(--loom-font-size-xs)',
+                  color: 'var(--loom-color-text-tertiary)',
+                }}
+              >
+                <span style={{ flex: 1, height: '1px', background: 'var(--loom-color-border-subtle)' }} />
+                <span>{item.message}</span>
+                <span style={{ flex: 1, height: '1px', background: 'var(--loom-color-border-subtle)' }} />
+              </div>
             ) : item.kind === 'summary' ? (
               <details className={styles.transcriptReasoning} key={item.id}><summary>{item.label}</summary><p className={styles.transcriptEntryContent}>{item.content}</p></details>
             ) : item.kind === 'reasoning' ? (

@@ -1,7 +1,7 @@
 import { ToolCollapse } from '../../features/sessions/ui/agent-tool-blocks.js'
 import type { ReviseUserInput } from '../../features/attachments/user-input-editor.js'
 import { MessageAttachments } from '../../features/attachments/message-attachments.js'
-import { executionActivity } from '../../features/narrative-runtime/model/narrative-execution-view.js'
+import { communicationSummary, executionActivity } from '../../features/narrative-runtime/model/narrative-execution-view.js'
 import { createPortal } from 'react-dom'
 import { readConversationPosition } from '../../shared/ui/conversation-viewport/conversation-position.js'
 import { NarrativeExecutionFlow } from '../../features/narrative-runtime/ui/narrative-execution-flow.js'
@@ -28,7 +28,7 @@ import {
 } from './narrative-timeline-navigator.js'
 import type { NarrativeTimelineMarker } from './narrative-timeline-navigator-model.js'
 import { LongTextEditor } from '../../shared/ui/long-text-editor/long-text-editor.js'
-import { Button, LoadingText } from '@loom-studio/ui'
+import { Button, Dialog, LoadingText } from '@loom-studio/ui'
 import { ConversationMessageAction, ConversationMessageChrome, formatConversationTimestamp } from '../../shared/ui/conversation-message-chrome/conversation-message-chrome.js'
 import styles from './narrative-timeline.module.scss'
 import type { ClientRendererHost } from '../../shared/extension-renderer-runtime/client-renderer-host.js'
@@ -94,7 +94,8 @@ type NarrativeTimelineProps = {
   getNodeLink: (nodeId: string) => string
   hasOlder: boolean
   macroContext?: MacroRenderContext
-  onEditNode: (nodeId: string, content: string) => Promise<void>
+  onInspectNodeBranches?: (nodeId: string) => Promise<{ timelineId: string; nodeId: string; sharedBranchCount: number; branches: Array<{ id: string; title?: string }> } | undefined>
+  onEditNode: (nodeId: string, content: string, editScope?: 'branch-only' | 'all-branches') => Promise<void>
   narrativePostprocessors?: NarrativePostprocessorView[]
   onPostprocessNode?: (nodeId: string, postprocessorKey: string, expectedRaw: string, operationId?: string) => Promise<void>
   onPostprocessProgress?: (operationId: string) => Promise<{
@@ -229,9 +230,32 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
   const savingRef = useRef(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string>()
+  const [pendingSharedEdit, setPendingSharedEdit] = useState<{
+    nodeId: string
+    rawValue: string
+    sharedBranchCount: number
+    branches: Array<{ id: string; title?: string }>
+  }>()
 
   function saveEdit() {
     void saveValue(draft)
+  }
+
+  async function commitNodeEdit(nodeId: string, rawValue: string, editScope?: 'branch-only' | 'all-branches') {
+    savingRef.current = true
+    setSaving(true)
+    setSaveError(undefined)
+    try {
+      await props.onEditNode(nodeId, rawValue, editScope)
+      setPendingSharedEdit(undefined)
+      savingRef.current = false
+      cancelEdit()
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : String(error))
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
   }
 
   async function saveValue(rawValue: string) {
@@ -241,23 +265,45 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
       setSaveError(props.t('swipe.inputUnavailable'))
       return
     }
-    savingRef.current = true
-    setSaving(true)
-    setSaveError(undefined)
-    try {
-      if (editingInputSwipe) {
+    if (editingInputSwipe) {
+      savingRef.current = true
+      setSaving(true)
+      setSaveError(undefined)
+      try {
         await props.inputSwipe!.onGenerate(rawValue)
-      } else {
-        await props.onEditNode(editingId, rawValue)
+        savingRef.current = false
+        cancelEdit()
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : String(error))
+      } finally {
+        savingRef.current = false
+        setSaving(false)
       }
-      savingRef.current = false
-      cancelEdit()
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : String(error))
-    } finally {
-      savingRef.current = false
-      setSaving(false)
+      return
     }
+    if (props.onInspectNodeBranches) {
+      savingRef.current = true
+      setSaving(true)
+      setSaveError(undefined)
+      try {
+        const inspection = await props.onInspectNodeBranches(editingId)
+        if (inspection && inspection.sharedBranchCount > 1) {
+          setPendingSharedEdit({
+            nodeId: editingId,
+            rawValue,
+            sharedBranchCount: inspection.sharedBranchCount,
+            branches: inspection.branches,
+          })
+          return
+        }
+      } catch {
+        // 分支检查失败时不阻塞常规保存，回退到默认编辑语义
+      } finally {
+        savingRef.current = false
+        setSaving(false)
+      }
+    }
+    await commitNodeEdit(editingId, rawValue)
   }
 
   async function copyEntry(node: NarrativeNodeView) {
@@ -392,6 +438,7 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
       : undefined
     if (!communication.execution.steps.length && !communication.discussions.length && !activity) return null
     const expanded = expandedCommunication[key] ?? false
+    const collapsedSummary = !expanded ? (activity ?? communicationSummary(communication, props.t)) : undefined
     const selected = latest ? props.inputSwipe?.swipe.candidates.findIndex(candidate => candidate.id === props.inputSwipe?.swipe.selectedCandidateId) : undefined
     return <section className={styles.communicationRecord}>
       <button className={styles.communicationToggle} type="button" aria-expanded={expanded} aria-controls={`communication-${key}`} onClick={() => {
@@ -399,7 +446,7 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
         setExpandedCommunication(value => ({ ...value, [key]: !expanded }))
       }}>
         <span>{props.t('narrative.timeline.agentConversation')}</span>
-        {!expanded && activity && <span className={styles.communicationActivity} role="status">{activity}</span>}
+        {collapsedSummary && <span className={styles.communicationActivity} role={activity ? 'status' : undefined}>{collapsedSummary}</span>}
         <ChevronDown className={styles.communicationChevron} data-expanded={expanded} aria-hidden="true" />
       </button>
       <ToolCollapse open={expanded} id={`communication-${key}`}>
@@ -551,11 +598,12 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
             <ConversationMessageAction disabled={props.busy} label={props.t('timeline.fork')} onClick={() => props.onForkNode(entry)}><GitBranch aria-hidden="true" /></ConversationMessageAction>
             {(() => {
               const isLatest = index === props.timeline.length - 1
-              const canDelete = Boolean(isLatest && props.onDeleteNode && !props.busy)
+              if (!isLatest || !props.onDeleteNode) return null
+              const canDelete = !props.busy
               return (
                 <ConversationMessageAction
                   disabled={!canDelete}
-                  label={props.t(canDelete ? 'timeline.delete' : 'timeline.deleteUnavailable')}
+                  label={props.t('timeline.delete')}
                   onClick={canDelete ? () => void props.onDeleteNode?.(entry) : undefined}
                 >
                   <Trash2 aria-hidden="true" />
@@ -693,6 +741,65 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
         markers={navigatorMarkers}
         onNavigate={navigateToEntry}
       />
+      <Dialog
+        closeLabel="关闭"
+        open={Boolean(pendingSharedEdit)}
+        title="编辑多分支共享节点"
+        description={pendingSharedEdit ? `该消息正被 ${pendingSharedEdit.sharedBranchCount} 条分支共同引用，请选择本次修改的作用范围：` : undefined}
+        closeOnBackdrop
+        dismissible={!saving}
+        onClose={() => { if (!saving) setPendingSharedEdit(undefined) }}
+        actions={(
+          <>
+            <Button disabled={saving} onClick={() => setPendingSharedEdit(undefined)}>取消</Button>
+            <Button
+              disabled={saving}
+              onClick={() => { if (pendingSharedEdit) void commitNodeEdit(pendingSharedEdit.nodeId, pendingSharedEdit.rawValue, 'all-branches') }}
+            >
+              同步修改所有分支
+            </Button>
+            <Button
+              disabled={saving}
+              variant="default"
+              onClick={() => { if (pendingSharedEdit) void commitNodeEdit(pendingSharedEdit.nodeId, pendingSharedEdit.rawValue, 'branch-only') }}
+            >
+              仅修改当前分支
+            </Button>
+          </>
+        )}
+      >
+        {pendingSharedEdit ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', borderTop: '1px solid var(--loom-color-border-subtle)' }}>
+              {pendingSharedEdit.branches.slice(0, 8).map(branch => (
+                <div
+                  key={branch.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '6px 4px',
+                    borderBottom: '1px solid var(--loom-color-border-subtle)',
+                    fontSize: 'var(--loom-font-size-xs)',
+                    color: 'var(--loom-color-text-secondary)',
+                  }}
+                >
+                  <GitBranch aria-hidden="true" size={13} />
+                  <span>{branch.title || branch.id.slice(0, 8)}</span>
+                </div>
+              ))}
+              {pendingSharedEdit.branches.length > 8 ? (
+                <div style={{ padding: '6px 4px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-tertiary)' }}>
+                  以及其余 {pendingSharedEdit.branches.length - 8} 条分支
+                </div>
+              ) : null}
+            </div>
+            <p style={{ margin: 0, fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-tertiary)' }}>
+              「仅修改当前分支」会自动为此节点写时复制（Copy-on-Write），不影响其他分支的历史内容。
+            </p>
+          </div>
+        ) : null}
+      </Dialog>
     </section>
   )
 }

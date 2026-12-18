@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 describe('extension manifest contract', () => {
   it('accepts client-worker modules without allowing DOM or server contributions', () => {
-    const base = { manifestVersion: 2, id: 'example.worker', version: '1.0.0', displayName: 'Worker', engines: { studio: '*' } }
+    const base = { manifestVersion: 3, id: 'example.worker', version: '1.0.0', displayName: 'Worker', engines: { studio: '*' } }
     const module = { id: 'logic', runtime: 'client-worker', entry: './worker.js', capabilities: { 'state.read': true, 'ui.notify': true } }
     expect(parseExtensionManifest({ ...base, modules: [module] }).modules?.[0]?.runtime).toBe('client-worker')
     expect(() => parseExtensionManifest({ ...base, modules: [{ ...module, contributes: { renderers: [{ id: 'panel' }] } }] }))
@@ -14,7 +14,7 @@ describe('extension manifest contract', () => {
 
   it('validates Hook declarations, dynamic selectors, and Server History capability', () => {
     const base = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.hooks',
       version: '1.0.0',
       displayName: 'Hooks',
@@ -153,7 +153,7 @@ describe('extension manifest contract', () => {
   })
 
   it('allows Client Worker Hook contributions while rejecting DOM contributions', () => {
-    const base = { manifestVersion: 2, id: 'example.worker-hooks', version: '1.0.0', displayName: 'Worker Hooks', engines: { studio: '*' } }
+    const base = { manifestVersion: 3, id: 'example.worker-hooks', version: '1.0.0', displayName: 'Worker Hooks', engines: { studio: '*' } }
     const worker = {
       id: 'worker',
       runtime: 'client-worker',
@@ -169,12 +169,12 @@ describe('extension manifest contract', () => {
   })
 
   it('validates required manifest fields', () => {
-    expect(() => parseExtensionManifest({ manifestVersion: 2 })).toThrow('Manifest id is required')
+    expect(() => parseExtensionManifest({ manifestVersion: 3 })).toThrow('Manifest id is required')
   })
 
   it('requires runtime contributions to use the package namespace', () => {
     const base = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.secure',
       version: '0.0.0',
       displayName: 'Secure',
@@ -204,7 +204,7 @@ describe('extension manifest contract', () => {
 
   it('rejects package identities in Studio-reserved namespaces', () => {
     expect(() => parseExtensionManifest({
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'application.custom',
       version: '0.0.0',
       displayName: 'Reserved',
@@ -214,7 +214,7 @@ describe('extension manifest contract', () => {
 
   it('validates static Package presentation metadata', () => {
     const manifest = parseExtensionManifest({
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.presented',
       version: '1.0.0',
       displayName: 'Presented',
@@ -236,7 +236,7 @@ describe('extension manifest contract', () => {
 
   it('validates client Renderer contributions and their surface scopes', () => {
     const base = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.renderer',
       version: '0.0.0',
       displayName: 'Renderer',
@@ -315,7 +315,7 @@ describe('extension manifest contract', () => {
 
   it('validates manifest-declared Client Commands and Action Placements', () => {
     const base = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.commands',
       version: '0.0.0',
       displayName: 'Commands',
@@ -381,7 +381,7 @@ describe('extension manifest contract', () => {
 
   it('validates declarative Setting contributions', () => {
     const base = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.settings',
       version: '1.0.0',
       displayName: 'Settings',
@@ -419,7 +419,7 @@ describe('extension manifest contract', () => {
 
   it('validates Package Prompt Resources and Agent Tool handlers', () => {
     const base = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.capability-pack',
       version: '0.1.0',
       displayName: 'Capability Pack',
@@ -481,7 +481,7 @@ describe('extension manifest contract', () => {
 
   it('validates Package Text Transform Rule and Text Extractor declarations', () => {
     const base = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.text-pipeline',
       version: '1.0.0',
       displayName: 'Text Pipeline',
@@ -508,7 +508,7 @@ describe('extension manifest contract', () => {
 
   describe('Preset Setting references', () => {
     const parseMounts = (loreMounts: unknown[]) => parseExtensionManifest({
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.references',
       version: '0.1.0',
       displayName: 'References',
@@ -568,7 +568,7 @@ describe('extension manifest contract', () => {
 
 describe('portable preset tool references', () => {
   const manifest = (toolMounts: unknown[], dependencies?: unknown[]) => ({
-    manifestVersion: 2, id: 'example.consumer', version: '1.0.0', displayName: 'Consumer', engines: { studio: '*' }, dependencies,
+    manifestVersion: 3, id: 'example.consumer', version: '1.0.0', displayName: 'Consumer', engines: { studio: '*' }, dependencies,
     contributes: {
       agentTools: [{ id: 'example.consumer/local', source: './local.json' }],
       promptResources: [{ id: 'preset', resourceKind: 'preset', source: './preset.json', toolMounts }],
@@ -585,5 +585,61 @@ describe('portable preset tool references', () => {
     expect(() => parseExtensionManifest(manifest([{ toolId: 'official/search_context' }]))).toThrow('undeclared Agent Tool')
     expect(() => parseExtensionManifest(manifest([{ toolId: 'example.consumer/local', reference: { kind: 'host', toolId: 'official/search_context' } }]))).toThrow('exactly one')
     expect(() => parseExtensionManifest(manifest([{ toolId: 'example.consumer/local' }, { reference: { kind: 'package', contributionId: 'example.consumer/local' } }]))).toThrow('unique')
+  })
+})
+
+describe('unified package manifestVersion 3 contracts', () => {
+  const base = {
+    manifestVersion: 3 as const,
+    id: 'example.v3',
+    version: '1.0.0',
+    displayName: 'V3 Package',
+    engines: { studio: '^0.1.0' },
+  }
+
+  it('hard-rejects manifestVersion 2 (no backward compatibility)', () => {
+    expect(() => parseExtensionManifest({ ...base, manifestVersion: 2 })).toThrow('manifestVersion must be 3')
+  })
+
+  it('enforces kind card single-character root and rejects character root on non-card packages', () => {
+    const validCard = parseExtensionManifest({
+      ...base,
+      kind: 'card',
+      character: { source: './character.json', avatar: './assets/avatar.png', background: './assets/bg.webp' },
+    })
+    expect(validCard.kind).toBe('card')
+    expect(validCard.character?.source).toBe('./character.json')
+
+    expect(() => parseExtensionManifest({ ...base, kind: 'card' })).toThrow('character root is required')
+    expect(() => parseExtensionManifest({
+      ...base,
+      kind: 'card',
+      character: { source: './character.json' },
+      contributes: { characters: [{ id: 'a', name: 'A', source: './a.zip' }] },
+    })).toThrow('cannot declare contributes.characters')
+    expect(() => parseExtensionManifest({
+      ...base,
+      kind: 'preset',
+      character: { source: './character.json' },
+    })).toThrow('only allowed when kind is card')
+  })
+
+  it('validates bundledDependencies paths, bounds, and sha256', () => {
+    const valid = parseExtensionManifest({
+      ...base,
+      bundledDependencies: [
+        { id: 'dep.mvu', version: '1.2.0', path: 'bundled-dependencies/dep.mvu.zip', sha256: 'a'.repeat(64), target: 'global' },
+      ],
+    })
+    expect(valid.bundledDependencies).toHaveLength(1)
+
+    expect(() => parseExtensionManifest({
+      ...base,
+      bundledDependencies: [{ id: 'dep.mvu', version: '1.2.0', path: '../escape.zip' }],
+    })).toThrow('bundled-dependencies/')
+    expect(() => parseExtensionManifest({
+      ...base,
+      bundledDependencies: [{ id: 'dep.mvu', version: '1.2.0', path: 'bundled-dependencies/dep.zip', sha256: 'bad' }],
+    })).toThrow('64-character hex digest')
   })
 })

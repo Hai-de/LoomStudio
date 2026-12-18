@@ -43,7 +43,7 @@ describe('server Extension Hook registry', () => {
     let invocation: ExtensionHookInvocationResult | undefined
     let contextForDispose: Parameters<ServerExtensionModule['activate']>[0] | undefined
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.hook-owner',
       version: '1.0.0',
       displayName: 'Hook owner',
@@ -147,7 +147,7 @@ describe('server Extension Hook registry', () => {
       errorPolicy: 'fail-closed',
     }
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.mode',
       version: '1.0.0',
       displayName: 'Mode Hooks',
@@ -208,7 +208,7 @@ describe('server Extension Hook registry', () => {
       errorPolicy: 'fail-closed',
     }
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.mode',
       version: '1.0.0',
       displayName: 'Mode Hooks',
@@ -272,7 +272,7 @@ describe('server Extension Hook registry', () => {
       maxHandlers: 1,
     }
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.mode',
       version: '1.0.0',
       displayName: 'Mode Hooks',
@@ -341,7 +341,7 @@ describe('server Extension Hook registry', () => {
       errorPolicy: 'fail-open',
     }
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.open',
       version: '1.0.0',
       displayName: 'Open mode Hooks',
@@ -394,7 +394,7 @@ describe('server Extension Hook registry', () => {
     const { host, documents } = createHookTestHost()
     let blockedError: string | undefined
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.doc-guard',
       version: '1.0.0',
       displayName: 'Document guard',
@@ -467,7 +467,7 @@ describe('server Extension Hook registry', () => {
     const observed: JsonValue[] = []
     const disposed: JsonValue[] = []
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.lifecycle-hook',
       version: '1.0.0',
       displayName: 'Lifecycle Hook',
@@ -546,7 +546,7 @@ describe('server Extension Hook registry', () => {
     const guardCalls: JsonValue[] = []
     let rpcCalls = 0
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.rpc-hook',
       version: '1.0.0',
       displayName: 'RPC Hook',
@@ -637,7 +637,7 @@ describe('server Extension Hook registry', () => {
     let projected: JsonValue | undefined
     let extracted: JsonValue | undefined
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.history-reader',
       version: '1.0.0',
       displayName: 'History reader',
@@ -695,7 +695,7 @@ describe('server Extension Hook registry', () => {
     })
     activeHosts.push({ host, documents })
     const manifest: ExtensionManifest = {
-      manifestVersion: 2,
+      manifestVersion: 3,
       id: 'example.undeclared-hook',
       version: '1.0.0',
       displayName: 'Undeclared Hook',

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useComposerDraftStore } from '../../features/narrative-runtime/model/composer-draft-store.js'
 import { buildInspectorJsonPreview } from './inspector-json-preview.js'
 import type { StudioApi } from '../../shared/api/studio-api.js'
 import { formatNumber, type Translator } from '../../shared/i18n/index.js'
@@ -22,7 +23,7 @@ type InspectorPanelProps = {
   runDetails: unknown
   buildId?: string
   loadBuild?(buildId: string): Promise<ObservationEntry | null>
-  resolvePromptBuildSteps?(build: NonNullable<ObservationEntry['build']>): PromptBuildStep[]
+  resolvePromptBuildSteps?(build?: Partial<NonNullable<ObservationEntry['build']>> & { inputOverride?: string }): PromptBuildStep[]
   toolPromptBuildTrace?: unknown
   macroInspection?: unknown
   t: Translator
@@ -80,8 +81,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
       : buildState.status === 'error' ? props.t('observation.buildError')
         : buildState.status === 'loaded' && buildState.entry === null ? props.t('observation.buildUnavailable') : undefined
     : undefined
-  const promptBuildSteps = activeBuild && props.resolvePromptBuildSteps
-    ? props.resolvePromptBuildSteps(activeBuild) : props.promptBuildSteps
+  const liveNarrativeInput = useDeferredValue(useComposerDraftStore(s => s.narrativeInput))
+  const promptBuildSteps = props.resolvePromptBuildSteps
+    ? props.resolvePromptBuildSteps(activeBuild ? { ...activeBuild, inputOverride: liveNarrativeInput } : { inputOverride: liveNarrativeInput })
+    : props.promptBuildSteps
   const promptBuildTrace = props.promptBuildTrace ?? activeBuild?.promptBuildTrace ?? null
   const promptMessages = props.promptMessages ?? activeBuild?.messages ?? null
   const toolPromptBuildTrace = props.toolPromptBuildTrace ?? activeBuild?.toolPromptBuildTrace ?? null
@@ -115,7 +118,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
         {buildNotice ? <p className={styles.previewNotice}>{buildNotice}</p> : null}
         <PromptBuildFlow steps={promptBuildSteps} />
       </InspectorSection>
-      <InspectorSection title="PromptBuild Trace" onExpandedChange={handleBuildSectionExpanded}>
+      <InspectorSection title={props.t('inspector.promptBuildTrace')} onExpandedChange={handleBuildSectionExpanded}>
         {buildNotice ? <p className={styles.previewNotice}>{buildNotice}</p> : null}
         <JsonBlock truncatedLabel={props.t('inspector.previewTruncated')} value={promptBuildTrace} />
       </InspectorSection>
@@ -131,14 +134,14 @@ export function InspectorPanel(props: InspectorPanelProps) {
         </details> : null}
         <JsonBlock truncatedLabel={props.t('inspector.previewTruncated')} value={promptMessages} />
       </InspectorSection>
-      <InspectorSection title="Provider Payload">
+      <InspectorSection title={props.t('inspector.providerPayload')}>
         <JsonBlock truncatedLabel={props.t('inspector.previewTruncated')} value={props.providerPayloadPreview} />
       </InspectorSection>
-      <InspectorSection title="ToolPromptBuild Trace" onExpandedChange={handleBuildSectionExpanded}>
+      <InspectorSection title={props.t('inspector.toolPromptBuildTrace')} onExpandedChange={handleBuildSectionExpanded}>
         {buildNotice ? <p className={styles.previewNotice}>{buildNotice}</p> : null}
         <JsonBlock truncatedLabel={props.t('inspector.previewTruncated')} value={toolPromptBuildTrace} />
       </InspectorSection>
-      <InspectorSection title="Macro Inspection" onExpandedChange={handleBuildSectionExpanded}>
+      <InspectorSection title={props.t('inspector.macroInspection')} onExpandedChange={handleBuildSectionExpanded}>
         {buildNotice ? <p className={styles.previewNotice}>{buildNotice}</p> : null}
         <JsonBlock truncatedLabel={props.t('inspector.previewTruncated')} value={macroInspection} />
       </InspectorSection>
