@@ -182,6 +182,8 @@ export const messages = {
   'preset.tools.saveEntry': 'Save Workspace Tool Entry',
   'context.tree.expand': 'Expand {{label}}',
   'context.tree.collapse': 'Collapse {{label}}',
+  'context.tree.collapseAll': 'Collapse all folders',
+  'context.tree.revealSelected': 'Reveal selected item',
   'context.tree.drag': 'Drag {{label}}',
   'context.resizeExplorer': 'Resize explorer',
   'context.viewModeLabel': 'Layout mode',

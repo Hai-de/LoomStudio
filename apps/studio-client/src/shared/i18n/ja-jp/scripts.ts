@@ -183,6 +183,7 @@ export const messages = {
   'scripts.runtime.enabledUnavailable': "有効なスクリプトを利用できません",
   'scripts.runtime.scriptMissing': "元のスクリプトが存在しません。スクリプトのバインドを確認してください。",
   'scripts.runtime.extensionMissing': "スクリプトを所有する拡張がインストールされていません。拡張のインストール状態を確認してください。",
+  'scripts.runtime.adoptionRequired': "スクリプトのソースまたは要求権限が更新されました。設定画面で確認して新しい版を適用してください。",
   'scripts.runtime.instanceStatus': "スクリプト {{id}}: {{state}}",
   'scripts.runtime.serverFailedNamed': "スクリプト「{{name}}」が正常に実行されていません",
   'scripts.runtime.serverFailed': "サーバースクリプトが正常に実行されていません",

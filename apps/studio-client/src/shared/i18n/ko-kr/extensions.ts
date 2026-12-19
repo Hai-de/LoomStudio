@@ -21,6 +21,7 @@ export const messages = {
   'renderer.resourceTheme': "테마",
   'renderer.resourceStyle': "스타일 확장",
   'renderer.resourceBackground': "배경",
+  'renderer.resourceIconPack': "아이콘 팩",
   'renderer.noPackageResources': "이 확장에는 탐색할 리소스가 없습니다.",
   'renderer.resourceCategories': "리소스 분류",
   'renderer.packageContentHint': "확장 패키지의 원본 내용을 봅니다. 가져온 사본은 해당 작업 공간에서 열 수 있습니다.",

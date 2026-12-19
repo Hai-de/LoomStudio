@@ -180,6 +180,8 @@ export const messages = {
   'preset.tools.saveEntry': '保存工作区工具条目',
   'context.tree.expand': '展开 {{label}}',
   'context.tree.collapse': '收起 {{label}}',
+  'context.tree.collapseAll': '折叠全部目录',
+  'context.tree.revealSelected': '定位当前选中项',
   'context.tree.drag': '拖动 {{label}}',
   'context.resizeExplorer': '调整目录宽度',
   'context.viewModeLabel': '布局模式',

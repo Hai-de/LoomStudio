@@ -433,3 +433,11 @@
 .followLatest { align-self: flex-end; display: flex; align-items: center; gap: 4px; border: 0; padding: 5px 12px; background: transparent; color: var(--loom-color-accent); font: inherit; font-size: 11px; cursor: pointer; svg { width: 12px; height: 12px; } }
 
 [data-smooth-follow] .conversation { overflow-anchor: none; overscroll-behavior: contain; scroll-behavior: auto; }
+
+:global(html[data-loom-glass-panels='true']),
+:global(html[data-loom-preview-background]) {
+  .user .messageSurface,
+  .mutationApprovalReason {
+    background: color-mix(in srgb, var(--loom-color-surface) var(--loom-preview-opacity, 62%), transparent);
+  }
+}

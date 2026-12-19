@@ -1581,9 +1581,9 @@ function SessionDetail(props: {
           </button>
           <DropdownMenu><DropdownMenuTrigger asChild><Button size="small" variant="ghost" aria-label={props.t('misc.sessions.moreActions')}><MoreHorizontal size={18} /></Button></DropdownMenuTrigger>
             <DropdownMenuContent>
-              {props.onRename && <DropdownMenuItem icon={<Pencil size={14} />} onSelect={props.onRename}>{props.t('sessions.rename')}</DropdownMenuItem>}
+              {props.onRename && <DropdownMenuItem icon={<Pencil />} onSelect={props.onRename}>{props.t('sessions.rename')}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => setSessionDetailsOpen(true)}>{props.t('misc.sessions.details')}</DropdownMenuItem>
-              {props.onDelete && <DropdownMenuItem tone="danger" icon={<Trash2 size={14} />} onSelect={props.onDelete}>{props.t('sessions.delete')}</DropdownMenuItem>}
+              {props.onDelete && <DropdownMenuItem tone="danger" icon={<Trash2 />} onSelect={props.onDelete}>{props.t('sessions.delete')}</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

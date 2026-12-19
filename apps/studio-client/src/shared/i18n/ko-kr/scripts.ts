@@ -183,6 +183,7 @@ export const messages = {
   'scripts.runtime.enabledUnavailable': "활성화된 스크립트를 사용할 수 없음",
   'scripts.runtime.scriptMissing': "원본 스크립트가 더 이상 존재하지 않습니다. 스크립트 바인딩을 확인하세요.",
   'scripts.runtime.extensionMissing': "스크립트를 소유한 확장이 설치되지 않았습니다. 확장 설치 상태를 확인하세요.",
+  'scripts.runtime.adoptionRequired': "스크립트 소스 또는 요청 권한이 변경되었습니다. 설정에서 확인하고 새 버전을 적용하세요.",
   'scripts.runtime.instanceStatus': "스크립트 {{id}}: {{state}}",
   'scripts.runtime.serverFailedNamed': "스크립트 “{{name}}”이(가) 정상 실행되지 않습니다",
   'scripts.runtime.serverFailed': "서버 스크립트가 정상 실행되지 않습니다",

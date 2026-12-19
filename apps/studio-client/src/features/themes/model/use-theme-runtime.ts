@@ -4,10 +4,12 @@ import type { Logger } from '@loom-studio/logging'
 import type { ManagedExtensionPackage } from '../../../entities/extension.js'
 import type { StudioApi } from '../../../shared/api/studio-api.js'
 import type { ThemeController } from './theme-controller.js'
+import { loadCompiledIconPack, readIconPackCatalog } from './icon-pack-catalog.js'
 import { parameterCss, readThemeCatalog } from './theme-catalog.js'
 import { setSharedAppearanceParameter, isSharedAppearanceParameter } from './appearance-parameters.js'
 import { useAppearanceStore } from '../../../shared/studio-shell/appearance-store.js'
 import { useStudioLayoutStore } from '../../../shared/studio-shell/studio-layout-store.js'
+import { useFileTreeIconPackStore } from '../../../shared/ui/file-tree/file-tree-icon-pack.js'
 import { createThemeRuntime, themeSignature } from './theme-runtime.js'
 import { styleRegistry } from './style-registry.js'
 import { migrateOfficialThemes } from './official-theme-migration.js'
@@ -20,6 +22,7 @@ export function useThemeRuntime(input: {
   logger?: Logger
 }): ThemeController & { startupReady: boolean } {
   const entries = useMemo(() => readThemeCatalog(input.packages), [input.packages])
+  const iconPacks = useMemo(() => readIconPackCatalog(input.packages), [input.packages])
   const registryRevision = useSyncExternalStore(styleRegistry.subscribe, styleRegistry.revision, styleRegistry.revision)
   const preferences = useThemeStore()
   const sharedAppearance = useAppearanceStore(state => JSON.stringify([state.explicitOverrides, state.canvasWidth, state.material.blur, state.material.opacity]))
@@ -63,6 +66,9 @@ export function useThemeRuntime(input: {
     const store = useThemeStore.getState()
     store.commit(defaultThemeSelection, store.overrides)
     store.setCustomCss('')
+    store.setIconPack(null)
+    store.setLoreRootCharacterAvatar(true)
+    useFileTreeIconPackStore.getState().setActivePack(null)
     setError(undefined); setBusy(false); setStartupReady(true)
     input.logger?.info('Theme reset to default', { event: 'theme.reset' })
   }, [input.logger])
@@ -109,6 +115,37 @@ export function useThemeRuntime(input: {
   }, [entries, input.ready, registryRevision, sharedAppearance, sharedScale, apply])
 
   useEffect(() => {
+    const selectedKey = preferences.iconPack
+    if (!selectedKey) {
+      useFileTreeIconPackStore.getState().setActivePack(null)
+      return
+    }
+    if (!input.ready) return
+    const entry = iconPacks.find(item => item.key === selectedKey && item.available)
+    if (!entry) {
+      useFileTreeIconPackStore.getState().setActivePack(null)
+      useThemeStore.getState().setIconPack(null)
+      return
+    }
+    const controller = new AbortController()
+    void loadCompiledIconPack(entry, controller.signal)
+      .then(compiled => {
+        if (!controller.signal.aborted) {
+          useFileTreeIconPackStore.getState().setActivePack(compiled)
+        }
+      })
+      .catch(reason => {
+        if (controller.signal.aborted) return
+        useFileTreeIconPackStore.getState().setActivePack(null)
+        input.logger?.error(`Icon pack load failed · ${entry.key}`, {
+          event: 'iconPack.failed',
+          error: { message: reason instanceof Error ? reason.message : String(reason) },
+        })
+      })
+    return () => { controller.abort() }
+  }, [iconPacks, preferences.iconPack, input.ready, input.logger])
+
+  useEffect(() => {
     const style = document.createElement('style')
     style.dataset.loomUserStyles = ''
     style.textContent = `@layer loom-user { ${preferences.customCss} }`
@@ -117,8 +154,17 @@ export function useThemeRuntime(input: {
     return () => { style.remove() }
   }, [preferences.customCss, preferences.selection, preferences.overrides])
 
+  const selectIconPack = useCallback((key: string | null) => {
+    useThemeStore.getState().setIconPack(key)
+  }, [])
+  const setLoreRootCharacterAvatar = useCallback((enabled: boolean) => {
+    useThemeStore.getState().setLoreRootCharacterAvatar(enabled)
+  }, [])
+
   return {
-    entries, selection: preferences.selection, busy, error, startupReady,
+    entries, selection: preferences.selection, iconPacks, iconPack: preferences.iconPack,
+    loreRootCharacterAvatar: preferences.loreRootCharacterAvatar, busy, error, startupReady,
+    selectIconPack, setLoreRootCharacterAvatar,
     apply: (selection, origin) => apply(selection, undefined, origin),
     async authorize(entry) {
       if (!entry.module) return

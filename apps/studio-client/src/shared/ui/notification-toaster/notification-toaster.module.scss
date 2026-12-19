@@ -1,3 +1,21 @@
+.topLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+
+  [data-sonner-toast] {
+    pointer-events: auto;
+  }
+}
+
 .toast {
   width: min(380px, calc(100vw - 32px));
   display: flex;

@@ -183,6 +183,7 @@ export const messages = {
   'scripts.runtime.enabledUnavailable': "Enabled script unavailable",
   'scripts.runtime.scriptMissing': "The original script no longer exists. Check the script binding.",
   'scripts.runtime.extensionMissing': "The extension owning this script is not installed. Check extension installation status.",
+  'scripts.runtime.adoptionRequired': "The script source or requested permissions changed. Review and apply the new version in configuration.",
   'scripts.runtime.instanceStatus': "Script {{id}}: {{state}}",
   'scripts.runtime.serverFailedNamed': "Script “{{name}}” is not running correctly",
   'scripts.runtime.serverFailed': "Server script is not running correctly",

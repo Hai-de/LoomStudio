@@ -3,8 +3,9 @@ import { findContextAssetPath, flattenContextAssetNodes, readContextAssetDisable
 import { canMoveContextAssetNode } from '../model/tree-ops.js'
 import { SearchHighlight } from '../../../shared/ui/search-highlight.js'
 import type { SearchReveal } from '../../../shared/lib/search-match.js'
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Ban, ToggleLeft, ToggleRight } from 'lucide-react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { IconButton } from '@loom-studio/ui'
+import { Ban, ChevronsDownUp, LocateFixed, ToggleLeft, ToggleRight } from 'lucide-react'
 import type { ContextAssetNode, PromptResource } from '../../../entities/index.js'
 import { useRestorableScroll } from '../../../shared/hooks/use-restorable-scroll.js'
 import { formatNumber, type Translator } from '../../../shared/i18n/index.js'
@@ -42,6 +43,7 @@ function readTreeLabel(node: ContextAssetNode): string {
 export function ContextAssetExplorer(props: {
   tokenSnapshot?: ResourceTokenSnapshot
   active?: boolean
+  hideRootNode?: boolean
   highlightQuery?: string
   highlightMessages?: boolean
   formatMeta?: (node: ContextAssetNode) => string | undefined
@@ -159,18 +161,99 @@ export function ContextAssetExplorer(props: {
   const handleEditCancel = () => {
     setEditingId(undefined)
   }
+  const [manualReveal, setManualReveal] = useState<{ id: string; token: number }>()
+  useEffect(() => {
+    setManualReveal(undefined)
+  }, [props.revealId, props.workspaceId])
+
+  const selectedPath = useMemo(
+    () => (props.selectedId ? findContextAssetPath(props.displayNodes, props.selectedId) : []),
+    [props.displayNodes, props.selectedId],
+  )
+  const collapsibleTarget = useMemo(() => {
+    if (props.displayNodes.length === 1) {
+      const root = props.displayNodes[0]!
+      const innerExpandable = new Set(
+        flattenContextAssetNodes(root.children ?? [])
+          .filter(node => Boolean(node.children))
+          .map(node => node.id),
+      )
+      return {
+        canCollapse: (props.expandedIds ?? []).some(id => innerExpandable.has(id)),
+        collapsedIds: root.children ? [root.id] : [],
+      }
+    }
+    const allExpandable = new Set(
+      flattenContextAssetNodes(props.displayNodes)
+        .filter(node => Boolean(node.children))
+        .map(node => node.id),
+    )
+    return {
+      canCollapse: (props.expandedIds ?? []).some(id => allExpandable.has(id)),
+      collapsedIds: [] as string[],
+    }
+  }, [props.displayNodes, props.expandedIds])
+
+  const searching = props.query.trim().length > 0
+  const handleRevealSelected = () => {
+    if (!props.selectedId || selectedPath.length === 0) return
+    if (searching) props.onQueryChange('')
+    const nextExpanded = new Set(props.expandedIds ?? [])
+    let changed = false
+    for (const ancestor of selectedPath.slice(0, -1)) {
+      if (!nextExpanded.has(ancestor.id)) {
+        nextExpanded.add(ancestor.id)
+        changed = true
+      }
+    }
+    if (changed) props.onExpandedIdsChange([...nextExpanded])
+    setManualReveal(current => ({ id: props.selectedId!, token: (current?.token ?? 0) + 1 }))
+  }
+  const handleCollapseAll = () => {
+    if (!collapsibleTarget.canCollapse) return
+    props.onExpandedIdsChange(collapsibleTarget.collapsedIds)
+    scroll.ref.current?.scrollTo({ top: 0 })
+  }
+  const activeManualReveal = manualReveal?.id === props.selectedId ? manualReveal : undefined
+
+  const treeNodes = useMemo(
+    () => (props.hideRootNode && props.displayNodes.length === 1 ? (props.displayNodes[0]?.children ?? []) : props.displayNodes),
+    [props.displayNodes, props.hideRootNode],
+  )
+
   return (
     <ContextAssetSearch
       key={props.workspaceId}
-      nodes={props.displayNodes}
+      nodes={treeNodes}
       query={props.query}
       t={props.t}
+      toolbarActions={(
+        <>
+          <IconButton
+            size="small"
+            disabled={selectedPath.length === 0}
+            aria-label={props.t('context.tree.revealSelected')}
+            onClick={handleRevealSelected}
+          >
+            <LocateFixed size={15} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            size="small"
+            disabled={searching || !collapsibleTarget.canCollapse}
+            aria-label={props.t('context.tree.collapseAll')}
+            onClick={handleCollapseAll}
+          >
+            <ChevronsDownUp size={15} aria-hidden="true" />
+          </IconButton>
+        </>
+      )}
       onQueryChange={props.onQueryChange}
       onSelect={selectNode}
     >
       <div ref={scroll.attach} className={styles.explorerContent} onScroll={scroll.onScroll}>
         {error ? <p role="alert">{error}</p> : null}
         <FileTree canOpenFolderDetails={() => true}
+          iconDomain="lore"
           key={props.workspaceId}
           active={active}
           canBatchSelect={item => !isReadOnlyContextAssetTreeNode(item as ContextAssetNode) && !['folder', 'module', 'slot'].includes(item.kind ?? '')}
@@ -246,7 +329,7 @@ export function ContextAssetExplorer(props: {
             return [meta, countLabel].filter(Boolean).join(' · ') || undefined
           }}
           moreActionsLabel={props.t('context.actionMore')}
-          nodes={props.displayNodes}
+          nodes={treeNodes}
           onExpandedIdsChange={props.onExpandedIdsChange}
           canDrop={(sourceId, targetId, position) => canMoveContextAssetNode(props.displayNodes, sourceId, targetId, position)}
           canDrag={node => node.kind !== 'module' && (node as ContextAssetNode).category !== 'preset-root' && !isReadOnlyContextAssetTreeNode(node as ContextAssetNode)}
@@ -282,7 +365,8 @@ export function ContextAssetExplorer(props: {
             </button>}
             </>
           }}
-          revealId={props.revealId}
+          revealId={activeManualReveal ? activeManualReveal.id : props.revealId}
+          revealToken={activeManualReveal?.token}
           selectedId={props.selectedId}
           variant={props.variant}
           virtualized={props.virtualized}

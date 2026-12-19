@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { Check, Copy } from 'lucide-react'
 import { Dialog, Button } from '@loom-studio/ui'
 import { useNotificationDetails } from '../../notifications/notification-details-store.js'
@@ -8,10 +9,25 @@ import { tryWriteClipboardText } from '../../browser/clipboard.js'
 import { t } from '../../i18n/index.js'
 import styles from './notification-toaster.module.scss'
 
+function isModalDialog(dialog: HTMLDialogElement): boolean {
+  if (!dialog.isConnected || !dialog.open) return false
+  try {
+    return dialog.matches(':modal')
+  } catch {
+    return true
+  }
+}
+
 export function NotificationToaster(props: { label: string }) {
   const { detail, close } = useNotificationDetails()
   const [copied, setCopied] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [portalHost] = useState<HTMLDivElement | null>(() => {
+    if (typeof document === 'undefined') return null
+    const el = document.createElement('div')
+    el.className = styles.topLayer
+    return el
+  })
 
   useEffect(() => {
     setCopied(false)
@@ -19,6 +35,57 @@ export function NotificationToaster(props: { label: string }) {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
     }
   }, [detail])
+
+  useEffect(() => {
+    if (!portalHost) return
+
+    const openDialogs: HTMLDialogElement[] = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'))
+      .filter(isModalDialog)
+
+    const syncMount = () => {
+      for (let i = openDialogs.length - 1; i >= 0; i -= 1) {
+        if (!isModalDialog(openDialogs[i]!)) openDialogs.splice(i, 1)
+      }
+      const target = openDialogs[openDialogs.length - 1] ?? document.body
+      if (portalHost.parentElement !== target) {
+        target.appendChild(portalHost)
+      }
+    }
+
+    syncMount()
+
+    const observer = new MutationObserver(mutations => {
+      let changed = false
+      for (const mutation of mutations) {
+        if (mutation.type === 'attributes' && mutation.target instanceof HTMLDialogElement) {
+          const dialog = mutation.target
+          const existingIndex = openDialogs.indexOf(dialog)
+          if (isModalDialog(dialog)) {
+            if (existingIndex !== -1) openDialogs.splice(existingIndex, 1)
+            openDialogs.push(dialog)
+          } else if (existingIndex !== -1) {
+            openDialogs.splice(existingIndex, 1)
+          }
+          changed = true
+        } else if (mutation.type === 'childList') {
+          changed = true
+        }
+      }
+      if (changed) syncMount()
+    })
+
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['open'],
+    })
+
+    return () => {
+      observer.disconnect()
+      portalHost.remove()
+    }
+  }, [portalHost])
 
   function preventToastDrag(event: ReactPointerEvent<HTMLDivElement>) {
     const target = event.target as Element
@@ -43,8 +110,7 @@ export function NotificationToaster(props: { label: string }) {
     copyTimerRef.current = setTimeout(() => setCopied(false), 1600)
   }
 
-  return (
-    <>
+  const toasterNode = (
     <div onClick={copyToast} onPointerDownCapture={preventToastDrag}>
       <Toaster
         closeButton
@@ -79,6 +145,11 @@ export function NotificationToaster(props: { label: string }) {
         visibleToasts={4}
       />
     </div>
+  )
+
+  return (
+    <>
+    {portalHost ? createPortal(toasterNode, portalHost) : toasterNode}
     {detail && (
       <Dialog
         open

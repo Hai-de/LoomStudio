@@ -21,6 +21,7 @@ export const messages = {
   'renderer.resourceTheme': "テーマ",
   'renderer.resourceStyle': "スタイル拡張",
   'renderer.resourceBackground': "背景",
+  'renderer.resourceIconPack': "アイコンパック",
   'renderer.noPackageResources': "この拡張には閲覧可能なリソースがありません。",
   'renderer.resourceCategories': "リソースの分類",
   'renderer.packageContentHint': "拡張に含まれる元の内容を表示します。インポート済みのコピーは対応するワークベンチで開けます。",

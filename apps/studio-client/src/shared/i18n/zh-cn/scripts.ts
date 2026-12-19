@@ -181,6 +181,7 @@ export const messages = {
   'scripts.runtime.enabledUnavailable': "已启用的脚本不可用",
   'scripts.runtime.scriptMissing': "原脚本已不存在，请检查脚本绑定。",
   'scripts.runtime.extensionMissing': "脚本所属扩展未安装，请检查扩展安装状态。",
+  'scripts.runtime.adoptionRequired': "脚本源码或权限声明已更新，请前往配置页确认并应用新版。",
   'scripts.runtime.instanceStatus': "脚本 {{id}}：{{state}}",
   'scripts.runtime.serverFailedNamed': "脚本「{{name}}」未正常运行",
   'scripts.runtime.serverFailed': "服务端脚本未正常运行",

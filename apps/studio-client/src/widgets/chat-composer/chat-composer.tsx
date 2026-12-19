@@ -161,9 +161,9 @@ export function ChatComposer(props: ChatComposerProps) {
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start" side="top">
-                      {props.onAddAttachments ? <DropdownMenuItem icon={<Paperclip aria-hidden="true" size={16} />} onSelect={() => fileRef.current?.click()}>{t('misc.composer.uploadFile')}</DropdownMenuItem> : null}
+                      {props.onAddAttachments ? <DropdownMenuItem icon={<Paperclip aria-hidden="true" />} onSelect={() => fileRef.current?.click()}>{t('misc.composer.uploadFile')}</DropdownMenuItem> : null}
                       {props.onPreviewPrompt ? (
-                        <DropdownMenuItem disabled={!props.canPreviewPrompt} icon={<Eye aria-hidden="true" size={16} />} onSelect={props.onPreviewPrompt}>
+                        <DropdownMenuItem disabled={!props.canPreviewPrompt} icon={<Eye aria-hidden="true" />} onSelect={props.onPreviewPrompt}>
                           {props.previewLabel}
                         </DropdownMenuItem>
                       ) : null}

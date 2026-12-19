@@ -142,7 +142,7 @@ export function CharacterPanel(props: CharacterPanelProps) {
     : undefined
   const {
     nameDraft, setNameDraft, authorDraft, setAuthorDraft, descDraft, setDescDraft,
-    activeOpeningIndex, setActiveOpeningIndex, activeOpening, openingTitleDraft, setOpeningTitleDraft, openingDraft, setOpeningDraft, totalOpenings,
+    activeOpeningIndex, setActiveOpeningIndex, openingTitleDraft, setOpeningTitleDraft, openingDraft, setOpeningDraft, totalOpenings,
     saveCardField, handleOpeningBlur, handleAddAlternative, handleDeleteAlternative
   } = useCharacterProfileEditor({ selected, onUpdateCardProfile: props.onUpdateCardProfile, refreshDetail: detail.refetch, onRefreshCards: props.onRefreshCards })
 
@@ -548,7 +548,7 @@ export function CharacterPanel(props: CharacterPanelProps) {
                           {sortOptions.map(option => (
                             <DropdownMenuItem
                               key={option.id}
-                              icon={organization.sortBy === option.id ? <Check size={14} aria-hidden="true" /> : undefined}
+                              icon={organization.sortBy === option.id ? <Check aria-hidden="true" /> : undefined}
                               onSelect={() => organization.setSortBy(option.id)}
                             >
                               {option.label}
@@ -684,6 +684,14 @@ export function CharacterPanel(props: CharacterPanelProps) {
             <input ref={backgroundInputRef} accept="image/*" className={styles.mediaInput} type="file" onChange={event => selectMedia(selected, 'background', event)} />
             <input ref={avatarInputRef} accept="image/*" className={styles.mediaInput} type="file" onChange={event => selectMedia(selected, 'avatar', event)} />
             <section className={styles.profileHero} style={{ backgroundImage: props.active && mediaUrl(selected, 'background') ? `url(${mediaUrl(selected, 'background')})` : 'none' }}>
+              {props.active && !mediaUrl(selected, 'background') && mediaUrl(selected, 'avatar') ? (
+                <div className={styles.profileHeroMedia} aria-hidden="true">
+                  <div
+                    className={styles.profileHeroFallback}
+                    style={{ backgroundImage: `url(${mediaUrl(selected, 'avatar')})` }}
+                  />
+                </div>
+              ) : null}
               <div className={styles.profileHeroShade} />
               <button
                 aria-label={props.t('character.changeBackground')}
@@ -753,21 +761,21 @@ export function CharacterPanel(props: CharacterPanelProps) {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" side="bottom">
                     <DropdownMenuItem
-                      icon={<ArrowUpCircle size={15} aria-hidden="true" />}
+                      icon={<ArrowUpCircle aria-hidden="true" />}
                       disabled={props.busy}
                       onSelect={() => setUpdateCardDialogOpen(true)}
                     >
                       {props.t('character.updateCard')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      icon={<Download size={15} aria-hidden="true" />}
+                      icon={<Download aria-hidden="true" />}
                       disabled={props.busy}
                       onSelect={() => setExportCard(selected)}
                     >
                       {props.t('character.export')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      icon={<GitFork size={15} aria-hidden="true" />}
+                      icon={<GitFork aria-hidden="true" />}
                       disabled={props.busy}
                       onSelect={() => void props.onForkCard(selected.id, selected.version).catch(() => undefined)}
                     >
@@ -775,7 +783,7 @@ export function CharacterPanel(props: CharacterPanelProps) {
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      icon={<Trash2 size={15} aria-hidden="true" />}
+                      icon={<Trash2 aria-hidden="true" />}
                       tone="danger"
                       disabled={props.busy}
                       onSelect={() => setPendingDeleteIds([selected.id])}
@@ -868,7 +876,7 @@ export function CharacterPanel(props: CharacterPanelProps) {
                     <div className={styles.openingHeaderLeft}>
                       <div className={styles.openingPagination}>
                         <button
-                          aria-label="Previous opening"
+                          aria-label="上一个开场白"
                           className={styles.pagingBtn}
                           disabled={props.busy || activeOpeningIndex <= 0}
                           type="button"
@@ -878,7 +886,7 @@ export function CharacterPanel(props: CharacterPanelProps) {
                         </button>
                         <span className={styles.pagingIndicator}>{activeOpeningIndex + 1}/{totalOpenings}</span>
                         <button
-                          aria-label="Next opening"
+                          aria-label="下一个开场白"
                           className={styles.pagingBtn}
                           disabled={props.busy || activeOpeningIndex >= totalOpenings - 1}
                           type="button"
@@ -923,15 +931,6 @@ export function CharacterPanel(props: CharacterPanelProps) {
                       value={openingTitleDraft}
                       onChange={event => setOpeningTitleDraft(event.target.value)}
                       onBlur={() => void handleOpeningBlur('title')}
-                    />
-                  </label>
-                  <label>
-                    <span>{props.t('character.openingId')}</span>
-                    <input
-                      className={styles.inlineAuthorInput}
-                      readOnly
-                      value={activeOpening?.id ?? ''}
-                      onFocus={event => event.currentTarget.select()}
                     />
                   </label>
                   <textarea

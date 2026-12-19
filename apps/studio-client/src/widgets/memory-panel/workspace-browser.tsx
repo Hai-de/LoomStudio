@@ -316,15 +316,15 @@ export function WorkspaceBrowser({ api, timelineId, branchId, onDirtyChange, t: 
       viewMode="master-detail" hasSelection={Boolean(revision)} mobilePane={mobilePane} onMobilePaneChange={setMobilePane} resizeLabel={t('workspace.resize')}
       header={<div className={styles.explorerHeading}><span>{t('workspace.files')}</span><div className={styles.actions}>
         <DropdownMenu><DropdownMenuTrigger asChild><Button size="small" variant="ghost" disabled={busy || !revision} aria-label={t('workspace.newOrUpload')} title={t('workspace.newOrUpload')}><Plus size={16} /></Button></DropdownMenuTrigger>
-          <DropdownMenuContent><DropdownMenuItem icon={<FilePlus2 size={15} />} onSelect={() => openDialog('file')}>{t('workspace.newFile')}</DropdownMenuItem>
-            <DropdownMenuItem icon={<FolderPlus size={15} />} onSelect={() => openDialog('directory')}>{t('workspace.newDirectory')}</DropdownMenuItem>
-            <DropdownMenuItem icon={<Upload size={15} />} onSelect={() => chooseUpload(directoryId)}>{t('workspace.uploadFile')}</DropdownMenuItem></DropdownMenuContent>
+          <DropdownMenuContent><DropdownMenuItem icon={<FilePlus2 />} onSelect={() => openDialog('file')}>{t('workspace.newFile')}</DropdownMenuItem>
+            <DropdownMenuItem icon={<FolderPlus />} onSelect={() => openDialog('directory')}>{t('workspace.newDirectory')}</DropdownMenuItem>
+            <DropdownMenuItem icon={<Upload />} onSelect={() => chooseUpload(directoryId)}>{t('workspace.uploadFile')}</DropdownMenuItem></DropdownMenuContent>
         </DropdownMenu>
         {error && <Button size="small" variant="ghost" disabled={busy || dirty} onClick={() => void refresh()}>{t('workspace.retryRead')}</Button>}
       </div></div>}
       toolbar={<SearchField clearLabel={t('workspace.searchClear')} onClear={() => setSearch('')} value={search} onChange={event => setSearch(event.target.value)} placeholder={t('workspace.searchFile')} aria-label={t('workspace.searchAria')} />}
       explorer={<div className={styles.explorer}>
-        {revision ? <FileTree canOpenFolderDetails={() => true} ariaLabel={t('workspace.treeAria')} nodes={[{ id: workspaceRootId, label: '/workspace', kind: 'folder', children: tree() }]} selectedId={selectedId ?? workspaceRootId}
+        {revision ? <FileTree canOpenFolderDetails={() => true} iconDomain="workspace" ariaLabel={t('workspace.treeAria')} nodes={[{ id: workspaceRootId, label: '/workspace', kind: 'folder', children: tree() }]} selectedId={selectedId ?? workspaceRootId}
           expandedIds={search ? [workspaceRootId, ...entries.filter(entry => entry.kind === 'directory').map(entry => entry.id)] : expandedIds}
           onExpandedIdsChange={setExpandedIds} onSelect={node => select(entries.find(entry => entry.id === node.id))}
           getDisclosureLabel={(node, expanded) => `${expanded ? t('workspace.collapse') : t('workspace.expand')} ${node.label}`} getDragLabel={node => node.label}
@@ -341,7 +341,7 @@ export function WorkspaceBrowser({ api, timelineId, branchId, onDirtyChange, t: 
           <div className={styles.actions}>
             {text !== undefined && <><span className={styles.saveState}>{dirty ? t('workspace.unsaved') : <><Check size={12} />{t('workspace.saved')}</>}</span><Button size="small" disabled={busy || !dirty} onClick={save}><Save size={14} />{t('workspace.save')}</Button></>}
             {selected && <DropdownMenu><DropdownMenuTrigger asChild><Button size="small" variant="ghost" disabled={busy} aria-label={t('workspace.moreActions')} title={t('workspace.moreActions')}><MoreHorizontal size={17} /></Button></DropdownMenuTrigger>
-              <DropdownMenuContent>{selected.kind === 'file' && <DropdownMenuItem icon={<Download size={14} />} onSelect={() => void download()}>{t('workspace.downloadSaved')}</DropdownMenuItem>}
+              <DropdownMenuContent>{selected.kind === 'file' && <DropdownMenuItem icon={<Download />} onSelect={() => void download()}>{t('workspace.downloadSaved')}</DropdownMenuItem>}
                 {actions(selected).map(action => action.type === 'separator' ? null : <DropdownMenuItem key={action.id} icon={action.icon} tone={action.tone} disabled={action.disabled} onSelect={action.onSelect}>{action.label}</DropdownMenuItem>)}
               </DropdownMenuContent></DropdownMenu>}
           </div>

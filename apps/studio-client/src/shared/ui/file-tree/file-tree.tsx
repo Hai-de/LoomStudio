@@ -9,9 +9,11 @@ import { useSlidingHover } from '../../hooks/use-sliding-hover.js'
 import { readDragTopScrollSpeed, readDropPosition, readDropZone, readFileTreeKeyboardTarget, readVisibleFileTreeNodes, type FileTreeNode } from './file-tree-model.js'
 import { createTranslator, resolveCurrentLocale } from '../../i18n/index.js'
 import { useListSelection } from './use-list-selection.js'
+import { resolveIconPackUrl, useFileTreeIconPackStore, type FileTreeIconDomain } from './file-tree-icon-pack.js'
 import styles from './file-tree.module.scss'
 
 export type { FileTreeNode } from './file-tree-model.js'
+export type { FileTreeIconDomain } from './file-tree-icon-pack.js'
 
 export type FileTreeBatchAction = {
   id: string
@@ -51,6 +53,7 @@ type FileTreeProps = {
   onExpandedIdsChange: (expandedIds: string[]) => void
   onSelect: (node: FileTreeNode) => void
   canOpenFolderDetails?: (node: FileTreeNode) => boolean
+  iconDomain?: FileTreeIconDomain
   renderIcon?: (node: FileTreeNode, expanded: boolean) => ReactNode
   renderLabelSuffix?: (node: FileTreeNode) => ReactNode
   renderMetaLeading?: (node: FileTreeNode) => ReactNode
@@ -58,11 +61,16 @@ type FileTreeProps = {
   renderExpandedRow?: (node: FileTreeNode) => ReactNode
   selectedId?: string
   revealId?: string
+  revealToken?: number
   variant?: 'tree' | 'flat' | 'indented'
   virtualized?: boolean
 }
 
 export function FileTree(props: FileTreeProps) {
+  const activeIconPack = useFileTreeIconPackStore(state => state.activePack)
+  const failedIconUrls = useFileTreeIconPackStore(state => state.failedUrls)
+  const markIconUrlFailed = useFileTreeIconPackStore(state => state.markUrlFailed)
+  const iconDomain = props.iconDomain ?? 'generic'
   const [contextOpen, setContextOpen] = useState(false)
   const [contextActions, setContextActions] = useState<MenuAction[]>([])
   const lastContextMenuTimeRef = useRef(0)
@@ -222,14 +230,18 @@ export function FileTree(props: FileTreeProps) {
     props.onExpandedIdsChange([...next])
   }
 
-  function focusNode(id: string | undefined) {
+  function focusNode(id: string | undefined, align: 'auto' | 'center' = 'auto') {
     if (!id) return
     setFocusedId(id)
     if (props.virtualized) {
       const index = visibleNodes.findIndex(item => item.node.id === id)
-      if (index >= 0) virtualizer.scrollToIndex(index, { align: 'auto' })
+      if (index >= 0) virtualizer.scrollToIndex(index, { align })
     }
-    requestAnimationFrame(() => treeItemRefs.current.get(id)?.focus())
+    requestAnimationFrame(() => {
+      const element = treeItemRefs.current.get(id)
+      if (!props.virtualized && align === 'center') element?.scrollIntoView?.({ block: 'center' })
+      element?.focus()
+    })
   }
 
   useEffect(() => {
@@ -237,10 +249,11 @@ export function FileTree(props: FileTreeProps) {
       revealedIdRef.current = undefined
       return
     }
-    if (revealedIdRef.current === props.revealId || !visibleNodes.some(item => item.node.id === props.revealId)) return
-    revealedIdRef.current = props.revealId
-    focusNode(props.revealId)
-  }, [props.revealId, visibleNodes])
+    const key = props.revealToken !== undefined ? `${props.revealId}:${props.revealToken}` : props.revealId
+    if (revealedIdRef.current === key || !visibleNodes.some(item => item.node.id === props.revealId)) return
+    revealedIdRef.current = key
+    focusNode(props.revealId, props.revealToken !== undefined ? 'center' : 'auto')
+  }, [props.revealId, props.revealToken, visibleNodes])
 
   function selectNode(node: FileTreeNode) {
     if (node.kind !== 'folder' || node.isSection) props.onSelect(node)
@@ -472,7 +485,13 @@ export function FileTree(props: FileTreeProps) {
         onSelect={selectNode}
         onToggleExpand={toggleExpand}
         renderChildren={renderChildren}
-        renderIcon={props.renderIcon}
+        renderIcon={(node, expanded) => {
+          const packUrl = resolveIconPackUrl(activeIconPack, node, expanded, iconDomain, failedIconUrls)
+          if (packUrl) {
+            return <img className={styles.packIcon} src={packUrl} alt="" decoding="async" draggable={false} onError={() => markIconUrlFailed(packUrl)} />
+          }
+          return props.renderIcon?.(node, expanded)
+        }}
         renderLabelSuffix={props.renderLabelSuffix}
         renderMetaLeading={props.renderMetaLeading}
         renderTrailing={node => node.kind === 'folder' && !node.isSection && props.canOpenFolderDetails?.(node) ? <>

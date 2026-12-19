@@ -92,7 +92,14 @@ export function useScriptRuntime(input: {
         if (!runtime.active || request !== runtime.request) return
         runtime.resolvedKey = key
         for (const mount of result.unavailableMounts) {
-          if (mount.enabled) notify.warning(t('scripts.runtime.enabledUnavailable'), { description: t(mount.reason === 'script-missing' ? 'scripts.runtime.scriptMissing' : 'scripts.runtime.extensionMissing'), details: mount.message, id: `loom-script-unavailable:${mount.mountId}`, action: inspectAction(mount.reason === 'script-missing' ? undefined : mount.scriptDocumentId) })
+          if (mount.enabled) {
+            const descriptionKey = mount.reason === 'script-missing'
+              ? 'scripts.runtime.scriptMissing'
+              : mount.reason === 'adoption-required'
+                ? 'scripts.runtime.adoptionRequired'
+                : 'scripts.runtime.extensionMissing'
+            notify.warning(t('scripts.runtime.enabledUnavailable'), { description: t(descriptionKey), details: mount.message, id: `loom-script-unavailable:${mount.mountId}`, action: inspectAction(mount.reason === 'script-missing' ? undefined : mount.scriptDocumentId) })
+          }
         }
         for (const instance of result.serverInstances ?? []) {
           if (instance.state === 'active') continue

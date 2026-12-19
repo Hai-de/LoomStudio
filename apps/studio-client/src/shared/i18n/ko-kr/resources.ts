@@ -182,6 +182,8 @@ export const messages = {
   'preset.tools.saveEntry': '워크스페이스 도구 항목 저장',
   'context.tree.expand': '{{label}} 펼치기',
   'context.tree.collapse': '{{label}} 접기',
+  'context.tree.collapseAll': '모든 폴더 접기',
+  'context.tree.revealSelected': '선택한 항목 위치로 이동',
   'context.tree.drag': '{{label}} 드래그',
   'context.resizeExplorer': '탐색기 너비 조절',
   'context.viewModeLabel': '레이아웃 모드',

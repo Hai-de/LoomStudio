@@ -276,6 +276,15 @@
   color: var(--loom-color-text-muted);
 }
 
+.packIcon {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+
 .labelBlock {
   flex: 1;
   min-width: 0;

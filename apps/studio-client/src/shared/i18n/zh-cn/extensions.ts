@@ -19,6 +19,7 @@ export const messages = {
   'renderer.resourceTheme': "主题",
   'renderer.resourceStyle': "样式增强",
   'renderer.resourceBackground': "背景",
+  'renderer.resourceIconPack': "文件树图标包",
   'renderer.noPackageResources': "此扩展没有声明可浏览的资源。",
   'renderer.resourceCategories': "资源分类",
   'renderer.packageContentHint': "查看扩展提供的原始内容；已导入的副本可在对应工作台打开。",

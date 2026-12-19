@@ -21,6 +21,7 @@ export const messages = {
   'renderer.resourceTheme': "Themes",
   'renderer.resourceStyle': "Style enhancements",
   'renderer.resourceBackground': "Backgrounds",
+  'renderer.resourceIconPack': "Icon packs",
   'renderer.noPackageResources': "This extension declares no browsable resources.",
   'renderer.resourceCategories': "Resource categories",
   'renderer.packageContentHint': "Browse the original package content. Open imported copies in their workbench.",

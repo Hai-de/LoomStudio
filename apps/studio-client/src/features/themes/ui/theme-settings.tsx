@@ -2,6 +2,7 @@ import { isSharedAppearanceParameter, readSharedAppearanceParameter } from '../m
 import { useAppearanceStore } from '../../../shared/studio-shell/appearance-store.js'
 import { useStudioLayoutStore } from '../../../shared/studio-shell/studio-layout-store.js'
 import { useEffect, useState, type MouseEvent } from 'react'
+import { Folder } from 'lucide-react'
 import type { ThemeTransitionOrigin } from '../model/theme-transition.js'
 import { Button } from '@loom-studio/ui'
 import type { StyleParameterValue } from '@loom-studio/extension-sdk'
@@ -91,6 +92,31 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
       {selectedTheme.definition.description ? <p>{selectedTheme.definition.description}</p> : null}
       {scriptControls(selectedTheme)}
     </div> : null}
+    <h4>文件树图标</h4>
+    <div className={styles.themeGrid} role="group" aria-label="文件树图标">
+      <button type="button" className={styles.themeChoice} aria-pressed={controller.iconPack === null} disabled={controller.busy}
+        onClick={() => controller.selectIconPack(null)}>
+        <span>原生线性</span>
+        <span className={styles.iconPreviews} aria-hidden="true"><Folder size={16} /></span>
+      </button>
+      {controller.iconPacks.map(pack => <button type="button" key={pack.key} className={styles.themeChoice}
+        aria-pressed={controller.iconPack === pack.key} disabled={controller.busy || !pack.available}
+        title={pack.definition.description ? `${pack.definition.label} · ${pack.definition.description}` : `${pack.definition.label} · ${pack.packageLabel}`}
+        onClick={() => controller.selectIconPack(pack.key)}>
+        <span>{pack.definition.label}{!pack.packageId.startsWith('official.') && <small>{pack.packageLabel}</small>}</span>
+        {pack.previewUrls.length > 0 && <span className={styles.iconPreviews} aria-hidden="true">
+          {pack.previewUrls.map((url, index) => <img key={index} src={url} alt="" decoding="async" draggable={false} />)}
+        </span>}
+      </button>)}
+    </div>
+    <label className={styles.checkbox}>
+      <input
+        type="checkbox"
+        checked={controller.loreRootCharacterAvatar}
+        onChange={event => controller.setLoreRootCharacterAvatar(event.target.checked)}
+      />
+      角色世界书根节点显示角色头像
+    </label>
     <h4>{t('settings.themeEnhancements')}</h4>
     {!ordered.length ? <p>{t('settings.themeEnhancementsEmpty')}</p> : null}
     {ordered.map(entry => {

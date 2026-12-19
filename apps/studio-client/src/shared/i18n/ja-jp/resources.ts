@@ -182,6 +182,8 @@ export const messages = {
   'preset.tools.saveEntry': 'ワークスペースツールエントリーを保存',
   'context.tree.expand': '{{label}} を展開',
   'context.tree.collapse': '{{label}} を折りたたむ',
+  'context.tree.collapseAll': 'すべてのフォルダを折りたたむ',
+  'context.tree.revealSelected': '選択中の項目を表示',
   'context.tree.drag': '{{label}} をドラッグ',
   'context.resizeExplorer': 'エクスプローラー幅を調整',
   'context.viewModeLabel': 'レイアウトモード',

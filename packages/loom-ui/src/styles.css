@@ -432,7 +432,7 @@ input[type='radio'][data-loom-ui-radio]:disabled {
   animation: loom-ui-dialog-backdrop-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 [data-loom-ui-dialog][open] {
-  animation: loom-ui-dialog-enter 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: loom-ui-dialog-enter 300ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 [data-loom-ui-dialog-frame] { max-height: inherit; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 [data-loom-ui-dialog-header] { display: grid; gap: 6px; padding: 16px 16px 10px; }
@@ -576,7 +576,7 @@ html[data-loom-glass-panels='true'] .loom-ui-menu {
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 @keyframes loom-ui-dialog-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
