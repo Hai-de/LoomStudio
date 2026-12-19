@@ -34,7 +34,6 @@ function createHarness(initialIso = '2026-12-20T10:00:00.000Z') {
     documents,
     promptResources,
     narratives,
-    swipes,
     agents,
     secrets,
     clock: { now: () => new Date(currentMs) },
@@ -88,16 +87,21 @@ describe('Backend convergence regression tests', () => {
         expectedEntryCount: secondaryA.session.entryCount,
         entries: [{ entry: { kind: 'message', role: 'user', content: 'Sidekick line A' } }],
       })
-      await h.engine.transact({ actor: { kind: 'user', id: 'test' }, reason: 'test.swipe' }, async tx => {
+      await h.engine.transact({ actor: { kind: 'client', id: 'test' }, reason: 'test.swipe' }, async tx => {
         h.swipes.transaction(tx).save({
           id: createId('swipe'),
           timelineId: timelineA.timeline.id,
           branchId: timelineA.branch.id,
-          sessionId: timelineA.timeline.id,
-          baseHeadNodeId: timelineA.branch.headNodeId ?? null,
+          input: 'Input A',
+          baselineStateRevisionId: timelineA.branch.stateHeadRevisionId,
+          agentSessionId: timelineA.timeline.id,
+          baseEntryCount: 0,
           generation: 1,
+          revision: 1,
           closed: false,
-          candidates: [{ id: createId('cand'), index: 0, status: 'completed', runIds: [], createdAt: h.now() }],
+          createdAt: h.now(),
+          updatedAt: h.now(),
+          candidates: [{ id: createId('cand'), agentSessionId: timelineA.timeline.id, stateRevisionId: '', mode: 'initial', status: 'completed', runIds: [], createdAt: h.now() }],
         })
       })
 
@@ -124,16 +128,21 @@ describe('Backend convergence regression tests', () => {
         expectedEntryCount: rootSessionB!.entryCount,
         entries: [{ entry: { kind: 'message', role: 'assistant', content: 'Root line B' } }],
       })
-      await h.engine.transact({ actor: { kind: 'user', id: 'test' }, reason: 'test.swipe' }, async tx => {
+      await h.engine.transact({ actor: { kind: 'client', id: 'test' }, reason: 'test.swipe' }, async tx => {
         h.swipes.transaction(tx).save({
           id: createId('swipe'),
           timelineId: timelineB.timeline.id,
           branchId: timelineB.branch.id,
-          sessionId: timelineB.timeline.id,
-          baseHeadNodeId: timelineB.branch.headNodeId ?? null,
+          input: 'Input B',
+          baselineStateRevisionId: timelineB.branch.stateHeadRevisionId,
+          agentSessionId: timelineB.timeline.id,
+          baseEntryCount: 0,
           generation: 1,
+          revision: 1,
           closed: false,
-          candidates: [{ id: createId('cand'), index: 0, status: 'completed', runIds: [], createdAt: h.now() }],
+          createdAt: h.now(),
+          updatedAt: h.now(),
+          candidates: [{ id: createId('cand'), agentSessionId: timelineB.timeline.id, stateRevisionId: '', mode: 'initial', status: 'completed', runIds: [], createdAt: h.now() }],
         })
       })
 
@@ -184,7 +193,7 @@ describe('Backend convergence regression tests', () => {
       expect(sessionsAfterTrash).not.toContain(secondary.session.id)
       expect(sessionsAfterTrash).toContain(standalone.session.id)
 
-      const runStatesAfterTrash = (await h.agents.listRunStates()).map(s => s.sessionId)
+      const runStatesAfterTrash = (await h.agents.listRunStates()).map(s => s.agentSessionId)
       expect(runStatesAfterTrash).not.toContain(secondary.session.id)
 
       const searchAfterTrash = (await h.runtime.searchResources({ query: 'UniqueSecondarySessionTitle' })).items.map(i => i.id)

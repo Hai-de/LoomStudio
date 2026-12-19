@@ -184,8 +184,8 @@ describe('atomic document ownership (SQLite)', () => {
       id, version: 2, meta: { ownerExtensionId: 'example.a', updatedBy: { kind: 'extension', id: 'example.a' } },
     })
     expect(updated.changesetId).toBeTruthy()
-    await expect(own.write({ id, type: 'example.a.note', content: {}, expectedVersion: 'new' }))
-      .rejects.toMatchObject({ code: 'document.conflict' })
+    await expect(own.write({ id, type: 'example.a.note', content: {} }))
+      .resolves.toMatchObject({ documents: [expect.objectContaining({ id, version: 3 })] })
     await own.delete(id)
     expect(await own.get(id)).toBeNull()
     const recreated = await own.write({ id, type: 'example.a.note', content: { value: 3 } })

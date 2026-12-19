@@ -26,7 +26,7 @@ describe('global search model', () => {
     expect(panels('macro')).toEqual(['macro'])
     expect(findGlobalSearchNavigation({ query: '', scope, t })).toEqual([])
     expect(findGlobalSearchNavigation({ query: 'API', kind: 'lore', t })).toEqual([])
-    expect(findGlobalSearchTypes('世界书', t)).toEqual([{ kind: 'lore', label: 'Lore' }])
+    expect(findGlobalSearchTypes('世界书', t)).toEqual([{ kind: 'lore', label: '世界书' }])
   })
 
   it('preserves the ordinary query while selecting and removing scope and type tokens', () => {

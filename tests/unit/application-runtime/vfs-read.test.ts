@@ -81,7 +81,7 @@ describe('CodeAct read-only VFS', () => {
 
   it('disambiguates labels and only mounts preset/setting contributions', () => {
     const entries = createPromptVfsEntries({
-      prompt: { messages: [], editorProjection: { sourceRows: [], promptRows: [] } },
+      prompt: { messages: [] },
       sourceNodes: [
         { id: 'root', sourceId: 's', parentId: null, displayName: 'World', kind: 'module', orderIndex: 0 },
         ...['a', 'b', 'session', 'narrative', 'disabled'].map((id, orderIndex) => ({

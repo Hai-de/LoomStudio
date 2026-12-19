@@ -103,9 +103,9 @@ describe.skipIf(!existsSync(new URL('../../../official/extensions/loom-assistant
       expect(overview).toContain('你是诺姆（Nom）')
       expect(overview).toContain('Loom Studio 是面向 AI 角色扮演与交互叙事创作的平台')
       expect(overview).not.toContain('<LoomNote>这里填写简短的使用建议。</LoomNote>')
-      expect(overview).not.toContain('尚未建立玩家 State 的旧故事')
-      expect(await text('修改我的玩家资料会影响已有故事吗')).toContain('已有副本不会跟随全局模板')
-      expect(await text('为什么我的知识不生效')).toContain('条目和祖先文件夹是否启用')
+      expect(overview).not.toContain('早期尚未建立独立玩家 State 的旧故事')
+      expect(await text('修改我的玩家资料会影响已有故事吗')).toContain('修改全局模板不会变动已有故事')
+      expect(await text('为什么我的知识不生效')).toContain('条目及上级文件夹是否启用')
       expect(await text('展示助手提示')).toContain('<LoomNote>这里填写简短的使用建议。</LoomNote>')
     } finally { await engine.close() }
   })

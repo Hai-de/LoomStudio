@@ -480,6 +480,9 @@ describe('State authoring save ownership', () => {
       const element = render().find(item => typeof item.props.updateSource === 'function')!
       return (element.type as (props: unknown) => ReactElement)(element.props)
     }
+    const masterEl = render().find(item => typeof item.props.select === 'function')!
+    const toggleAdvanced = elements((masterEl.type as (props: unknown) => unknown)(masterEl.props)).find(item => item.type === 'button' && item.props['aria-expanded'] === false)!
+    ;(toggleAdvanced.props.onClick as () => void)()
     const tree = master()
     const nodes = tree.props.nodes as ComponentProps<typeof FileTree>['nodes']
     const builtin = nodes.find(node => node.id === 'group:entity')!.children!.find(node => node.id === 'builtin:entity')!

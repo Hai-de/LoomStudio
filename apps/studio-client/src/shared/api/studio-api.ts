@@ -262,7 +262,7 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
       restore: (input: StudioRpcInputs['application']['agentCheckpoints.restore']) => trpc.application['agentCheckpoints.restore'].mutate(input),
     },
     logs: {
-      list: (input?: LogsListInput) => trpc.logs.list.query((input ?? {})),
+      list: (input?: LogsListInput) => trpc.logs.list.query({ ...(input ?? {}), limit: input?.limit ?? 100 }),
       history: (input: LogHistoryQuery, signal?: AbortSignal) => trpc.logs.history.query(input, { signal }),
     },
     diagnostics: {

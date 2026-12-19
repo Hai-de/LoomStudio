@@ -16,7 +16,7 @@ describe('tRPC mount pilot', () => {
     await withStudioServer(async port => {
       const trpc = await authenticatedTrpc(port)
       const api = createStudioApi(trpc)
-      const target = { kind: 'workspace', workspaceId: 'pilot' } as const
+      const target = { kind: 'user' } as const
       const { script } = await callRpc<{ script: { id: string } }>(port, 'application.importLoomScript', { owner: target, fileName: 'pilot.loom.js', source })
       const created = await api.loomScripts.createMount({ target, scriptDocumentId: script.id, orderIndex: 0 })
       expect(created.mount).toMatchObject({ enabled: false, grantedCapabilities: [] })

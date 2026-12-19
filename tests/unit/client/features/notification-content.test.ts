@@ -18,10 +18,10 @@ describe('actionable notification content', () => {
       await act(async () => root.render(createElement(NotificationToaster, { label: '通知' })))
       let id!: string | number
       await act(async () => { id = notify.failure('保存角色资料失败', new Error('Card missing: opaque-card-id'), { action: { label: '打开角色', onClick: open } }); await new Promise(resolve => setTimeout(resolve, 20)) })
-      expect(host.textContent).toContain('保存角色资料失败')
-      expect(host.textContent).not.toContain('opaque-card-id')
-      expect([...host.querySelectorAll('button')].some(button => button.textContent === '打开角色')).toBe(true)
-      await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === '详情')!.click())
+      expect(document.body.textContent).toContain('保存角色资料失败')
+      expect(document.body.textContent).not.toContain('opaque-card-id')
+      expect([...document.body.querySelectorAll('button')].some(button => button.textContent === '打开角色')).toBe(true)
+      await act(async () => [...document.body.querySelectorAll('button')].find(button => button.textContent === '详情')!.click())
       await act(async () => notify.dismiss(id))
       expect(useNotificationDetails.getState().detail?.text).toBe('Card missing: opaque-card-id')
     } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals() }

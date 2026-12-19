@@ -12,7 +12,7 @@ import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { readDocument, writeDocument } from '../foundation/document-store.js'
 import { normalizeCardContent, parseCardExtensionAdoptions, readOpening } from '../cards/card.js'
 import { composeStateContributions, createCardStateContribution, materializeStateContribution } from '../state/state-contribution.js'
-import { expandTimelineStateBindings } from '../state/state-definition.js'
+import { expandTimelineStateBindings, validateStateValue } from '../state/state-definition.js'
 import type { StateContributionSource } from '../state/state-contribution-registry.js'
 import { createVariableRenderContext, renderVariableMacros, type VariableRenderContext } from '../prompt/variables.js'
 import { fromStoredResource } from '../prompt/prompt-resource-mapper.js'
@@ -185,6 +185,24 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
 
     importTimelineArchive: async (input: { source: string }, requestContext?: RuntimeRequestContext) => {
       const archive = parseTimelineArchive(input.source)
+      if (archive.runtimeContext?.stateBindings.length) {
+        for (const revision of archive.state.revisions) {
+          for (const binding of archive.runtimeContext.stateBindings) {
+            let current: unknown = revision.snapshot
+            let found = true
+            for (const segment of binding.path.split('.')) {
+              if (typeof current !== 'object' || current === null || Array.isArray(current) || !Object.hasOwn(current, segment)) {
+                found = false
+                break
+              }
+              current = (current as Record<string, unknown>)[segment]
+            }
+            if (found) {
+              validateStateValue(current as import('@loom-studio/shared').JsonValue, binding.schema, `timeline.${binding.path}`)
+            }
+          }
+        }
+      }
       const archivedAgent = archive.agent
       const narratives = requireNarratives(ctx)
       const timelineId = ctx.createId('timeline')

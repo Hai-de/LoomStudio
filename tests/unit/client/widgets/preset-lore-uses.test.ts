@@ -49,26 +49,26 @@ describe('Preset Lore mounts', () => {
     const render = renderOverview(props)
     const click = (element: Element) => act(() => (element.props.onClick as () => void)())
     const tree = render()
-    const directory = () => render().find(element => element.props.ariaLabel === 'Lore 来源目录')!
+    const directory = () => render().find(element => element.props.ariaLabel === '世界书来源目录')!
     const nodes = directory().props.nodes as FileTreeNode[]
     expect(nodes.map(node => node.label)).toEqual(['个人', '不可用引用'])
-    expect(nodes[1]!.children![0]!.label).toBe('Lore 引用不可用：old')
-    const search = render().find(element => element.props['aria-label'] === '搜索 Lore')!
+    expect(nodes[1]!.children![0]!.label).toBe('世界书引用不可用：old')
+    const search = render().find(element => element.props['aria-label'] === '搜索世界书')!
     ;(search.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'old' } })
     expect((directory().props.nodes as FileTreeNode[]).map(node => node.label)).toEqual(['不可用引用'])
     ;(search.props.onClear as () => void)()
     ;(directory().props.onExpandedIdsChange as (ids: string[]) => void)([])
     expect(directory().props.expandedIds).toEqual([])
-    expect(tree.some(element => element.props['aria-label'] === '编辑 Lore')).toBe(false)
+    expect(tree.some(element => element.props['aria-label'] === '编辑世界书')).toBe(false)
     ;(directory().props.onSelect as (node: FileTreeNode) => void)(nodes[0]!.children![0]!)
     expect(open).toHaveBeenCalledWith('new', 'new-root')
-    const enable = tree.find(element => element.props['aria-label'] === '启用 Lore：New')!
+    const enable = tree.find(element => element.props['aria-label'] === '启用世界书：New')!
     expect(enable.props['aria-pressed']).toBe(false)
     expect(tree.some(element => /上移|下移/.test(String(element.props['aria-label'])))).toBe(false)
     click(enable)
     await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ kind: 'preset', id: 'preset' },
       [{ id: 'missing-mount' }, { loreResourceId: 'new' }], ['missing-mount']))
-    click(render().find(element => element.props['aria-label'] === '移除 Lore')!)
+    click(render().find(element => element.props['aria-label'] === '移除世界书')!)
     await vi.waitFor(() => expect(save).toHaveBeenLastCalledWith({ kind: 'preset', id: 'preset' }, [], ['missing-mount']))
   })
 
@@ -128,7 +128,7 @@ describe('Preset Lore mounts', () => {
       textTransformsApi: {}, modelProfiles: [], providerAccounts: [], t: createTranslator('zh-CN'),
     } as unknown as Parameters<typeof AgentPresetOverview>[0]
     const render = renderOverview(props)
-    const directory = () => render().find(element => element.props.ariaLabel === 'Lore 来源目录')!
+    const directory = () => render().find(element => element.props.ariaLabel === '世界书来源目录')!
     const groups = directory().props.nodes as FileTreeNode[]
     expect(groups.map(node => node.label)).toEqual(['角色', '个人'])
     expect(groups[0]!.children![0]!.label).toBe('Current Card')
@@ -137,21 +137,21 @@ describe('Preset Lore mounts', () => {
     expect((directory().props.isMuted as (node: FileTreeNode) => boolean)(leaf)).toBe(false)
     const icon = (directory().props.renderIcon as (node: FileTreeNode) => Element)(leaf)
     expect((icon.type as { displayName?: string }).displayName).toBe('Star')
-    const inherited = render().find(element => element.props['aria-label'] === '停用 Lore：Card Worldbook')!
+    const inherited = render().find(element => element.props['aria-label'] === '停用世界书：Card Worldbook')!
     expect(inherited.props['aria-pressed']).toBe(true)
     expect(inherited.props.disabled).toBe(true)
     expect(props.onReplaceLoreMounts).not.toHaveBeenCalled()
     props.preset = { ...preset, useCardLore: false }
-    const disabled = render().find(element => element.props['aria-label'] === '启用 Lore：Card Worldbook')!
+    const disabled = render().find(element => element.props['aria-label'] === '启用世界书：Card Worldbook')!
     expect(disabled.props['aria-pressed']).toBe(false)
     expect(disabled.props.disabled).toBe(false)
     expect((directory().props.isMuted as (node: FileTreeNode) => boolean)(leaf)).toBe(true)
     props.loreMounts = [{ id: 'global-mount', loreResourceId: 'other', source: { kind: 'manual', id: 'global' }, orderIndex: 0 } as LoreMount]
-    const inheritedGlobal = render().find(element => element.props['aria-label'] === '停用 Lore：Other')!
+    const inheritedGlobal = render().find(element => element.props['aria-label'] === '停用世界书：Other')!
     expect(inheritedGlobal.props.disabled).toBe(true)
     expect(inheritedGlobal.props['aria-pressed']).toBe(true)
     props.preset = { ...props.preset, useGlobalLore: false }
-    const unselectedGlobal = render().find(element => element.props['aria-label'] === '启用 Lore：Other')!
+    const unselectedGlobal = render().find(element => element.props['aria-label'] === '启用世界书：Other')!
     expect(unselectedGlobal.props.disabled).toBe(false)
 
   })

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { ObservationSourceIcon } from '../../../../apps/studio-client/src/widgets/log-viewer/observation-source-icon.js'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useStudioLayoutStore } from '../../../../apps/studio-client/src/shared/studio-shell/studio-layout-store.js'
 import { act, createElement as h, createRef, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -75,7 +75,7 @@ it('keeps entry content expanded and opens the full diff only in its dialog', as
   expect(diff.closest('dialog')).not.toBeNull()
   const diffDialog = diff.closest('dialog')!
   await act(async () => diffDialog.dispatchEvent(new Event('cancel', { cancelable: true })))
-  expect(diffDialog.open).toBe(false)
+  await vi.waitFor(() => expect(diffDialog.open).toBe(false))
   expect(host.querySelector('dialog')?.open).toBe(true)
   expect(host.querySelector('[data-loom-component="read-only-diff"]')).toBeNull()
 })
@@ -90,14 +90,14 @@ it('opens raw records and tool evidence in dialogs without adding JSON to the re
   expect(dialog.querySelector('pre')?.textContent).toContain('"step-1"')
   expect([...host.querySelectorAll('pre')].filter(item => item.textContent?.includes('"step-1"')).every(item => item.closest('dialog'))).toBe(true)
   await act(async () => dialog.querySelector<HTMLButtonElement>(`button[aria-label="${t('observation.close')}"]`)!.click())
-  expect(host.querySelector('dialog[open]')).toBeNull()
+  await vi.waitFor(() => expect(host.querySelector('dialog[open]')).toBeNull())
   expect(host.textContent).not.toContain('"step-1"')
   const rawTool = [...host.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === t('observation.rawTool'))!
   await act(async () => rawTool.click())
   dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!
   expect(dialog.querySelector('pre')?.textContent).toContain('"tool-invocation-example"')
   await act(async () => dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
-  expect(host.querySelector('dialog[open]')).toBeNull()
+  await vi.waitFor(() => expect(host.querySelector('dialog[open]')).toBeNull())
 })
 
 it('opens an explicitly linked record outside the loaded list and keeps raw identities in its information dialog', async () => {

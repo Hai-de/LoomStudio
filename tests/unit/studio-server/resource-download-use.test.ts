@@ -110,7 +110,6 @@ describe('downloaded Card adoption', () => {
     const uploadedZip = encodeUnifiedCardPackageZip({
       artifact: { ...f.next, artifactId: 'fog-upload', displayName: '雾港上传版', card: { name: '雾港上传版' } },
       avatar: f.avatar,
-      release: { id: 'card.fog.upload', version: '1.2.3' },
     })
     const uploadedTask = await f.downloads.stageUpload({
       fileName: 'fog-upload.zip',

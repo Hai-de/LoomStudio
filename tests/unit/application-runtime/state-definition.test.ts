@@ -1,3 +1,4 @@
+import { compileSimpleStateToCardConfig } from '@loom-studio/shared'
 import {
   createStateArtifact,
   materializeTimelineState,
@@ -299,5 +300,21 @@ describe('state definitions', () => {
       'entities.items.silver-sword.components.identity',
       'entities.characters.alice.components.vitals',
     ])
+  })
+
+  it('rejects prototype pollution segments in compileSimpleStateToCardConfig', () => {
+    expect(() =>
+      compileSimpleStateToCardConfig({
+        initial: { hp: 10 },
+        rules: { '__proto__.polluted': 'boolean' },
+      }),
+    ).toThrow(/Unsafe state rule path segment/)
+
+    expect(() =>
+      compileSimpleStateToCardConfig({
+        initial: { hp: 10 },
+        rules: { 'hp.constructor.prototype.polluted': 'boolean' },
+      }),
+    ).toThrow(/Unsafe state rule path segment/)
   })
 })

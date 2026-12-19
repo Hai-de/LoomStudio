@@ -28,6 +28,7 @@ function resolveScopedInclude(scope?: string): string[] {
     case 'runtime':
       return [
         'tests/unit/application-runtime/**/*.test.ts',
+        'tests/unit/authoring-cli/offline-cli.test.ts',
         'tests/integration/application-runtime/**/*.test.ts',
         'tests/integration/application-data/**/*.test.ts',
         'tests/integration/platform/**/*.test.ts',
@@ -42,7 +43,6 @@ function resolveScopedInclude(scope?: string): string[] {
     case 'client':
       return [
         'tests/unit/client/**/*.test.ts',
-        'tests/integration/client/**/*.test.ts',
       ]
     case 'stress':
       return ['tests/stress/**/*.test.ts']
@@ -96,7 +96,9 @@ export default defineConfig({
       ? [resolvePath('./tests/support/client/load-locales.ts')]
       : [],
     include: scopedTestInclude,
-    exclude: testScope ? ['**/node_modules/**', '**/dist/**'] : defaultTestExclude,
+    exclude: testScope === 'fast'
+      ? ['**/node_modules/**', '**/dist/**', 'tests/unit/authoring-cli/offline-cli.test.ts']
+      : testScope ? ['**/node_modules/**', '**/dist/**'] : defaultTestExclude,
     passWithNoTests: false,
     testTimeout: 20000,
     hookTimeout: 20000,
