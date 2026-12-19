@@ -161,7 +161,8 @@ export function App(props: {
   const extensionCardContext = useExtensionCardContext(state.api, appearanceCardId, state.selectedCardDetails, `${clientExtensions.refreshSequence}:${state.cards.find(card => card.id === appearanceCardId)?.version ?? ''}`, state.readCardDetails)
   const themeController = useThemeRuntime({
     packages: clientExtensions.packages,
-    ready: clientExtensions.refreshSequence > 0 || !!clientExtensions.error,
+    ready: clientExtensions.refreshSequence > 0,
+    catalogFailed: Boolean(clientExtensions.error),
     authorize: clientExtensions.enable,
     logger: props.themeLogger,
   })

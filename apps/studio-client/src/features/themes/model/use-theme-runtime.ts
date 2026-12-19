@@ -18,6 +18,7 @@ import { defaultThemeSelection, useThemeStore, type ThemeOverrides, type ThemeSe
 export function useThemeRuntime(input: {
   packages: readonly ManagedExtensionPackage[]
   ready: boolean
+  catalogFailed?: boolean
   authorize: (packageId: string, moduleId: string, grants?: Parameters<StudioApi['extensions']['enable']>[2]) => Promise<unknown>
   logger?: Logger
 }): ThemeController & { startupReady: boolean } {
@@ -116,6 +117,10 @@ export function useThemeRuntime(input: {
   useEffect(() => {
     reconcile()
   }, [entries, registryRevision, reconcile])
+
+  useEffect(() => {
+    if (input.catalogFailed && !input.ready) setStartupReady(true)
+  }, [input.catalogFailed, input.ready])
 
   useEffect(() => {
     if (!input.ready) return
