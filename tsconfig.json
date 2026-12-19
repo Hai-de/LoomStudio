@@ -3,6 +3,7 @@
   "references": [
     { "path": "./apps/studio-server" },
     { "path": "./packages/shared" },
+    { "path": "./packages/authoring-cli" },
     { "path": "./packages/logging" },
     { "path": "./packages/ai-gateway" },
     { "path": "./packages/application-runtime" },

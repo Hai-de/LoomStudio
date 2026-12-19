@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import type { AuthoringResource } from '@loom-studio/shared'
-import { loadResourceAuthoring, projectResourceAuthoring, restoreResourceAuthoring, writeResourceAuthoring } from '../../../apps/studio-server/src/codecs/resource-authoring.js'
+import { loadResourceAuthoring, projectResourceAuthoring, restoreResourceAuthoring, writeResourceAuthoring } from '@loom-studio/authoring-cli'
 
 const resource: AuthoringResource = {
   format: 'loom.resource.authoring', schemaVersion: 1, id: 'preset-1', resourceKind: 'preset',

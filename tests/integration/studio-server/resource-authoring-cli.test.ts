@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import { withStudioServer, callRpc } from './helpers.js'
 
-const script = resolve('scripts/dev/resource-authoring.ts')
+const script = resolve('packages/authoring-cli/src/cli.ts')
 async function cli(...args: string[]) {
   const child = spawn(process.execPath, ['--import', 'tsx', script, ...args])
   let stdout = '', stderr = ''

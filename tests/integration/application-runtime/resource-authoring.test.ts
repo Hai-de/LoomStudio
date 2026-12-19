@@ -89,7 +89,7 @@ describe('resource authoring Runtime', () => {
       const snapshot = await runtime.captureResourceAuthoring({ resourceId: 'sparse' })
       expect(snapshot.resource.rootNode.children?.[0]).toMatchObject({ children: [], capabilities: { roleHint: 'system' } })
       expect(snapshot.resource.rootNode.children?.[2]?.body).toBe('')
-      const { projectResourceAuthoring, restoreResourceAuthoring } = await import('../../../apps/studio-server/src/codecs/resource-authoring.js')
+      const { projectResourceAuthoring, restoreResourceAuthoring } = await import('@loom-studio/authoring-cli')
       const resource = restoreResourceAuthoring(projectResourceAuthoring(snapshot.resource))
       const result = await runtime.applyResourceAuthoring({ resources: [{ resource, expectedVersion: snapshot.version, expectedDigest: snapshot.digest }] })
       expect(result.resources[0]?.version).toBe(snapshot.version)
@@ -132,7 +132,7 @@ describe('resource authoring Runtime', () => {
       expect(stored.map(mount => mount.toolId)).toEqual([references[0].toolId,
         installedExtensionContributionId('test.owner', target, 'test.owner/tool'), installedExtensionContributionId('test.dependency', target, 'test.dependency/tool')])
       expect(stored.map(mount => mount.origin.toolReference)).toEqual(references)
-      const { projectResourceAuthoring, restoreResourceAuthoring } = await import('../../../apps/studio-server/src/codecs/resource-authoring.js')
+      const { projectResourceAuthoring, restoreResourceAuthoring } = await import('@loom-studio/authoring-cli')
       const roundTrip = restoreResourceAuthoring(projectResourceAuthoring(captured.resource))
       const unchanged = await runtime.applyResourceAuthoring({ resources: [{ resource: roundTrip, expectedVersion: captured.version, expectedDigest: captured.digest }] })
       expect(unchanged.resources[0]?.version).toBe(captured.version)

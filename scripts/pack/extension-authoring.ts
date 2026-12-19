@@ -4,7 +4,7 @@ import { parseExtensionManifest } from '../../packages/kernel/src/extension-host
 import { authoringResourceSchema } from '../../packages/shared/src/resource-authoring-contracts.js'
 import { isPromptResourceArtifact, normalizeCardBundleArtifact } from '../../packages/application-runtime/src/cards/card-bundle-codec.js'
 import type { CardBundleArtifact } from '../../packages/application-runtime/src/cards/card-bundle-types.js'
-import { loadResourceAuthoring } from '../../apps/studio-server/src/codecs/resource-authoring.js'
+import { compilePromptResourceArtifact, loadResourceAuthoring } from '../../packages/authoring-cli/src/index.js'
 import { encodeUnifiedCardPackageZip, readCardMediaType } from '../../apps/studio-server/src/codecs/unified-package-v3.js'
 import { defaultCardPng } from '../../apps/studio-server/src/codecs/card-png.js'
 import { exportExtensionPackageZip } from '../../packages/kernel/src/extension-manager/extension-package-installer.js'
@@ -64,8 +64,8 @@ export async function buildExtensionAuthoring(input: ExtensionAuthoringBuildInpu
       // Offline builds validate the portable declaration; the Server validates the selected installation and actual file.
       packagePath(icon.path)
     }
-    const { id: _id, format: _format, schemaVersion: _schema, loreMounts, toolMounts, ...fields } = resource
-    const artifact = { format: 'loom.promptResource', schemaVersion: 2, ...fields }
+    const { loreMounts, toolMounts } = resource
+    const artifact = compilePromptResourceArtifact(resource)
     if (!isPromptResourceArtifact(artifact)) throw new Error(`Invalid generated Prompt Resource: ${item.contributionId}`)
     generated.set(packagePath(contribution.source), JSON.stringify(artifact, null, 2) + '\n')
     contribution.loreMounts = (loreMounts ?? []).map((reference, orderIndex) => ({ reference, orderIndex }))

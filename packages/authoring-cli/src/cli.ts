@@ -1,20 +1,46 @@
+#!/usr/bin/env node
 import { parseArgs } from 'node:util'
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises'
 import { watch } from 'node:fs'
 import { resolve, join } from 'node:path'
-import { authoringStateSchema, type AuthoringState, type AuthoringResource } from '../../packages/shared/src/resource-authoring-contracts.js'
-import { loadResourceAuthoring, writeResourceAuthoring } from '../../apps/studio-server/src/codecs/resource-authoring.js'
+import { authoringStateSchema, type AuthoringState, type AuthoringResource } from '@loom-studio/shared'
+import { loadResourceAuthoring, writeResourceAuthoring } from './resource-authoring.js'
+import { buildPromptResourceFile, unpackPromptResourceFile } from './artifact-codec.js'
 
 type Snapshot = { resource: AuthoringResource; version: number; digest: string }
 class CommandError extends Error { constructor(message: string, readonly exitCode = 1) { super(message) } }
-const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  endpoint: { type: 'string' }, resource: { type: 'string' }, create: { type: 'boolean' }, json: { type: 'boolean' },
-} })
+
+const USAGE = [
+  'Usage:',
+  '  loom-author check <directory...> [--json]',
+  '  loom-author build <directory> --out <file.json> [--json]',
+  '  loom-author unpack <file.json> --out <directory> [--id <resourceId>] [--json]',
+  '  loom-author export <directory> --resource <ID> --endpoint <url> [--json]',
+  '  loom-author diff <directory...> [--endpoint <url>] [--json]',
+  '  loom-author apply <directory...> [--endpoint <url>] [--create] [--json]',
+  '  loom-author watch <directory...> [--endpoint <url>] [--json]',
+].join('\n')
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    endpoint: { type: 'string' },
+    resource: { type: 'string' },
+    out: { type: 'string', short: 'o' },
+    id: { type: 'string' },
+    create: { type: 'boolean' },
+    json: { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  },
+})
 const [command, ...paths] = positionals
-const directories = paths.map(path => resolve(path))
 const output = (value: unknown) => process.stdout.write(`${JSON.stringify(value, null, values.json ? undefined : 2)}\n`)
 function exitCode(error: unknown): number {
-  return error instanceof CommandError ? error.exitCode : (error instanceof Error && (error.name === 'ZodError' || /resource.yaml|composition\.xml|frontmatter|authoring/i.test(error.message))) ? 2 : 1
+  return error instanceof CommandError
+    ? error.exitCode
+    : (error instanceof Error && (error.name === 'ZodError' || /resource\.yaml|composition\.xml|frontmatter|authoring|prompt resource|invalid json|destination must be empty/i.test(error.message)))
+      ? 2
+      : 1
 }
 function report(error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
@@ -59,9 +85,44 @@ async function connect(endpoint: string) {
   }
 }
 async function main() {
-  if (!['check', 'export', 'diff', 'apply', 'watch'].includes(command ?? '') || !directories.length) {
-    throw new CommandError('Usage: resource-authoring <check|export|diff|apply|watch> <directory...> [--endpoint http://127.0.0.1:18010] [--resource ID] [--create] [--json]', 2)
+  if (values.help) {
+    process.stdout.write(`${USAGE}\n`)
+    return
   }
+  if (!['check', 'build', 'unpack', 'export', 'diff', 'apply', 'watch'].includes(command ?? '') || !paths.length) {
+    throw new CommandError(USAGE, 2)
+  }
+  if (command === 'build') {
+    if (paths.length !== 1 || !values.out) throw new CommandError('build requires one source directory and --out <file.json>', 2)
+    const sourceDirectory = resolve(paths[0]!)
+    const outputFile = resolve(values.out)
+    const { resource, artifact, omittedMounts } = await buildPromptResourceFile(sourceDirectory, outputFile)
+    output({
+      directory: sourceDirectory,
+      out: outputFile,
+      resourceId: resource.id,
+      resourceKind: artifact.resourceKind,
+      format: artifact.format,
+      schemaVersion: artifact.schemaVersion,
+      ...(omittedMounts ? { omittedMounts } : {}),
+    })
+    return
+  }
+  if (command === 'unpack') {
+    if (paths.length !== 1 || !values.out) throw new CommandError('unpack requires one JSON file and --out <directory>', 2)
+    const inputFile = resolve(paths[0]!)
+    const outputDirectory = resolve(values.out)
+    const resource = await unpackPromptResourceFile(inputFile, outputDirectory, { id: values.id })
+    output({
+      input: inputFile,
+      out: outputDirectory,
+      resourceId: resource.id,
+      resourceKind: resource.resourceKind,
+    })
+    return
+  }
+
+  const directories = paths.map(path => resolve(path))
   if (new Set(directories).size !== directories.length) throw new CommandError('Duplicate directory', 2)
   if (command === 'check') {
     for (const directory of directories) { const resource = await loadResourceAuthoring(directory); output({ directory, resourceId: resource.id, valid: true, scope: 'offline-structure' }) }

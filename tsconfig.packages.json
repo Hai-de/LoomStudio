@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "./packages/shared" },
+    { "path": "./packages/authoring-cli" },
     { "path": "./packages/logging" },
     { "path": "./packages/ai-gateway" },
     { "path": "./packages/extension-sdk" },

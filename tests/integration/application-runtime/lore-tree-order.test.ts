@@ -6,7 +6,7 @@ import { createSqliteDocumentStore } from '@loom-studio/kernel/document-store'
 import { createApplicationRuntime } from '../../../packages/application-runtime/src/index.js'
 import { readPromptResourceInputs } from '../../../packages/application-runtime/src/cards/card-bundle.js'
 import { planPromptBlocks } from '../../../packages/application-runtime/src/prompt/prompt-build-pipeline.js'
-import { projectResourceAuthoring, restoreResourceAuthoring } from '../../../apps/studio-server/src/codecs/resource-authoring.js'
+import { projectResourceAuthoring, restoreResourceAuthoring } from '@loom-studio/authoring-cli'
 
 const actor = { kind: 'system' as const, id: 'test' }
 const entry = (id: string, anchor: string, localDepth: number): PromptResourceTreeNode => ({
