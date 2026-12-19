@@ -181,7 +181,7 @@ function markHistoryBoundary(plan: SummaryPlan, messages: ChatMessage[], entries
 }
 
 /** A transient task per Session; a restart discards preparation, never adopted history. */
-export function createSessionSummaryCoordinator(ctx: Context) {
+function createSessionSummaryCoordinator(ctx: Context) {
   const pending = new Map<string, Pending>()
   const status = (sessionId: string): SessionSummaryStatus => ({ ...(pending.get(sessionId)?.status ?? { state: 'idle' }) })
   const deletedSession = new Error('Summary Session deleted')

@@ -21,7 +21,7 @@ import type { SecretStore } from '@loom-studio/kernel/secret-store'
 import type { JsonValue } from '@loom-studio/shared'
 import { createId } from '@loom-studio/shared'
 import type { TokenUsage } from '@loom-studio/shared/tokenizer/contracts'
-import { fetch as undiciFetch, ProxyAgent } from 'undici'
+import { createProxiedFetch } from '../runtime/providers-runtime.js'
 import type { ObservationOrigin, ObservationStore } from '../observability/types.js'
 import { readObservationRequestId, safeGenerationConfiguration } from '../observability/gateway.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
@@ -204,7 +204,7 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
   const fallback = options.fallback ?? createFakeAiGateway()
   const providerAdapters = options.providerAdapters ?? createOfficialProviderAdapterRegistry()
   const platformGateway = createAiGateway()
-  const proxyTransports = new Map<string, typeof fetch>()
+  const proxiedFetch = createProxiedFetch(options.resolveProxyUrl)
   const logHook = combineLogHooks(
     options.providerLogger ? createProviderLoggerGatewayHook(options.providerLogger) : undefined,
     options.onLog,
@@ -213,19 +213,6 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
   function emitLog(event: AiGatewayLogEvent): void {
     if (!logHook) return
     try { logHook(event) } catch { /* Logging cannot interrupt provider execution. */ }
-  }
-
-  function resolveTransport(): typeof fetch {
-    const proxyUrl = options.resolveProxyUrl?.()
-    if (!proxyUrl) return fetch
-    const existing = proxyTransports.get(proxyUrl)
-    if (existing) return existing
-    const dispatcher = new ProxyAgent(proxyUrl)
-    const transport = (async (input, init) => {
-      return await undiciFetch(input as never, { ...init, dispatcher } as never) as unknown as Response
-    }) as typeof fetch
-    proxyTransports.set(proxyUrl, transport)
-    return transport
   }
 
   async function executeCapabilityInvoke(input: Parameters<ProfiledAiGateway['invoke']>[0]): Promise<AiGatewayInvokeResult> {
@@ -410,7 +397,7 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
           modelIds: await providerAdapters.listModels(providerExtensionId, {
             config: providerProfile.content.config,
             credential: secret.values,
-            fetch: resolveTransport(),
+            fetch: proxiedFetch,
           }),
         }
       })
@@ -501,7 +488,7 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
               const resolved = providerAdapters.resolve(providerExtensionId, {
                 config: providerProfile.content.config,
                 credential: secret.values,
-                fetch: resolveTransport(),
+                fetch: proxiedFetch,
               })
               if (resolved.provider.kind === 'fake') return await invokeFakeChat(input)
               const sanitizedMessages = sanitizeChatMessages(input.request.messages)

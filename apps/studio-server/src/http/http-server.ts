@@ -262,6 +262,7 @@ async function handleCardMedia(
     const etag = result.etag ?? `"${createHash('sha256').update(result.bytes).digest('hex')}"`
     response.setHeader('content-type', result.mediaType)
     response.setHeader('x-content-type-options', 'nosniff')
+    response.setHeader('content-security-policy', "sandbox; script-src 'none'")
     response.setHeader('cache-control', isImmutableMatch ? 'private, max-age=31536000, immutable' : 'no-cache')
     response.setHeader('etag', etag)
     const matches = request.headers['if-none-match']?.split(',').some(value => value.trim().replace(/^W\//, '') === etag || value.trim() === '*')
@@ -313,7 +314,7 @@ async function handleCardFileImport(
   importFile: (source: Uint8Array) => Promise<unknown>,
 ): Promise<void> {
   try {
-    const source = await readBinaryRequestBody(request, 128 * 1024 * 1024)
+    const source = await readBinaryRequestBody(request, 128 * 1024 * 1024, 'Card bundle')
     writeJson(response, 201, await importFile(source))
   } catch (error) {
     writeCardPngError(response, error)
@@ -327,7 +328,7 @@ async function handleCardPngImport(
   session: ApplicationSession,
 ): Promise<void> {
   try {
-    const source = await readBinaryRequestBody(request, maxCardPngBytes)
+    const source = await readBinaryRequestBody(request, maxCardPngBytes, 'Card PNG')
     writeJson(response, 201, await cards.import(source, session))
   } catch (error) {
     writeCardPngError(response, error)
@@ -351,9 +352,11 @@ function readCardPolyglotExportId(requestUrl: string | undefined): string | unde
 }
 
 function writeCardPngError(response: ServerResponse, error: unknown): void {
-  writeJson(response, 400, {
+  const status = error instanceof Error && 'status' in error && typeof error.status === 'number' ? error.status : 400
+  const code = status === 413 ? 'card.payload_too_large' : 'card.png_invalid'
+  writeJson(response, status, {
     error: {
-      code: 'card.png_invalid',
+      code,
       message: error instanceof Error ? error.message : String(error),
     },
   })
@@ -563,6 +566,7 @@ async function handleAssetRead(
       'content-length': asset.sizeBytes,
       'cache-control': 'private, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
+      'content-security-policy': "sandbox; script-src 'none'",
     })
     if (request.method === 'HEAD') {
       response.end()
@@ -625,22 +629,37 @@ function writeAssetError(response: ServerResponse, error: unknown): void {
   })
 }
 
-function readBinaryRequestBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+function readBinaryRequestBody(request: IncomingMessage, maxBytes: number, label = 'Request body'): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
+    let settled = false
+    const fail = (error: Error) => {
+      if (settled) return
+      settled = true
+      reject(error)
+    }
     request.on('data', chunk => {
+      if (settled) return
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       size += bytes.byteLength
       if (size > maxBytes) {
-        reject(new Error(`Card PNG exceeds ${maxBytes} bytes`))
+        fail(Object.assign(new Error(`${label} exceeds ${maxBytes} bytes`), { status: 413 }))
         request.destroy()
         return
       }
       chunks.push(bytes)
     })
-    request.on('end', () => resolve(Buffer.concat(chunks)))
-    request.on('error', reject)
+    request.on('end', () => {
+      if (settled) return
+      settled = true
+      resolve(Buffer.concat(chunks))
+    })
+    request.on('aborted', () => fail(new Error(`${label} upload was aborted`)))
+    request.on('close', () => {
+      if (!settled && !request.complete) fail(new Error(`${label} upload closed before completion`))
+    })
+    request.on('error', error => fail(error instanceof Error ? error : new Error(String(error))))
   })
 }
 

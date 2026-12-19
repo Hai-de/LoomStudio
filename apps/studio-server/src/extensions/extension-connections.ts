@@ -57,6 +57,22 @@ export function createExtensionConnectionService(options: {
   fetch: (input: string | URL, init?: RequestInit) => Promise<Response>
 }) {
   const oauthSessions = new Map<string, PendingOAuthSession>()
+  const profileLocks = new Map<string, Promise<void>>()
+
+  async function withProfileLock<T>(profileId: string, task: () => Promise<T>): Promise<T> {
+    const previous = profileLocks.get(profileId) ?? Promise.resolve()
+    let release!: () => void
+    const current = new Promise<void>(resolve => { release = resolve })
+    const tail = previous.then(() => current)
+    profileLocks.set(profileId, tail)
+    await previous
+    try {
+      return await task()
+    } finally {
+      release()
+      if (profileLocks.get(profileId) === tail) profileLocks.delete(profileId)
+    }
+  }
 
   function pruneExpiredOAuth(): void {
     const now = Date.now()
@@ -171,6 +187,21 @@ export function createExtensionConnectionService(options: {
     config?: Record<string, string | number | boolean>
     credential?: Record<string, string>
   }): Promise<{ profile: ExtensionConnectionProfileSummary }> {
+    if (input.profileId) {
+      return await withProfileLock(input.profileId, () => saveProfileUnlocked(input))
+    }
+    return await saveProfileUnlocked(input)
+  }
+
+  async function saveProfileUnlocked(input: {
+    profileId?: string
+    packageId: string
+    target?: ExtensionInstallationTarget
+    connectionId: string
+    displayName: string
+    config?: Record<string, string | number | boolean>
+    credential?: Record<string, string>
+  }): Promise<{ profile: ExtensionConnectionProfileSummary }> {
     const packageId = input.packageId.trim()
     const connectionId = input.connectionId.trim()
     const displayName = input.displayName.trim()
@@ -251,24 +282,26 @@ export function createExtensionConnectionService(options: {
   }
 
   async function deleteProfile(profileId: string): Promise<{ deletedId: string }> {
-    const existing = await options.documents.get(profileId) as DocumentRecord<StoredConnectionProfile> | null
-    if (!existing || existing.type !== documentType || existing.meta.tombstone) {
-      throw new Error(`Extension connection profile not found: ${profileId}`)
-    }
-    await options.documents.delete({
-      id: existing.id,
-      actor: { kind: 'extension', id: existing.content.packageId },
-      reason: 'extension.connections.delete',
-    })
-    if (existing.content.secretRef && options.secrets) {
-      await options.secrets.delete({
-        ref: existing.content.secretRef,
-        owner: { type: 'extension-connection', id: existing.id },
+    return await withProfileLock(profileId, async () => {
+      const existing = await options.documents.get(profileId) as DocumentRecord<StoredConnectionProfile> | null
+      if (!existing || existing.type !== documentType || existing.meta.tombstone) {
+        throw new Error(`Extension connection profile not found: ${profileId}`)
+      }
+      await options.documents.delete({
+        id: existing.id,
         actor: { kind: 'extension', id: existing.content.packageId },
-        reason: 'extension.connections.delete.cleanup',
-      }).catch(() => undefined)
-    }
-    return { deletedId: existing.id }
+        reason: 'extension.connections.delete',
+      })
+      if (existing.content.secretRef && options.secrets) {
+        await options.secrets.delete({
+          ref: existing.content.secretRef,
+          owner: { type: 'extension-connection', id: existing.id },
+          actor: { kind: 'extension', id: existing.content.packageId },
+          reason: 'extension.connections.delete.cleanup',
+        }).catch(() => undefined)
+      }
+      return { deletedId: existing.id }
+    })
   }
 
   return {

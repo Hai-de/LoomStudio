@@ -15,6 +15,7 @@ import {
   readOptionalStringRecord,
   readString,
   readStringArray,
+  readStringRecordValue,
 } from '../../rpc-params.js'
 import { jsonInput, procedure } from '../context.js'
 
@@ -100,15 +101,7 @@ export const cardsProcedures = {
     const previews = ctx.services?.emitEvent
       ? await Promise.all([input.cardId].map(cardId => ctx.runtime.previewCardDeletion({ cardId }))) : []
     const result = await ctx.runtime.deleteCard(input, ctx.request)
-    for (const preview of previews) ctx.services?.emitEvent?.('entity.lifecycle.changed', {
-      operation: 'tombstoned', root: { kind: 'card', id: preview.cardId },
-      affected: {
-        timelines: input.includePlayData ? preview.timelines.length : 0,
-        extensionConfigs: preview.extensionData.cardScoped.configs + (input.includePlayData ? preview.extensionData.timelineScoped.configs : 0),
-        extensionRecords: preview.extensionData.cardScoped.records + (input.includePlayData ? preview.extensionData.timelineScoped.records : 0)
-      },
-      changesetId: result.mutation.changesetId,
-    }, { clientId: ctx.request.clientId!, correlationId: ctx.request.correlationId!, callId: ctx.request.callId!, parentCallId: ctx.request.parentCallId })
+    emitCardDeletionEvents(ctx, previews, input, result.mutation.changesetId)
     return result
   }),
   'deleteCards': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['deleteCards']>[0] => {
@@ -122,15 +115,7 @@ export const cardsProcedures = {
     const previews = ctx.services?.emitEvent
       ? await Promise.all(input.cardIds.map(cardId => ctx.runtime.previewCardDeletion({ cardId }))) : []
     const result = await ctx.runtime.deleteCards(input, ctx.request)
-    for (const preview of previews) ctx.services?.emitEvent?.('entity.lifecycle.changed', {
-      operation: 'tombstoned', root: { kind: 'card', id: preview.cardId },
-      affected: {
-        timelines: input.includePlayData ? preview.timelines.length : 0,
-        extensionConfigs: preview.extensionData.cardScoped.configs + (input.includePlayData ? preview.extensionData.timelineScoped.configs : 0),
-        extensionRecords: preview.extensionData.cardScoped.records + (input.includePlayData ? preview.extensionData.timelineScoped.records : 0)
-      },
-      changesetId: result.mutation.changesetId,
-    }, { clientId: ctx.request.clientId!, correlationId: ctx.request.correlationId!, callId: ctx.request.callId!, parentCallId: ctx.request.parentCallId })
+    emitCardDeletionEvents(ctx, previews, input, result.mutation.changesetId)
     return result
   }),
   'previewCardDeletion': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['previewCardDeletion']>[0] => {
@@ -156,6 +141,35 @@ export const cardsProcedures = {
       } : {}),
     }
   })).mutation(({ ctx, input }) => ctx.runtime.updateCardPromptResources(input, ctx.request)),
+}
+
+function emitCardDeletionEvents(
+  ctx: {
+    services?: { emitEvent?: (type: string, payload: JsonValue, meta: { clientId: string; correlationId: string; callId: string; parentCallId?: string }) => void }
+    request: { clientId?: string; correlationId?: string; callId?: string; parentCallId?: string }
+  },
+  previews: Awaited<ReturnType<ApplicationRuntime['previewCardDeletion']>>[],
+  input: { includePlayData?: boolean; permanent?: boolean },
+  changesetId: string,
+): void {
+  const operation = input.permanent ? 'deleted' : 'tombstoned'
+  for (const preview of previews) {
+    ctx.services?.emitEvent?.('entity.lifecycle.changed', {
+      operation,
+      root: { kind: 'card', id: preview.cardId },
+      affected: {
+        timelines: input.includePlayData ? preview.timelines.length : 0,
+        extensionConfigs: preview.extensionData.cardScoped.configs + (input.includePlayData ? preview.extensionData.timelineScoped.configs : 0),
+        extensionRecords: preview.extensionData.cardScoped.records + (input.includePlayData ? preview.extensionData.timelineScoped.records : 0),
+      },
+      changesetId,
+    }, {
+      clientId: ctx.request.clientId!,
+      correlationId: ctx.request.correlationId!,
+      callId: ctx.request.callId!,
+      parentCallId: ctx.request.parentCallId,
+    })
+  }
 }
 
 function readOptionalPreset(params: JsonValue | undefined, key: string): { system?: string; macros?: Record<string, string>; macroOptions?: import('@loom-studio/shared').MacroOptions } | undefined {
@@ -233,13 +247,6 @@ function readOptionalCardMedia(params: JsonValue | undefined, key: string) {
     avatarAssetId: typeof value.avatarAssetId === 'string' ? value.avatarAssetId : undefined,
     coverAssetId: typeof value.coverAssetId === 'string' ? value.coverAssetId : undefined,
   }
-}
-
-function readStringRecordValue(value: JsonValue | undefined, key: string): Record<string, string> {
-  if (!isRecord(value) || !Object.values(value).every(item => typeof item === 'string')) {
-    throw new Error(`Expected string record param: ${key}`)
-  }
-  return value as Record<string, string>
 }
 
 function readOptionalTimelineStateBindings(params: JsonValue | undefined, key: string) {

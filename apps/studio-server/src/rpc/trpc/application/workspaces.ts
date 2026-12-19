@@ -21,6 +21,7 @@ import {
   readOptionalNumber,
   readOptionalObject,
   readOptionalString,
+  readRequiredStringRecord,
   readString,
 } from '../../rpc-params.js'
 import { jsonInput, procedure } from '../context.js'
@@ -143,12 +144,6 @@ export const workspacesProcedures = {
   })).mutation(({ ctx, input }) => ctx.runtime.deletePromptResourceAsset(input, ctx.request)),
 }
 
-
-function readRequiredStringRecord(params: JsonValue | undefined, key: string): Record<string, string> {
-  const value = isRecord(params) ? params[key] : undefined
-  if (!isRecord(value) || !Object.values(value).every(item => typeof item === 'string')) throw new Error(`Expected string record param: ${key}`)
-  return value as Record<string, string>
-}
 
 function readListLoreMountsInput(params: JsonValue | undefined) {
   const result = listLoreMountsInputSchema.safeParse(params ?? {})

@@ -105,4 +105,49 @@ describe('downloaded Card adoption', () => {
       durationMs: expect.any(Number),
     })
   }))
+
+  it('adopts a locally uploaded versioned Card package without emitting a remote tracking warning', async () => fixture(async f => {
+    const uploadedZip = encodeUnifiedCardPackageZip({
+      artifact: { ...f.next, artifactId: 'fog-upload', displayName: '雾港上传版', card: { name: '雾港上传版' } },
+      avatar: f.avatar,
+      release: { id: 'card.fog.upload', version: '1.2.3' },
+    })
+    const uploadedTask = await f.downloads.stageUpload({
+      fileName: 'fog-upload.zip',
+      bytes: uploadedZip,
+      kind: 'card',
+    })
+    expect(uploadedTask.source.adapterId).toBe('upload')
+    expect(uploadedTask.version).toBe('1.0.0')
+
+    const preview = await f.use.preview(uploadedTask.id)
+    const committed = await f.use.commit(uploadedTask.id, preview.token, 'test')
+    expect(committed.warning).toBeUndefined()
+    expect(committed.message).not.toContain('更新来源登记失败')
+    expect(f.downloads.listUpdates()).toHaveLength(0)
+  }))
+
+  it('rejects card-scoped extension adoption when the target card version changed after preview', async () => fixture(async f => {
+    const manifest = { manifestVersion: 3, id: 'test.private.cas', version: '1.0.0', displayName: 'Private CAS', engines: { studio: '*' }, modules: [] }
+    f.setPayload(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))
+    f.downloads.registerAdapter({
+      id: 'test-cas',
+      matches: url => url.hostname === 'platform.example',
+      resolve: async input => [{
+        name: 'Private CAS',
+        kind: 'extension',
+        source: { adapterId: 'test-cas', url: input.url, resourceId: manifest.id },
+        target: { kind: 'file', url: 'https://cdn.example/private.zip' },
+        dependencyTarget: 'card',
+      }],
+    })
+    const resolved = await f.downloads.resolve({ url: 'https://platform.example/private', kind: 'extension' })
+    const task = await f.downloads.start({ candidateId: resolved.candidates[0]!.id })
+    for (let attempt = 0; attempt < 100 && f.downloads.get(task.id).status !== 'ready'; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5))
+    }
+    const preview = await f.use.preview(task.id, f.card.id)
+    await f.runtime.updateCard({ cardId: f.card.id, name: '雾港并发修改' })
+    await expect(f.use.commit(task.id, preview.token, 'test')).rejects.toThrow('目标角色在预览后发生变化，请重新准备')
+  }))
 })

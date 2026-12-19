@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from './index.js'
+import type { JsonObject } from './index.js'
 import type { StateComponentTemplate, TimelineStateBinding } from './state-contribution.js'
 
 export type SimpleStateRuleValue = string | { [key: string]: SimpleStateRuleValue }

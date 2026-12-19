@@ -983,7 +983,7 @@ function requireTimeline(database: DatabaseSync, id: string, includeDeleted = fa
 
 function readBranch(database: DatabaseSync, id: string, includeDeleted = false): NarrativeBranch | null {
   const row = database.prepare(`
-    SELECT branch.id, branch.timeline_id, branch.title, branch.head_node_id, branch.state_head_revision_id, branch.workspace_head_revision_id, workspace_head_revision_id,
+    SELECT branch.id, branch.timeline_id, branch.title, branch.head_node_id, branch.state_head_revision_id, branch.workspace_head_revision_id,
            branch.parent_branch_id, branch.forked_from_node_id, branch.created_at, branch.updated_at, branch.head_entry_id
     FROM narrative_branches branch
     JOIN narrative_timelines timeline ON timeline.id = branch.timeline_id

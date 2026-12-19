@@ -177,7 +177,7 @@ export const timelineProcedures = {
   })).query(({ ctx, input }) => ctx.runtime.exportTimelineArchive(input)),
   'importTimelineArchive': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['importTimelineArchive']>[0] => {
     return { source: readString(params, 'source') }
-  })).mutation(({ ctx, input }) => ctx.runtime.importTimelineArchive(input)),
+  })).mutation(({ ctx, input }) => ctx.runtime.importTimelineArchive(input, ctx.request)),
   'listNarrativeTimelines': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['listNarrativeTimelines']>[0] => {
     return {
       createdFromCardId: readOptionalString(params, 'createdFromCardId'),

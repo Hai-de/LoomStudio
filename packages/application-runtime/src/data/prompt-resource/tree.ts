@@ -12,8 +12,7 @@ import {
 
 export const defaultPageLimit = 100
 export const maximumPageLimit = 500
-export const containerNodeKinds = new Set(['module', 'folder', 'message', 'slot', 'virtual'])
-export const nonContainerNodeKinds = new Set(['entry', 'script'])
+const nonContainerNodeKinds = new Set(['entry', 'script'])
 
 export type NodeRow = {
   id: string
@@ -335,12 +334,6 @@ export function parseObject(value: string | undefined, label: string): JsonObjec
   return parsed as JsonObject
 }
 
-export function parseNode(value: string): StoredNode {
-  const parsed = parseJson(value, 'node revision')
-  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new PromptResourceStoreError('prompt_resource.revision_invalid', 'Node revision must be a JSON object')
-  return parsed as StoredNode
-}
-
 export function stringifyJson(value: unknown, label: string): string {
   try {
     const serialized = JSON.stringify(value)
@@ -349,10 +342,4 @@ export function stringifyJson(value: unknown, label: string): string {
   } catch {
     throw new PromptResourceStoreError('prompt_resource.json_invalid', `${label} cannot be serialized as JSON`)
   }
-}
-
-export function isPromptResourceOperation(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== 'object') return false
-  const operation = value as Record<string, unknown>
-  return operation.store === 'prompt-resources' && operation.entityType === 'prompt-resource' && typeof operation.entityId === 'string'
 }

@@ -255,7 +255,15 @@ export function createExtensionsRuntimeMethods(ctx: ExtensionsRuntimeContext) {
     },
 
     upsertExtensionConfig: async (
-      input: { packageId: string; target?: ExtensionInstallationTarget; scope: ExtensionStorageScope; key: string; value: JsonValue; expectedVersion?: number },
+      input: {
+        packageId: string
+        target?: ExtensionInstallationTarget
+        scope: ExtensionStorageScope
+        key: string
+        value: JsonValue
+        /** @deprecated Optimistic-lock version checks are retired and ignored. */
+        expectedVersion?: number
+      },
       requestContext?: RuntimeRequestContext,
     ): Promise<{ config: ExtensionConfigEntry; mutation: MutationReceipt }> => {
       if (!extensionStorageTokenPattern.test(input.key)) throw new Error(`Extension Config key must be a stable token: ${input.key}`)

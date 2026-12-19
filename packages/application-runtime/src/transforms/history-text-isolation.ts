@@ -4,7 +4,7 @@ import { projectHistoryEntries, type HistoryProjectionSnapshot, type TextExtract
 type ProjectionInput = Parameters<typeof projectHistoryEntries>[0]
 export type HistoryTextJob<Source extends ProjectionInput['source'] = ProjectionInput['source']> = { projection: Omit<ProjectionInput, 'source' | 'entries'> & { source: Source; entries: Array<import('./history-text.js').HistoryTextEntry<Source>> }; extractors?: TextExtractorEntry[] }
 export type HistoryTextJobResult<Source extends ProjectionInput['source'] = ProjectionInput['source']> = { snapshot: HistoryProjectionSnapshot<Source>; extractions: TextExtractionResult[] }
-export const historyTextExecutionLimits = { concurrency: 2, maxQueued: 16, timeoutMs: 5_000 } as const
+const historyTextExecutionLimits = { concurrency: 2, maxQueued: 16, timeoutMs: 5_000 } as const
 let running = 0
 const queue: Array<() => void> = []
 

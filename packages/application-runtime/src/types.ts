@@ -386,7 +386,7 @@ export type ApplicationRuntime = ReturnType<typeof import('./runtime/resource-au
   replaceNarrativeOpening(input: ReplaceNarrativeOpeningInput, context?: RuntimeRequestContext): Promise<CreateNarrativeTimelineResult>
   getNarrativeTimeline(input: GetNarrativeTimelineInput): Promise<GetNarrativeTimelineResult>
   exportTimelineArchive(input: { timelineId: string }): Promise<{ archive: TimelineArchive }>
-  importTimelineArchive(input: { source: string }): Promise<{ timelineId: string; idMap: import('./archive/timeline-archive.js').TimelineArchiveIdMap; unknownParticipantNamespaces: string[]; participantFailures: Array<{ namespace: string; message: string }>; mutation: MutationReceipt }>
+  importTimelineArchive(input: { source: string }, context?: RuntimeRequestContext): Promise<{ timelineId: string; idMap: import('./archive/timeline-archive.js').TimelineArchiveIdMap; unknownParticipantNamespaces: string[]; participantFailures: Array<{ namespace: string; message: string }>; mutation: MutationReceipt }>
   listNarrativeTimelines(input?: ListNarrativeTimelinesInput): Promise<ListNarrativeTimelinesResult>
   getNarrativePage(input: GetNarrativePageInput): Promise<NarrativePage>
   getNarrativeSwipes(input: { timelineId: string; branchId: string }): Promise<{ swipe?: NarrativeSwipeView }>

@@ -22,9 +22,8 @@ import type { ExtensionStateInitializationContext } from '@loom-studio/extension
 import { extensionInstallationId } from '@loom-studio/extension-sdk'
 import { timelineExtensionParticipationId } from '../extensions/timeline-participation.js'
 import { readTimelineRuntimeContext, timelineRuntimeContextId } from '../narrative/timeline-runtime-context.js'
-import { hardDeleteNarrativeTimelineRows } from './trash-runtime.js'
+import { purgeTimelineDataInTransaction } from './trash-runtime.js'
 import {
-  deleteTimelinePresetConfigs,
   listTimelinePresetConfigs,
   readTimelineCardMacroConfig,
   splitMacroSelectionsByScope,
@@ -71,7 +70,6 @@ import {
   requireAgents,
   requireDocumentParticipant,
   requireNarratives,
-  tombstoneExtensionStorageScope,
 } from './context.js'
 import { executeDocumentMutation } from '../foundation/mutation.js'
 
@@ -185,7 +183,7 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
       } }
     }),
 
-    importTimelineArchive: async (input: { source: string }) => {
+    importTimelineArchive: async (input: { source: string }, requestContext?: RuntimeRequestContext) => {
       const archive = parseTimelineArchive(input.source)
       const archivedAgent = archive.agent
       const narratives = requireNarratives(ctx)
@@ -253,7 +251,7 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
       const pendingId = timelineArchivePendingId(timelineId)
       const receivedAt = ctx.now()
       const result = await ctx.dataEngine.transact(
-        narrativeWriteContext(undefined, 'application.importTimelineArchive'),
+        narrativeWriteContext(requestContext, 'application.importTimelineArchive'),
         async dataTx => requireDocumentParticipant(ctx).participateTransaction(dataTx, async documents => {
           // Receive opaque data with the core Timeline before any external participant runs.
           if (retainedBlocks.length) await documents.write({
@@ -346,7 +344,7 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
       if (retainedBlocks.length) {
         const pendingNamespaces = new Set([...participantResult.unknownNamespaces, ...participantResult.failures.map(failure => failure.namespace)])
         try {
-          await executeDocumentMutation(ctx.documents, undefined, 'application.importTimelineArchive.pendingParticipants', async documents => {
+          await executeDocumentMutation(ctx.documents, requestContext, 'application.importTimelineArchive.pendingParticipants', async documents => {
             const existing = await readDocument<TimelineArchivePendingContent>(documents, pendingId, applicationDocumentTypes.timelineArchivePending)
             const blocks = retainedBlocks.filter(block => pendingNamespaces.has(block.namespace))
             if (!blocks.length) {
@@ -602,41 +600,14 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
         forgetDeletedSessionSummaries(ctx.agents, deletedSessionIds)
         return { deleted: true as const, mutation: { changesetId: result.commit.changesetId } }
       }
+      const existing = await narratives.getTimeline(input.timelineId)
+      if (!existing) throw new Error(`Narrative timeline not found: ${input.timelineId}`)
       const scope = await ctx.states.getScope({ kind: 'timeline', ownerId: input.timelineId })
       const documentParticipant = requireDocumentParticipant(ctx)
       const result = await ctx.dataEngine.transact(
         narrativeWriteContext(requestContext, 'application.deleteNarrativeTimeline'),
         async dataTx => documentParticipant.participateTransaction(dataTx, async documents => {
-          const timeline = narratives.transaction(dataTx).deleteTimeline(input)
-          hardDeleteNarrativeTimelineRows(dataTx.database, input.timelineId)
-          await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: input.timelineId })
-          if (ctx.agents) {
-            const agents = ctx.agents.transaction(dataTx)
-            let page
-            do {
-              // Deleted sessions invalidate cursors; read the first live page again.
-              page = agents.listSessions({ timelineId: input.timelineId, limit: 100 })
-              for (const session of page.sessions) {
-                agents.deleteSession({ agentSessionId: session.id })
-                deletedSessionIds.add(session.id)
-                await tombstoneExtensionStorageScope(documents, {
-                  kind: 'agent-session',
-                  agentSessionId: session.id,
-                })
-              }
-            } while (page.nextCursor)
-          }
-          if (scope) ctx.states.transaction(dataTx).tombstoneScope({ scopeId: scope.id })
-          const runtimeContext = await documents.get(timelineRuntimeContextId(input.timelineId))
-          if (runtimeContext && !runtimeContext.meta.tombstone) {
-            await documents.delete({ id: runtimeContext.id})
-          }
-          await deleteTimelinePresetConfigs(documents, input.timelineId)
-          await tombstoneExtensionStorageScope(documents, {
-            kind: 'timeline',
-            timelineId: input.timelineId,
-          })
-          return timeline
+          await purgeTimelineDataInTransaction(ctx, dataTx, documents, input.timelineId, scope?.id, deletedSessionIds)
         }, { allowEmpty: true }),
       )
       forgetDeletedSessionSummaries(ctx.agents, deletedSessionIds)

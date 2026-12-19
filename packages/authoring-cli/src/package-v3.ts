@@ -201,7 +201,7 @@ export async function unpackUnifiedPackageV3File(
   try {
     rawManifest = JSON.parse(decoder.decode(manifestBytes))
   } catch (error) {
-    throw new Error(`${inputFile}: Invalid manifest.json (${error instanceof Error ? error.message : String(error)})`)
+    throw new Error(`${inputFile}: Invalid manifest.json (${error instanceof Error ? error.message : String(error)})`, { cause: error })
   }
   const manifest = parseExtensionManifest(rawManifest)
   const contributions = manifest.contributes?.promptResources ?? []
@@ -226,7 +226,7 @@ export async function unpackUnifiedPackageV3File(
   try {
     parsedArtifact = JSON.parse(decoder.decode(resourceBytes))
   } catch (error) {
-    throw new Error(`${selected.source}: Invalid JSON (${error instanceof Error ? error.message : String(error)})`)
+    throw new Error(`${selected.source}: Invalid JSON (${error instanceof Error ? error.message : String(error)})`, { cause: error })
   }
 
   const resource = unpackPromptResourceArtifact(parsedArtifact, {

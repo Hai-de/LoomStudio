@@ -35,8 +35,7 @@ import {
 } from '../state/state-definition.js'
 import { createCardStateContribution, materializeStateContribution } from '../state/state-contribution.js'
 import { readTimelineRuntimeContext, timelineRuntimeContextId } from '../narrative/timeline-runtime-context.js'
-import { hardDeleteNarrativeTimelineRows, hardDeletePromptResourceRows } from './trash-runtime.js'
-import { deleteTimelinePresetConfigs } from '../prompt/timeline-preset-config.js'
+import { hardDeletePromptResourceRows, purgeTimelineDataInTransaction } from './trash-runtime.js'
 import type {
   AttachCardExtensionPackageInput,
   CardMediaRefs,
@@ -73,13 +72,12 @@ import {
   narrativeWriteContext,
   promptResourceWriteContext,
   requireDocumentParticipant,
-  requireNarratives,
   tombstoneExtensionStorageScope,
 } from './context.js'
 
 type CardsRuntimeContext = Pick<ApplicationRuntimeContext,
   | 'agents' | 'blobs' | 'createId' | 'dataEngine' | 'documents' | 'exportExtensionArchive' | 'mediaAssets' | 'narratives'
-  | 'now' | 'promptResources' | 'sourceArtifacts' | 'states' | 'withCardDeletion' | 'withCardDeletions'
+  | 'now' | 'promptResources' | 'sourceArtifacts' | 'states' | 'swipes' | 'withCardDeletion' | 'withCardDeletions'
 >
 
 async function deleteCardDocuments(
@@ -250,39 +248,16 @@ async function deleteCards(
         async dataTx => documentParticipant.participateTransaction(dataTx, async documents => {
           assertSnapshot()
           if (input.includePlayData) {
-            const narrativeTx = [...timelinesByCard.values()].some(timelines => timelines.length > 0)
-              ? requireNarratives(ctx).transaction(dataTx)
-              : undefined
-            const stateTx = narrativeTx ? ctx.states.transaction(dataTx) : undefined
             for (const timelines of timelinesByCard.values()) {
               for (const timeline of timelines) {
-                narrativeTx!.deleteTimeline({ timelineId: timeline.id })
-                hardDeleteNarrativeTimelineRows(dataTx.database, timeline.id)
-                deletedSessionIds.add(timeline.id)
-                await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: timeline.id })
-                if (ctx.agents) {
-                  const agents = ctx.agents.transaction(dataTx)
-                  let page
-                  do {
-                    // Deletion invalidates cursors; consume the first live page again.
-                    page = agents.listSessions({ timelineId: timeline.id, limit: 100 })
-                    for (const session of page.sessions) {
-                      agents.deleteSession({ agentSessionId: session.id })
-                      deletedSessionIds.add(session.id)
-                      await tombstoneExtensionStorageScope(documents, {
-                        kind: 'agent-session', agentSessionId: session.id,
-                      })
-                    }
-                  } while (page.nextCursor)
-                }
-                const scopeId = scopes.get(timeline.id)
-                if (scopeId) stateTx!.tombstoneScope({ scopeId })
-                const runtimeContext = await documents.get(timelineRuntimeContextId(timeline.id))
-                if (runtimeContext && !runtimeContext.meta.tombstone) {
-                  await documents.delete({ id: runtimeContext.id })
-                }
-                await tombstoneExtensionStorageScope(documents, { kind: 'timeline', timelineId: timeline.id })
-                await deleteTimelinePresetConfigs(documents, timeline.id)
+                await purgeTimelineDataInTransaction(
+                  ctx,
+                  dataTx,
+                  documents,
+                  timeline.id,
+                  scopes.get(timeline.id),
+                  deletedSessionIds,
+                )
               }
             }
           }

@@ -93,6 +93,10 @@ export type DeletePromptResourceInput = PromptResourceWriteContext & {
   resourceId: string
   /** @deprecated Optimistic-lock version checks are retired and ignored. */
   expectedVersion?: number
+  /** Keep preset mounts intact when moving a resource to Trash. */
+  preserveMounts?: boolean
+  /** Optional deletion timestamp override (defaults to the store clock). */
+  deletedAt?: string
 }
 
 export type RestorePromptResourceInput = PromptResourceWriteContext & {
@@ -208,6 +212,7 @@ export type PresetToolMountMutationResult = {
 }
 
 export type PromptResourceTransaction = {
+  getResource(id: string, options?: { includeTombstone?: boolean }): PromptResource | null
   listResources(input?: ListPromptResourcesInput): PromptResourcePage
   listLoreMounts(input?: ListLoreMountsInput): LoreMount[]
   listPresetToolMounts(input?: ListPresetToolMountsInput): PresetToolMount[]

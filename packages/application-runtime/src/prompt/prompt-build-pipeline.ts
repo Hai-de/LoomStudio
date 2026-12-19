@@ -254,7 +254,7 @@ function createEntryFragment(node: SourceNode, role: PromptProviderRole, contrib
   }
 }
 
-export function emitPromptBlocks(blocks: PromptFragment[][]): CompiledPrompt {
+function emitPromptBlocks(blocks: PromptFragment[][]): CompiledPrompt {
   const messages: CompiledMessage[] = []
   for (const fragments of blocks) {
     const block: CompiledMessage[] = []

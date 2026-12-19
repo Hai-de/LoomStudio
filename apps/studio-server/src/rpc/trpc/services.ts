@@ -46,14 +46,14 @@ export const settingsRouter = t.router({
   }),
 })
 export const logsRouter = t.router({
-  list: procedure.input(jsonInput((params): Omit<LogQuery, 'limit'> & { limit?: number } => readLogQuery(params))).query(({ ctx, input }) => {
+  list: procedure.input(jsonInput((params): LogQuery => readLogQuery(params))).query(({ ctx, input }) => {
     if (!ctx.services.logs) throw new Error('Logs unavailable')
-    return ctx.services.logs.query(readLogQuery(input))
+    return ctx.services.logs.query(input)
   }),
-  history: procedure.input(jsonInput((params): Omit<LogQuery, 'limit'> & { limit?: number } => readLogQuery(params))).query(({ ctx, input }) => {
+  history: procedure.input(jsonInput((params): LogQuery => readLogQuery(params))).query(({ ctx, input }) => {
     if (!ctx.services.logHistory) throw new Error('History logs are not available')
     if (!input.since || !input.until) throw new Error('History queries require since and until')
-    return ctx.services.logHistory.query({ ...readLogQuery(input), since: input.since, until: input.until }, ctx.request.abortSignal)
+    return ctx.services.logHistory.query({ ...input, since: input.since, until: input.until }, ctx.request.abortSignal)
   }),
 })
 

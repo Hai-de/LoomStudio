@@ -141,12 +141,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
         reason: 'application.duplicatePromptResource',
       }, async dataTx => {
         const resourceTx = ctx.promptResources.transaction(dataTx)
-        let page = resourceTx.listResources({ limit: 100 })
-        let current = page.resources.find(resource => resource.id === source.id)
-        while (!current && page.nextCursor) {
-          page = resourceTx.listResources({ limit: 100, cursor: page.nextCursor })
-          current = page.resources.find(resource => resource.id === source.id)
-        }
+        const current = resourceTx.getResource(source.id)
         if (!current || current.version !== source.version) throw new Error('Prompt resource changed; review it again before saving a copy')
         if (JSON.stringify(resourceTx.listLoreMounts({ source: { kind: 'preset', id: source.id } })) !== JSON.stringify(sourceMounts)
           || JSON.stringify(resourceTx.listPresetToolMounts({ presetResourceId: source.id })) !== JSON.stringify(sourceToolMounts)) throw new Error('Preset bindings changed; review it again before saving a copy')
@@ -194,22 +189,15 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
     deletePromptResource: async (input: DeletePromptResourceInput, requestContext?: RuntimeRequestContext): Promise<DeletePromptResourceResult> => {
       const resource = await readMappedResource(ctx.promptResources, input.resourceId)
       if (!input.permanent && (resource.resourceKind === 'preset' || resource.resourceKind === 'lore')) {
-        const deletedAt = ctx.now()
         const transaction = await ctx.dataEngine.transact({
           ...promptResourceWriteContext(requestContext),
           reason: 'application.deletePromptResource',
         }, async dataTx => {
-          dataTx.database.prepare(`
-            UPDATE prompt_resources
-            SET version = version + 1, updated_at = ?, tombstoned = 1, deleted_at = ?, deleted_by_json = ?, delete_reason = ?
-            WHERE id = ? AND tombstoned = 0
-          `).run(deletedAt, deletedAt, JSON.stringify(dataTx.actor), dataTx.reason ?? null, resource.id)
-          dataTx.recordOperations([{
-            store: 'prompt-resources',
-            kind: 'delete',
-            entityId: resource.id,
-            entityType: 'prompt-resource',
-          }])
+          ctx.promptResources.transaction(dataTx).deleteResource({
+            resourceId: resource.id,
+            preserveMounts: true,
+            deletedAt: ctx.now(),
+          })
         })
         return {
           deleted: true as const,
