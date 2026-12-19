@@ -24,12 +24,33 @@ export const officialUpdatePromptResourceTool: ToolDefinition = {
 
 export const officialUpdatePromptResourceRegistration: ToolRuntimeRegistration = {
   toolId: officialUpdatePromptResourceTool.id,
-  execute: async ({ invocation, scope }) => {
+  execute: async ({ invocation, scope, signal }) => {
     if (!scope?.workspaceResourceAccess || !scope.mutatePromptResource) throw new Error('Workspace Prompt Resource mutation is unavailable')
     const resourceId = String(invocation.arguments?.resourceId ?? '')
     const mutations = invocation.arguments?.mutations
     if (!resourceId || !Array.isArray(mutations) || mutations.length === 0) {
       throw new Error('Prompt Resource update requires resourceId and mutations')
+    }
+    if (scope.approveMutation) {
+      const decision = await scope.approveMutation({
+        action: 'patch',
+        kind: 'prompt-resource',
+        path: `/resources/${resourceId}`,
+        before: '',
+        after: JSON.stringify(mutations),
+      }, signal)
+      if (decision.decision !== 'allow') {
+        return {
+          invocationId: invocation.id,
+          toolId: invocation.toolId,
+          status: 'denied',
+          content: [],
+          error: {
+            code: 'tool.approval_denied',
+            message: decision.reason ?? 'Prompt Resource update was denied by approval policy.',
+          },
+        }
+      }
     }
     const result = await scope.mutatePromptResource({
       resourceId,

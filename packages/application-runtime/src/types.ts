@@ -1239,7 +1239,7 @@ export type PreviewPromptPackageUpdateResult = {
 export type ApplyPromptPackageUpdateInput = PreviewPromptPackageUpdateInput & { expectedVersion?: number; fingerprint: string; keepLocal?: boolean }
 export type ApplyPromptPackageUpdateResult = { resource: GetPromptResourceResult['resource']; mutation?: MutationReceipt }
 
-export type CardPackageEditableField = 'name' | 'userName' | 'description' | 'preset' | 'opening' | 'lore' | 'macros' | 'macroOptions'
+export type CardPackageEditableField = 'name' | 'userName' | 'description' | 'tags' | 'authorNote' | 'cardVersion' | 'preset' | 'opening' | 'lore' | 'macros' | 'macroOptions' | 'macroDefaultLabels'
 export type PreviewCardPackageUpdateInput = { cardId: string; expectedVersion?: number; artifact: CardBundleArtifact }
 export type ApplyCardPackageUpdateInput = PreviewCardPackageUpdateInput & {
   expectedFingerprint: string

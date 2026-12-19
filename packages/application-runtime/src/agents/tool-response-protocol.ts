@@ -43,24 +43,19 @@ export async function decodeToolResponse<T extends ResponseTool>({
     }
     return { call: recordedCall, invocation, resolved, validationError, transport: 'native-function' as const }
   })
-  // Parse and protect original envelopes before prose transforms. Reasoning may
-  // surround a quoted tool block; such blocks must never become invocations.
+  // Promote reasoning first so quoted or malformed tool tags inside reasoning
+  // blocks never trigger tool scanning or abort the turn.
   const rawContent = providerResult.message.content ?? ''
-  const rawScan = scanContentTools(rawContent, contentTools.map(tool => tool.definition.name))
-  const blocks = [...rawContent.matchAll(/<loom_tool name="[A-Za-z0-9_.:/-]+">[\s\S]*?<\/loom_tool>/g)]
-  const tokens = blocks.map((_, index) => `\u0000loom-protocol-${index}\u0000`)
-  let blockIndex = 0
-  const protectedContent = rawContent.replace(/<loom_tool name="[A-Za-z0-9_.:/-]+">[\s\S]*?<\/loom_tool>/g,
-    () => tokens[blockIndex++]!)
-  const promoted = await classifyAssistantContent(protectedContent, sessionId,
+  const promoted = await classifyAssistantContent(rawContent, sessionId,
     classificationRules.filter(rule => rule.effect.kind === 'promote-reasoning'))
-  const restore = (text: string) => tokens.reduce((value, token, index) => value.replaceAll(token, blocks[index]![0]), text)
-  const prose = tokens.reduce((text, token) => text.replaceAll(token, ''), promoted.text)
-  const classified = await classifyAssistantContent(prose, sessionId,
+  const residualContent = promoted.text
+  const scanned = contentTools.length > 0 && residualContent.includes('<loom_tool')
+    ? scanContentTools(residualContent, contentTools.map(tool => tool.definition.name))
+    : { status: 'completed' as const, text: residualContent, invocations: [] }
+  const classified = await classifyAssistantContent(scanned.text, sessionId,
     classificationRules.filter(rule => rule.effect.kind !== 'promote-reasoning'))
-  classified.reasoning = promoted.reasoning.map(part => ({ ...part, content: restore(part.content) }))
-  const contentScan = { ...rawScan, text: classified.text,
-    invocations: rawScan.invocations.filter((_, index) => promoted.text.includes(tokens[index]!)) }
+  classified.reasoning = promoted.reasoning
+  const contentScan = { ...scanned, text: classified.text }
   if (nativeInvocationPairs.length && contentScan.invocations.length)
     throw new Error(
       'Provider emitted native and content tool calls in the same Step',

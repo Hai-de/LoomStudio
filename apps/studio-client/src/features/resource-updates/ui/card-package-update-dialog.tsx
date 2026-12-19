@@ -49,7 +49,10 @@ function getCardFieldName(field: string, t: Translator): string {
     opening: t('character.update.fieldOpening'),
     openings: t('character.update.fieldOpening'),
     tags: t('character.update.fieldTags'),
+    authorNote: t('character.update.fieldCreatorNotes'),
     creatorNotes: t('character.update.fieldCreatorNotes'),
+    cardVersion: t('character.update.fieldCardVersion'),
+    macroDefaultLabels: t('character.update.fieldMacroDefaultLabels'),
   }
   return map[field] ?? field
 }

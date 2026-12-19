@@ -10,8 +10,9 @@ import type {
   PromptContribution,
   SourceNode,
 } from '../prompt/prompt-builder.js'
-import type { ActivationFacts } from '../prompt/prompt-activation.js'
-import { appendBuildEvidence, recordMacroReads, compilePromptDataModel, type PromptBuildTrace } from '../prompt/prompt-build-pipeline.js'
+import { DEFAULT_KEYWORD_SCAN_DEPTH, type ActivationFacts } from '../prompt/prompt-activation.js'
+import { appendBuildEvidence, buildKeywordScanText, collectPromptKeywordRegexPatterns, recordMacroReads, compilePromptDataModel, type PromptBuildTrace } from '../prompt/prompt-build-pipeline.js'
+import { evaluateKeywordRegexesIsolated } from '../prompt/prompt-regex-isolation.js'
 import { processPrompt, type ProcessedPromptSnapshot } from '../prompt/process-prompt.js'
 import type { PromptProcessorRegistry } from '../prompt/prompt-processor-registry.js'
 import type { ExtensionPromptProcessingContext } from '@loom-studio/extension-sdk'
@@ -186,11 +187,29 @@ export async function composeAgentTurnPrompt(input: {
       contributions: processed.model.contributions,
       projection: { messages: processed.projection.messages },
     } : undefined)
+    let regexCache: ReadonlyMap<string, boolean> | undefined
+    if (!input.resumeMessages && !processed) {
+      const regexPatterns = collectPromptKeywordRegexPatterns(model)
+      if (regexPatterns.length > 0) {
+        const regexResult = await evaluateKeywordRegexesIsolated(
+          buildKeywordScanText(model.contributions, model.currentInput, DEFAULT_KEYWORD_SCAN_DEPTH),
+          regexPatterns,
+        )
+        regexCache = regexResult.matches
+        if (regexResult.timedOut) {
+          diagnostics.push({
+            severity: 'warning',
+            code: 'prompt.keyword_regex_timeout',
+            message: 'One or more keyword regex rules timed out and were treated as non-matching.',
+          })
+        }
+      }
+    }
     const resourceProjection = input.resumeMessages
       ? { messages: input.resumeMessages.map(message => ({
           ...structuredClone(message), content: message.content ?? '', fragmentIds: [] as string[],
         })) }
-      : processed?.projection ?? compilePromptDataModel(model, observation)
+      : processed?.projection ?? compilePromptDataModel(regexCache ? { ...model, regexCache } : model, observation)
     if (input.resumeMessages) diagnostics.push({
       severity: 'info', code: 'prompt.checkpoint_reused',
       message: 'Resumed Provider messages were reused; author processors were not executed.',

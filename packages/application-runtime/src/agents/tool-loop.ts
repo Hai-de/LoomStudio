@@ -60,8 +60,10 @@ import { prepareStateContent } from '../state/process-state-content.js'
 const MAX_OBSERVED_TOOLS = 128
 const MAX_OBSERVED_TOOL_EVENTS = 128
 const MAX_OBSERVED_TOOL_BYTES = 1024 * 1024
+const MAX_PROVIDER_STEPS = 100
+const MAX_CONSECUTIVE_LENGTH_CONTINUATIONS = 8
 
-const safeToolCodes = new Set(['tool.unknown', 'tool.transport_mismatch', 'tool.approval_failed', 'tool.denied', 'tool.timeout', 'tool.aborted', 'codeact.source_transformed', 'codeact.incomplete_step'])
+const safeToolCodes = new Set(['tool.unknown', 'tool.transport_mismatch', 'tool.approval_failed', 'tool.approval_denied', 'tool.denied', 'tool.timeout', 'tool.aborted', 'codeact.source_transformed', 'codeact.incomplete_step'])
 
 export type AgentRunProgress = {
   stage: string
@@ -421,7 +423,14 @@ async function runToolLoop(
       const finished = await finishAcceptedContent()
       if (finished) return finished
     }
+    let consecutiveLengthContinuations = 0
     for (let step = nextRecoveryStep; ; step += 1) {
+      if (step > MAX_PROVIDER_STEPS) {
+        throw Object.assign(
+          new Error(`Agent exceeded maximum provider steps (${MAX_PROVIDER_STEPS})`),
+          { code: 'agent.max_provider_steps' },
+        )
+      }
       nextRecoveryStep = step
       progress.providerStep = step
       progress.stage = 'provider'
@@ -671,10 +680,18 @@ async function runToolLoop(
       streamedReasoning = ''
       streamedToolInputs.clear()
 
+      if (providerResult.finishReason !== 'length') consecutiveLengthContinuations = 0
       if (invocationPairs.length === 0) {
         if (providerResult.finishReason === 'error')
           throw new Error('Provider Step finished with an error')
         if (providerResult.finishReason === 'length') {
+          consecutiveLengthContinuations += 1
+          if (consecutiveLengthContinuations > MAX_CONSECUTIVE_LENGTH_CONTINUATIONS) {
+            throw Object.assign(
+              new Error(`Provider reached its output limit ${consecutiveLengthContinuations} consecutive times; automatic continuation stopped.`),
+              { code: 'agent.max_length_continuations' },
+            )
+          }
           const partialEntry = persistedStep.entries.find(entry =>
             entry.entry.kind === 'message' && entry.entry.role === 'assistant',
           )

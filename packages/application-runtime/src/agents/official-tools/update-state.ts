@@ -56,7 +56,7 @@ export const officialUpdateStateTool: ToolDefinition = {
 
 export const officialUpdateStateRegistration: ToolRuntimeRegistration = {
   toolId: officialUpdateStateTool.id,
-  execute: async ({ invocation, scope }) => {
+  execute: async ({ invocation, scope, signal }) => {
     const defaultTarget = scope?.state?.defaultTarget
     const target = resolveTarget(invocation.arguments, defaultTarget)
     if (!scope?.state?.canAccess(target)) {
@@ -66,6 +66,29 @@ export const officialUpdateStateRegistration: ToolRuntimeRegistration = {
     const normalizedOperations = extractOperations(invocation.arguments)
     if (normalizedOperations.length === 0) {
       throw new Error('At least one state modification operation (set, increment, push, remove, or operations) must be specified')
+    }
+
+    if (scope.approveMutation) {
+      const decision = await scope.approveMutation({
+        action: 'patch',
+        kind: 'state',
+        path: target.scope === 'global' ? '/state/global' : '/state/timeline',
+        target,
+        before: '',
+        after: JSON.stringify(normalizedOperations),
+      }, signal)
+      if (decision.decision !== 'allow') {
+        return {
+          invocationId: invocation.id,
+          toolId: invocation.toolId,
+          status: 'denied',
+          content: [],
+          error: {
+            code: 'tool.approval_denied',
+            message: decision.reason ?? 'State update was denied by approval policy.',
+          },
+        }
+      }
     }
 
     const expectedRevisionId = typeof invocation.arguments?.expectedRevisionId === 'string' && invocation.arguments.expectedRevisionId.trim().length > 0

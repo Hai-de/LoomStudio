@@ -216,6 +216,8 @@ export const messages = {
   'character.update.fieldOpening': 'Opening',
   'character.update.fieldTags': 'Tags',
   'character.update.fieldCreatorNotes': 'Creator Notes',
+  'character.update.fieldCardVersion': 'Card Version',
+  'character.update.fieldMacroDefaultLabels': 'Default Macro Labels',
   'character.update.saveCopyFailed': 'Cannot save a copy of this resource; please re-read the differences',
   'character.update.refreshFailed': 'Character updated, but list refresh failed: {{message}}',
   'character.update.statusSaved': 'Character text and resource contents saved',

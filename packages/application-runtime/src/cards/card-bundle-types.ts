@@ -38,7 +38,7 @@ export type CardBundleArtifact = {
   contextAssets: PromptResourceNode[]
   /** Portable resource settings keyed by the corresponding context asset root ID. */
   contextAssetSettings?: Record<string, Pick<PromptResourceContent,
-    'metadata' | 'macros' | 'macroOptions' | 'useCardLore' | 'useGlobalLore' | 'useCardText' | 'useGlobalText' | 'historyPolicy' | 'textUses'>>
+    'metadata' | 'macros' | 'macroOptions' | 'macroDefaultLabels' | 'useCardLore' | 'useGlobalLore' | 'useCardText' | 'useGlobalText' | 'historyPolicy' | 'textUses'>>
   externalContextAssetIds?: string[]
   state?: StateArtifact
   stateTemplates?: Array<{

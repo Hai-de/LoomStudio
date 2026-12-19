@@ -216,6 +216,8 @@ export const messages = {
   'character.update.fieldOpening': 'オープニング',
   'character.update.fieldTags': 'タグ',
   'character.update.fieldCreatorNotes': '作者の注記',
+  'character.update.fieldCardVersion': 'カードバージョン',
+  'character.update.fieldMacroDefaultLabels': 'デフォルトマクロラベル',
   'character.update.saveCopyFailed': '現在 prisoners リソースをコピーとして保存できません。差分を再読み込みしてください',
   'character.update.refreshFailed': 'キャラクターは更新されましたが、リストの更新に失敗しました：{{message}}',
   'character.update.statusSaved': 'キャラクターテキストとリソース内容が保存されました',

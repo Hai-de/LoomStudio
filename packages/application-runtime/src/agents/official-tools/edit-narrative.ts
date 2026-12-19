@@ -31,7 +31,7 @@ export const officialEditNarrativeTool: ToolDefinition = {
 
 export const officialEditNarrativeRegistration: ToolRuntimeRegistration = {
   toolId: officialEditNarrativeTool.id,
-  execute: async ({ invocation, scope }) => {
+  execute: async ({ invocation, scope, signal }) => {
     if (!scope?.narrative) {
       throw new Error('Narrative access is not available in this Agent turn')
     }
@@ -44,6 +44,27 @@ export const officialEditNarrativeRegistration: ToolRuntimeRegistration = {
     }
     if (!content) {
       throw new Error('Narrative content cannot be empty')
+    }
+    if (scope.approveMutation) {
+      const decision = await scope.approveMutation({
+        action: 'replace',
+        kind: 'narrative',
+        path: `/narrative/${floor}.md`,
+        before: '',
+        after: content,
+      }, signal)
+      if (decision.decision !== 'allow') {
+        return {
+          invocationId: invocation.id,
+          toolId: invocation.toolId,
+          status: 'denied',
+          content: [],
+          error: {
+            code: 'tool.approval_denied',
+            message: decision.reason ?? 'Narrative edit was denied by approval policy.',
+          },
+        }
+      }
     }
     const result = await scope.narrative.editNode({ floor, content })
     return {

@@ -156,19 +156,28 @@ export function compileSimpleStateRule(rule: SimpleStateRuleValue): { schema: Js
   throw new Error('State rule must be a string expression or object')
 }
 
+const unsafeRulePathKeys = new Set(['__proto__', 'constructor', 'prototype'])
+
 function setNestedRule(root: Record<string, SimpleStateRuleValue>, pathSegments: string[], rule: SimpleStateRuleValue): void {
   let current = root
   for (const segment of pathSegments.slice(0, -1)) {
-    const existing = current[segment]
+    if (unsafeRulePathKeys.has(segment)) {
+      throw new Error(`Unsafe state rule path segment: ${segment}`)
+    }
+    const existing = Object.hasOwn(current, segment) ? current[segment] : undefined
     if (!isPlainRecord(existing)) {
       const next: Record<string, SimpleStateRuleValue> = {}
-      current[segment] = next
+      Object.defineProperty(current, segment, { value: next, enumerable: true, writable: true, configurable: true })
       current = next
     } else {
       current = existing as Record<string, SimpleStateRuleValue>
     }
   }
-  current[pathSegments.at(-1)!] = rule
+  const leaf = pathSegments.at(-1)!
+  if (unsafeRulePathKeys.has(leaf)) {
+    throw new Error(`Unsafe state rule path segment: ${leaf}`)
+  }
+  Object.defineProperty(current, leaf, { value: rule, enumerable: true, writable: true, configurable: true })
 }
 
 /**

@@ -214,6 +214,8 @@ export const messages = {
   'character.update.fieldOpening': '开场',
   'character.update.fieldTags': '标签',
   'character.update.fieldCreatorNotes': '作者说明',
+  'character.update.fieldCardVersion': '卡片版本',
+  'character.update.fieldMacroDefaultLabels': '默认宏标签',
   'character.update.saveCopyFailed': '当前资源无法另存副本，请重新读取差异',
   'character.update.refreshFailed': '角色已更新，但列表刷新失败：{{message}}',
   'character.update.statusSaved': '角色文字与资源内容已保存',

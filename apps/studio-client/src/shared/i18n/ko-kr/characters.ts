@@ -216,6 +216,8 @@ export const messages = {
   'character.update.fieldOpening': '오프닝',
   'character.update.fieldTags': '태그',
   'character.update.fieldCreatorNotes': '제작자 메모',
+  'character.update.fieldCardVersion': '카드 버전',
+  'character.update.fieldMacroDefaultLabels': '기본 매크로 레이블',
   'character.update.saveCopyFailed': '현재 리소스의 사본을 저장할 수 없습니다. 차이점을 다시 읽어주세요',
   'character.update.refreshFailed': '캐릭터가 업데이트되었으나 목록 새로고침에 실패했습니다: {{message}}',
   'character.update.statusSaved': '캐릭터 텍스트 및 리소스 내용이 저장되었습니다',

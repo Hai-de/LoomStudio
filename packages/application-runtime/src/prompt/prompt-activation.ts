@@ -16,10 +16,45 @@ export type ActivationCondition =
   | { not: ActivationCondition }
 
 export const DEFAULT_KEYWORD_SCAN_DEPTH = 4
-const MAX_KEYWORD_REGEX_LENGTH = 256
+export const MAX_KEYWORD_REGEX_LENGTH = 256
 
 export type KeywordMatchMode = 'literal' | 'regex'
 export type KeywordSecondaryLogic = 'and-any' | 'and-all' | 'not-any'
+
+export type KeywordRegexSpec = {
+  pattern: string
+  caseSensitive: boolean
+}
+
+export function keywordRegexKey(pattern: string, caseSensitive: boolean): string {
+  return `${caseSensitive ? 'cs' : 'ci'}:${pattern}`
+}
+
+export function collectKeywordRegexPatterns(
+  activations: Iterable<PromptActivation | undefined>,
+): KeywordRegexSpec[] {
+  const seen = new Set<string>()
+  const collected: KeywordRegexSpec[] = []
+  const visit = (activation: PromptActivation | undefined): void => {
+    if (!activation) return
+    if (activation.kind === 'all') {
+      for (const item of activation.activations) visit(item)
+      return
+    }
+    if (activation.kind !== 'keyword' || (activation.matchMode ?? 'literal') !== 'regex') return
+    const caseSensitive = Boolean(activation.caseSensitive)
+    const candidates = [...activation.keywords, ...(activation.secondaryKeywords ?? [])]
+    for (const pattern of candidates) {
+      if (!pattern || pattern.length > MAX_KEYWORD_REGEX_LENGTH) continue
+      const key = keywordRegexKey(pattern, caseSensitive)
+      if (seen.has(key)) continue
+      seen.add(key)
+      collected.push({ pattern, caseSensitive })
+    }
+  }
+  for (const activation of activations) visit(activation)
+  return collected
+}
 
 export type PromptActivation =
   | { kind: 'always' }
@@ -51,6 +86,7 @@ export function evaluatePromptActivation(input: {
   currentInput?: string
   lowerCurrentInput?: string
   facts?: ActivationFacts
+  regexCache?: ReadonlyMap<string, boolean>
 }): ActivationEvaluation {
   const activation = input.activation ?? { kind: 'always' }
 
@@ -63,6 +99,7 @@ export function evaluatePromptActivation(input: {
         currentInput: input.currentInput,
         lowerCurrentInput: input.lowerCurrentInput,
         facts: input.facts,
+        regexCache: input.regexCache,
       })
       if (!evaluation.active) {
         return { active: false, reason: `activation: all blocked (${evaluation.reason})` }
@@ -79,6 +116,9 @@ export function evaluatePromptActivation(input: {
       if (!keyword) return false
       if (matchMode === 'regex') {
         if (keyword.length > MAX_KEYWORD_REGEX_LENGTH) return false
+        if (input.regexCache) {
+          return input.regexCache.get(keywordRegexKey(keyword, caseSensitive)) ?? false
+        }
         try {
           return new RegExp(keyword, caseSensitive ? '' : 'i').test(rawText)
         } catch {
