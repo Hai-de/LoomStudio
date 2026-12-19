@@ -22,6 +22,31 @@ import type {
 export type ApplicationStateContext = Pick<ApplicationRuntimeContext, 'dataEngine' | 'documents' | 'narratives' | 'states' | 'onStateChanged' | 'logger'>
 
 const globalOwnerId = 'workspace'
+const stateMutationQueues = new WeakMap<object, Map<string, Promise<unknown>>>()
+
+function stateMutationQueueKey(target: StateTarget): string {
+  return target.scope === 'global' ? 'global' : `timeline:${target.timelineId}:${target.branchId}`
+}
+
+async function withSerializedStateWrite<T>(
+  ctx: ApplicationStateContext,
+  target: StateTarget,
+  work: () => Promise<T>,
+): Promise<T> {
+  let queues = stateMutationQueues.get(ctx.dataEngine)
+  if (!queues) {
+    queues = new Map<string, Promise<unknown>>()
+    stateMutationQueues.set(ctx.dataEngine, queues)
+  }
+  const key = stateMutationQueueKey(target)
+  const previous = queues.get(key) ?? Promise.resolve()
+  const run = previous.catch(() => undefined).then(work)
+  const settled = run.then(() => undefined, () => undefined).finally(() => {
+    if (queues!.get(key) === settled) queues!.delete(key)
+  })
+  queues.set(key, settled)
+  return await run
+}
 
 class StateMutationReplay extends Error {
   constructor(readonly revision: StateRevision) {
@@ -73,96 +98,99 @@ export async function applyApplicationStateMutation(
   requestContext?: RuntimeRequestContext,
 ): Promise<ApplyStateMutationResult> {
   validateMutationInput(input)
-  const current = await readTargetSnapshot(ctx, input.target)
-  if (input.idempotencyKey) {
-    const replay = await ctx.states.getRevisionByIdempotencyKey(current.scope.id, input.idempotencyKey)
-    if (replay) {
-      if (
-        replay.parentRevisionId !== input.expectedRevisionId
-        || JSON.stringify(replay.operations) !== JSON.stringify(input.operations)
-      ) {
-        throw new ApplicationStateError('state.idempotency_conflict', `State idempotency key was reused with different content: ${input.idempotencyKey}`)
-      }
-      return {
-        snapshot: {
-          scopeId: current.scope.id,
-          target: input.target,
-          revisionId: replay.id,
-          value: structuredClone(replay.snapshot),
-          createdAt: replay.createdAt,
-        },
-        mutation: { changesetId: replay.changesetId },
+  return await withSerializedStateWrite(ctx, input.target, async () => {
+    const current = await readTargetSnapshot(ctx, input.target)
+    const expectedRevisionId = input.expectedRevisionId ?? current.revision.id
+    if (input.idempotencyKey) {
+      const replay = await ctx.states.getRevisionByIdempotencyKey(current.scope.id, input.idempotencyKey)
+      if (replay) {
+        if (
+          (input.expectedRevisionId !== undefined && replay.parentRevisionId !== input.expectedRevisionId)
+          || JSON.stringify(replay.operations) !== JSON.stringify(input.operations)
+        ) {
+          throw new ApplicationStateError('state.idempotency_conflict', `State idempotency key was reused with different content: ${input.idempotencyKey}`)
+        }
+        return {
+          snapshot: {
+            scopeId: current.scope.id,
+            target: input.target,
+            revisionId: replay.id,
+            value: structuredClone(replay.snapshot),
+            createdAt: replay.createdAt,
+          },
+          mutation: { changesetId: replay.changesetId },
+        }
       }
     }
-  }
-  if (current.revision.id !== input.expectedRevisionId) {
-    throw new ApplicationStateError('state.head_conflict', `State head conflict: ${current.scope.id}`)
-  }
-  const nextValue = applyStateOperations(current.revision.snapshot, input.operations)
-  if (input.target.scope !== 'global') {
-    await validateSnapshotAgainstDefinitions(ctx, input.target, current.revision.snapshot, nextValue)
-  }
-  let replayed = false
-  const result = await ctx.dataEngine.transact({
-    actor: requestContext?.actor ?? (requestContext?.clientId
-      ? { kind: 'client', id: requestContext.clientId }
-      : { kind: 'kernel', id: 'application-runtime' }),
-    reason: 'application.applyStateMutation',
-    correlationId: requestContext?.correlationId,
-    callId: requestContext?.callId,
-    parentCallId: requestContext?.parentCallId,
-  }, async dataTx => {
-    const stateTx = ctx.states.transaction(dataTx)
-    const created = stateTx.createRevision({
-      scopeId: current.scope.id,
-      parentRevisionId: current.revision.id,
-      snapshot: nextValue,
-      operations: input.operations.map(operation => operation as unknown as JsonObject),
-      idempotencyKey: input.idempotencyKey,
-    })
-    // Roll back the empty transaction and return the original receipt outside it.
-    if (created.replayed) throw new StateMutationReplay(created.revision)
-    if (input.target.scope === 'global') {
-      await requireDocumentParticipant(ctx).participateTransaction(dataTx, documents =>
-        validateGlobalSnapshotAgainstDefinitions(documents, current.revision.snapshot, nextValue), { allowEmpty: true })
+    if (current.revision.id !== expectedRevisionId) {
+      throw new ApplicationStateError('state.head_conflict', `State head conflict: ${current.scope.id}`)
     }
-    if (input.target.scope === 'global') {
-      stateTx.setGlobalHead({
+    const nextValue = applyStateOperations(current.revision.snapshot, input.operations)
+    if (input.target.scope !== 'global') {
+      await validateSnapshotAgainstDefinitions(ctx, input.target, current.revision.snapshot, nextValue)
+    }
+    let replayed = false
+    const result = await ctx.dataEngine.transact({
+      actor: requestContext?.actor ?? (requestContext?.clientId
+        ? { kind: 'client', id: requestContext.clientId }
+        : { kind: 'kernel', id: 'application-runtime' }),
+      reason: 'application.applyStateMutation',
+      correlationId: requestContext?.correlationId,
+      callId: requestContext?.callId,
+      parentCallId: requestContext?.parentCallId,
+    }, async dataTx => {
+      const stateTx = ctx.states.transaction(dataTx)
+      const created = stateTx.createRevision({
         scopeId: current.scope.id,
-        expectedRevisionId: current.revision.id,
-        revisionId: created.revision.id,
+        parentRevisionId: current.revision.id,
+        snapshot: nextValue,
+        operations: input.operations.map(operation => operation as unknown as JsonObject),
+        idempotencyKey: input.idempotencyKey,
       })
-    } else {
-      if (!ctx.narratives) throw new ApplicationStateError('state.timeline_not_initialized', 'Narrative Store is not configured')
-      ctx.narratives.transaction(dataTx).setBranchStateHead({
-        timelineId: input.target.timelineId,
-        branchId: input.target.branchId,
-        expectedStateHeadRevisionId: current.revision.id,
-        stateRevisionId: created.revision.id,
-      })
-    }
-    return created.revision
-  }).catch(error => {
-    if (!(error instanceof StateMutationReplay)) throw error
-    replayed = true
-    return { value: error.revision, commit: { changesetId: error.revision.changesetId } }
-  })
-  if (!replayed) notifyStateChange(ctx, {
-    target: input.target,
-    revisionId: result.value.id,
-    changesetId: result.commit.changesetId,
-    paths: input.operations.map(operation => operation.path),
-  })
-  return {
-    snapshot: {
-      scopeId: current.scope.id,
+      // Roll back the empty transaction and return the original receipt outside it.
+      if (created.replayed) throw new StateMutationReplay(created.revision)
+      if (input.target.scope === 'global') {
+        await requireDocumentParticipant(ctx).participateTransaction(dataTx, documents =>
+          validateGlobalSnapshotAgainstDefinitions(documents, current.revision.snapshot, nextValue), { allowEmpty: true })
+      }
+      if (input.target.scope === 'global') {
+        stateTx.setGlobalHead({
+          scopeId: current.scope.id,
+          expectedRevisionId: current.revision.id,
+          revisionId: created.revision.id,
+        })
+      } else {
+        if (!ctx.narratives) throw new ApplicationStateError('state.timeline_not_initialized', 'Narrative Store is not configured')
+        ctx.narratives.transaction(dataTx).setBranchStateHead({
+          timelineId: input.target.timelineId,
+          branchId: input.target.branchId,
+          expectedStateHeadRevisionId: current.revision.id,
+          stateRevisionId: created.revision.id,
+        })
+      }
+      return created.revision
+    }).catch(error => {
+      if (!(error instanceof StateMutationReplay)) throw error
+      replayed = true
+      return { value: error.revision, commit: { changesetId: error.revision.changesetId } }
+    })
+    if (!replayed) notifyStateChange(ctx, {
       target: input.target,
       revisionId: result.value.id,
-      value: structuredClone(result.value.snapshot),
-      createdAt: result.value.createdAt,
-    },
-    mutation: { changesetId: result.commit.changesetId },
-  }
+      changesetId: result.commit.changesetId,
+      paths: input.operations.map(operation => operation.path),
+    })
+    return {
+      snapshot: {
+        scopeId: current.scope.id,
+        target: input.target,
+        revisionId: result.value.id,
+        value: structuredClone(result.value.snapshot),
+        createdAt: result.value.createdAt,
+      },
+      mutation: { changesetId: result.commit.changesetId },
+    }
+  })
 }
 
 export async function applyGlobalStateDefaultInTransaction(
@@ -296,7 +324,7 @@ export function applyStateOperations(
         continue
       }
       const target = resolveParent(next, operation.path, true)
-      setChild(target.parent, target.key, structuredClone(operation.value))
+      setChild(target.parent, target.key, structuredClone(operation.value), operation.path)
       continue
     }
     if (operation.op === 'remove') {
@@ -304,7 +332,7 @@ export function applyStateOperations(
         throw new ApplicationStateError('state.root_remove_forbidden', 'State root cannot be removed')
       }
       const target = resolveParent(next, operation.path)
-      removeChild(target.parent, target.key)
+      removeChild(target.parent, target.key, operation.path)
       continue
     }
     if (!Number.isFinite(operation.by)) {
@@ -319,13 +347,13 @@ export function applyStateOperations(
       throw new ApplicationStateError('state.increment_invalid', `State increment result must be finite: ${operation.path}`)
     }
     const target = resolveParent(next, operation.path)
-    setChild(target.parent, target.key, value)
+    setChild(target.parent, target.key, value, operation.path)
   }
   return next
 }
 
 function validateMutationInput(input: ApplyStateMutationInput): void {
-  if (!input.expectedRevisionId.trim()) {
+  if (input.expectedRevisionId !== undefined && !input.expectedRevisionId.trim()) {
     throw new ApplicationStateError('state.input_invalid', 'expectedRevisionId must be a non-empty string')
   }
   if (input.operations.length === 0) {
@@ -382,11 +410,65 @@ export async function validateSnapshotAgainstDefinitions(
   }
   const runtimeContext = await readTimelineRuntimeContext(ctx, target.timelineId)
   if (!runtimeContext) throw new ApplicationStateError('state.runtime_context_missing', 'Timeline Runtime Context is missing')
+  const validatedPaths = new Set<string>()
   for (const binding of runtimeContext.stateBindings) {
     const value = readDotPath(snapshot, binding.path)
     if (!value.found && binding.installationId && !readDotPath(previous, binding.path).found) continue
     if (!value.found) throw new ApplicationStateError('state.schema_required', `Bound Timeline State is missing: timeline.${binding.path}`)
     validateStateValue(value.value, binding.schema, `timeline.${binding.path}`)
+    validatedPaths.add(binding.path)
+  }
+
+  // Validate dynamically created runtime entities under registered entityType collectionPaths.
+  if (runtimeContext.stateEntityTypes.length > 0) {
+    const schemasByType = new Map<string, Map<string, JsonObject>>()
+    const registerComponentSchema = (typeId: string, componentKey: string, schema: JsonObject) => {
+      let map = schemasByType.get(typeId)
+      if (!map) {
+        map = new Map<string, JsonObject>()
+        schemasByType.set(typeId, map)
+      }
+      if (!map.has(componentKey)) map.set(componentKey, schema)
+    }
+    for (const source of runtimeContext.stateContributionSources ?? []) {
+      for (const template of source.declaration.templates ?? []) {
+        if (!template.componentKey) continue
+        const targets = template.targetEntityTypeIds?.length
+          ? template.targetEntityTypeIds
+          : runtimeContext.stateEntityTypes.map(type => type.id)
+        for (const typeId of targets) {
+          registerComponentSchema(typeId, template.componentKey, template.schema)
+        }
+      }
+    }
+    for (const component of runtimeContext.stateComponents ?? []) {
+      for (const entityType of runtimeContext.stateEntityTypes) {
+        const prefix = `${entityType.collectionPath}.`
+        if (component.path.startsWith(prefix)) {
+          const rest = component.path.slice(prefix.length)
+          if (/^[^.]+\.components\.[^.]+$/.test(rest)) {
+            registerComponentSchema(entityType.id, component.componentKey, component.schema)
+          }
+        }
+      }
+    }
+    for (const entityType of runtimeContext.stateEntityTypes) {
+      const componentSchemas = schemasByType.get(entityType.id)
+      if (!componentSchemas || componentSchemas.size === 0) continue
+      const collection = readDotPath(snapshot, entityType.collectionPath)
+      if (!collection.found || !isJsonObject(collection.value)) continue
+      for (const [entityId, entity] of Object.entries(collection.value)) {
+        if (!isJsonObject(entity) || !isJsonObject(entity.components)) continue
+        for (const [componentKey, componentValue] of Object.entries(entity.components)) {
+          const schema = componentSchemas.get(componentKey)
+          if (!schema) continue
+          const componentPath = `${entityType.collectionPath}.${entityId}.components.${componentKey}`
+          if (validatedPaths.has(componentPath)) continue
+          validateStateValue(componentValue, schema, `timeline.${componentPath}`)
+          validatedPaths.add(componentPath)
+        }
+      }
+    }
   }
 }
 
@@ -457,11 +539,15 @@ function resolveParent(
 ): { parent: JsonObject | JsonValue[]; key: string } {
   const segments = parsePointer(path)
   if (segments.length === 0) throw new ApplicationStateError('state.path_invalid', 'State path must select a child')
+  const parentSegments = segments.slice(0, -1)
+  const finalKey = segments.at(-1)!
   let current: JsonValue = root
-  for (const segment of segments.slice(0, -1)) {
+  for (let index = 0; index < parentSegments.length; index += 1) {
+    const segment = parentSegments[index]!
     if (createMissingParents && isJsonObject(current)) {
       if (!Object.hasOwn(current, segment) || current[segment] === undefined || current[segment] === null) {
-        const child: JsonObject = {}
+        const shouldCreateArray = index === parentSegments.length - 1 && finalKey === '-'
+        const child: JsonObject | JsonValue[] = shouldCreateArray ? [] : {}
         setOwnProperty(current, segment, child)
         current = child
         continue
@@ -472,7 +558,7 @@ function resolveParent(
   if (!isJsonObject(current) && !Array.isArray(current)) {
     throw new ApplicationStateError('state.path_parent_invalid', `State path parent is not a container: ${path}`)
   }
-  return { parent: current, key: segments.at(-1)! }
+  return { parent: current, key: finalKey }
 }
 
 function readPointer(root: JsonObject, path: string): JsonValue {
@@ -492,22 +578,29 @@ function readChild(parent: JsonValue, key: string, path: string): JsonValue {
   return parent[key]!
 }
 
-function setChild(parent: JsonObject | JsonValue[], key: string, value: JsonValue): void {
+function setChild(parent: JsonObject | JsonValue[], key: string, value: JsonValue, path: string): void {
   if (Array.isArray(parent)) {
-    const index = readArrayIndex(key, parent.length, key)
+    if (key === '-') {
+      parent.push(value)
+      return
+    }
+    const index = readArrayIndex(key, parent.length, path)
     parent[index] = value
     return
+  }
+  if (key === '-') {
+    throw new ApplicationStateError('state.array_index_invalid', `Cannot append (/-) to non-array container: ${path}`)
   }
   setOwnProperty(parent, key, value)
 }
 
-function removeChild(parent: JsonObject | JsonValue[], key: string): void {
+function removeChild(parent: JsonObject | JsonValue[], key: string, path: string): void {
   if (Array.isArray(parent)) {
-    const index = readArrayIndex(key, parent.length, key)
+    const index = readArrayIndex(key, parent.length, path)
     parent.splice(index, 1)
     return
   }
-  if (!Object.hasOwn(parent, key)) throw new ApplicationStateError('state.path_not_found', `State path does not exist: ${key}`)
+  if (!Object.hasOwn(parent, key)) throw new ApplicationStateError('state.path_not_found', `State path does not exist: ${path}`)
   delete parent[key]
 }
 

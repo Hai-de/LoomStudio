@@ -90,6 +90,7 @@ export const workspacesProcedures = {
       expectedVersion: readOptionalNumber(params, 'expectedVersion'),
       macros: readRequiredStringRecord(params, 'macros'),
       macroOptions: readOptionalObject(params, 'macroOptions') as import('@loom-studio/shared').MacroOptions | undefined,
+      macroDefaultLabels: readOptionalObject(params, 'macroDefaultLabels') as import('@loom-studio/shared').MacroDefaultLabels | undefined,
     }
   })).mutation(({ ctx, input }) => ctx.runtime.updatePromptResourceMacros(input, ctx.request)),
   'listLoreMounts': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['listLoreMounts']>[0] => {

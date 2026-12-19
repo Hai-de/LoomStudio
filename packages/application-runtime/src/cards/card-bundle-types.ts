@@ -1,4 +1,4 @@
-import type { JsonObject, StateArtifact, TimelineStateBinding } from '@loom-studio/shared'
+import type { JsonObject, JsonValue, StateArtifact, TimelineStateBinding } from '@loom-studio/shared'
 import type {
   CardPresetInput,
   CardMediaRefs,
@@ -31,6 +31,7 @@ export type CardBundleArtifact = {
     media?: CardMediaRefs
     macros?: Record<string, string>
     macroOptions?: import("@loom-studio/shared").MacroOptions
+    macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
     stateContributionIds?: string[]
     extensionAdoptions?: CardExtensionAdoption[]
   }
@@ -44,7 +45,7 @@ export type CardBundleArtifact = {
     id: string
     templateVersion: number
     schema: JsonObject
-    initial: JsonObject
+    initial: JsonValue
     componentKey?: string
     targetEntityTypeIds?: string[]
     label?: string

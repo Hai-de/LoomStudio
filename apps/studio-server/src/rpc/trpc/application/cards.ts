@@ -30,6 +30,7 @@ export const cardsProcedures = {
       media: readOptionalCardMedia(params, 'media'),
       macros: readOptionalStringRecord(params, 'macros'),
       macroOptions: readOptionalObject(params, 'macroOptions') as import('@loom-studio/shared').MacroOptions | undefined,
+      macroDefaultLabels: readOptionalObject(params, 'macroDefaultLabels') as import('@loom-studio/shared').MacroDefaultLabels | undefined,
     }
   })).mutation(({ ctx, input }) => ctx.runtime.createCard(input, ctx.request)),
   'getCard': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['getCard']>[0] => {
@@ -85,6 +86,7 @@ export const cardsProcedures = {
       timelineStateBindings: readOptionalTimelineStateBindings(params, 'timelineStateBindings'),
       macros: readOptionalStringRecord(params, 'macros'),
       macroOptions: readOptionalObject(params, 'macroOptions') as import('@loom-studio/shared').MacroOptions | undefined,
+      macroDefaultLabels: readOptionalObject(params, 'macroDefaultLabels') as import('@loom-studio/shared').MacroDefaultLabels | undefined,
     }
   })).mutation(({ ctx, input }) => ctx.runtime.updateCard(input, ctx.request)),
   'deleteCard': procedure.input(jsonInput((params: JsonValue | undefined): Parameters<ApplicationRuntime['deleteCard']>[0] => {
@@ -257,12 +259,11 @@ function readOptionalTimelineStateBindings(params: JsonValue | undefined, key: s
       throw new Error(`Expected Timeline State Binding templateId: ${key}[${index}]`)
     }
     const templateVersion = typeof binding.templateVersion === 'number' ? binding.templateVersion : 1
-    if (binding.initial !== undefined && !isRecord(binding.initial)) throw new Error(`Expected object: ${key}[${index}].initial`)
     return {
       path: binding.path,
       templateId,
       templateVersion,
-      ...(isRecord(binding.initial) ? { initial: binding.initial } : {}),
+      ...(binding.initial !== undefined ? { initial: binding.initial } : {}),
     }
   })
 }
@@ -276,8 +277,8 @@ function readOptionalStateTemplates(params: JsonValue | undefined, key: string) 
       throw new Error(`Expected State Template: ${key}[${index}]`)
     }
     const label = typeof tpl.label === 'string' ? tpl.label : typeof tpl.name === 'string' ? tpl.name : undefined
-    const schema = isRecord(tpl.schema) ? tpl.schema : { type: 'object' }
-    const initial = isRecord(tpl.initial) ? tpl.initial : {}
+    const schema = isRecord(tpl.schema) ? tpl.schema : {}
+    const initial = tpl.initial !== undefined ? tpl.initial : {}
     const templateVersion = typeof tpl.templateVersion === 'number' ? tpl.templateVersion : 1
     const componentKey = typeof tpl.componentKey === 'string' ? tpl.componentKey : undefined
     const targetEntityTypeIds = Array.isArray(tpl.targetEntityTypeIds)

@@ -1,7 +1,7 @@
 import { parseCardFrameworkFields } from './card-framework.js'
 import type { DocumentRecord } from '@loom-studio/kernel/document-store'
 import type { JsonObject } from '@loom-studio/shared'
-import { createId, nowIso, normalizeMacroOptions } from '@loom-studio/shared'
+import { createId, nowIso, normalizeMacroDefaultLabels, normalizeMacroOptions } from '@loom-studio/shared'
 import { isObject } from '../foundation/json.js'
 import { isPromptActivation } from '../prompt/prompt-activation.js'
 import { createVariableRenderContext, renderVariableMacros } from '../prompt/variables.js'
@@ -112,6 +112,7 @@ export function normalizeCardContent(content: CardContentInput): CardSourceConte
     lore: normalizeLore(legacyContent.lore),
     ...(legacyContent.macros !== undefined ? { macros: normalizeMacros(legacyContent.macros, 'Card') } : {}),
     ...(legacyContent.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(legacyContent.macroOptions) } : {}),
+    ...(legacyContent.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(legacyContent.macroDefaultLabels) } : {}),
     createdAt: typeof legacyContent.createdAt === 'string' ? legacyContent.createdAt : nowIso(),
     updatedAt: typeof legacyContent.updatedAt === 'string' ? legacyContent.updatedAt : nowIso(),
   }

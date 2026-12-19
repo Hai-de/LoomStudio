@@ -95,8 +95,8 @@ export function parseCardStateConfig(text: string): {
         if (typeof tpl.schema !== 'object' || tpl.schema === null || Array.isArray(tpl.schema)) {
           throw new Error(`stateTemplates[${index}] must have an object schema`)
         }
-        if (typeof tpl.initial !== 'object' || tpl.initial === null || Array.isArray(tpl.initial)) {
-          throw new Error(`stateTemplates[${index}] must have an object initial value`)
+        if (tpl.initial === undefined) {
+          throw new Error(`stateTemplates[${index}] must have an initial value`)
         }
         if (tpl.label !== undefined && typeof tpl.label !== 'string') {
           throw new Error(`stateTemplates[${index}] label must be a string`)
@@ -178,9 +178,6 @@ export function parseCardStateConfig(text: string): {
     }
     if (typeof item.templateVersion !== 'number' || !Number.isInteger(item.templateVersion) || item.templateVersion < 1) {
       throw new Error(`timelineStateBindings[${index}] must have a valid templateVersion`)
-    }
-    if (item.initial !== undefined && (typeof item.initial !== 'object' || item.initial === null || Array.isArray(item.initial))) {
-      throw new Error(`timelineStateBindings[${index}] initial value must be an object`)
     }
     return {
       path: item.path,

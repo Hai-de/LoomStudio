@@ -682,7 +682,11 @@ export function useNarrativeRuntime(input: UseNarrativeRuntimeInput) {
         const effectivePresetId = input.selectedAgentPresetId ?? safeLocalStorage.getItem('loom.studio.selectedAgentPresetId') ?? undefined
         const result = await input.api.narratives.create({
           cardId, agentPresetId: effectivePresetId, ...(selectedOpening ? openingChoiceRequest(selectedOpening) : {}),
-          ...(setup ? { extensionAdoptions: setup.extensionAdoptions, playerProfile: setup.playerProfile } : {}),
+          ...(setup ? {
+            extensionAdoptions: setup.extensionAdoptions,
+            playerProfile: setup.playerProfile,
+            ...(setup.macroSelections ? { macroSelections: setup.macroSelections } : {}),
+          } : {}),
           expectedCardVersion: cardVersion ?? (input.selectedCard?.id === cardId ? input.selectedCard.version : undefined),
         })
         if (source.disposed || cardSourceRef.current !== source || selection !== agentSelectionRef.current) return

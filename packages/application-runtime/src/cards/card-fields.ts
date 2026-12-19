@@ -1,11 +1,11 @@
-import { normalizeMacroOptions } from '@loom-studio/shared'
+import { normalizeMacroDefaultLabels, normalizeMacroOptions } from '@loom-studio/shared'
 import type { CardSourceContent } from '../types.js'
 import type { CardBundleArtifact } from './card-bundle-types.js'
 import { normalizeLore, normalizeMacros, normalizeOpening, normalizeOptionalString, normalizePreset } from './card.js'
 
 // Identity, media, State and extension adoption have separate ownership and validation.
 type CardEditableFields = Pick<CardSourceContent,
-  'name' | 'userName' | 'description' | 'tags' | 'authorNote' | 'cardVersion' | 'preset' | 'opening' | 'lore' | 'macros' | 'macroOptions'
+  'name' | 'userName' | 'description' | 'tags' | 'authorNote' | 'cardVersion' | 'preset' | 'opening' | 'lore' | 'macros' | 'macroOptions' | 'macroDefaultLabels'
 >
 
 export function readCardEditableFields(card: CardEditableFields): CardEditableFields {
@@ -21,6 +21,7 @@ export function readCardEditableFields(card: CardEditableFields): CardEditableFi
     lore: card.lore,
     macros: card.macros,
     macroOptions: card.macroOptions,
+    ...(card.macroDefaultLabels !== undefined ? { macroDefaultLabels: card.macroDefaultLabels } : {}),
   }
 }
 
@@ -38,5 +39,6 @@ export function normalizeCardEditableFields(card: CardEditableInput): CardEditab
     lore: normalizeLore(card.lore),
     macros: card.macros === undefined ? undefined : normalizeMacros(card.macros, 'Card'),
     macroOptions: card.macroOptions === undefined ? undefined : normalizeMacroOptions(card.macroOptions),
+    macroDefaultLabels: card.macroDefaultLabels === undefined ? undefined : normalizeMacroDefaultLabels(card.macroDefaultLabels),
   })
 }

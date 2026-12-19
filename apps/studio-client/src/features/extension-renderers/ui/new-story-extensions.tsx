@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Button, Checkbox, Dialog, Textarea, TextInput } from '@loom-studio/ui'
 import { extensionInstallationId } from '@loom-studio/extension-sdk'
-import type { PlayerProfileState } from '@loom-studio/shared'
+import type { MacroOption, MacroSelectionMap, PlayerProfileState } from '@loom-studio/shared'
 import type { StudioApi } from '../../../shared/api/studio-api.js'
 import type { Translator } from '../../../shared/i18n/index.js'
 import styles from './new-story-extensions.module.scss'
@@ -9,13 +9,23 @@ import styles from './new-story-extensions.module.scss'
 export type NewStorySetup = {
   extensionAdoptions: Array<{ packageId: string; target: 'global' | 'card' }>
   playerProfile: PlayerProfileState
+  macroSelections?: MacroSelectionMap
 }
 type Candidate = NewStorySetup['extensionAdoptions'][number] & { id: string; name: string; selected: boolean; issue?: string }
+type CardMacroChoice = {
+  name: string
+  defaultLabel?: string
+  hasDefault: boolean
+  options: MacroOption[]
+  selectedOptionId: string
+}
 type Profile = Awaited<ReturnType<StudioApi['userProfiles']['get']>>['config']['profiles'][number]
 type Prompt = {
   source: StudioApi
+  cardId: string
   name: string
   candidates: Candidate[]
+  cardMacros: CardMacroChoice[]
   profiles: Profile[]
   profileId: string
   playerProfile: PlayerProfileState
@@ -50,7 +60,7 @@ export function useNewStoryExtensions(api: StudioApi, t: Translator) {
 
   const choose = useCallback((cardId: string): Promise<NewStorySetup | undefined> => {
     pending.current?.resolve(undefined)
-    const initial: Prompt = { source: api, name: '', candidates: [], profiles: [], profileId: '', playerProfile: copyProfile(), loading: true }
+    const initial: Prompt = { source: api, cardId, name: '', candidates: [], cardMacros: [], profiles: [], profileId: '', playerProfile: copyProfile(), loading: true }
     setPrompt(initial)
     return new Promise(resolve => {
       const request = { resolve }
@@ -73,7 +83,20 @@ export function useNewStoryExtensions(api: StudioApi, t: Translator) {
         })
         const selected = config.profiles.find(profile => profile.id === config.currentProfileId)
         if (config.currentProfileId !== null && !selected) throw new Error(t('userProfile.loadFailed'))
-        setPrompt({ source: api, name: card.name, candidates, profiles: config.profiles,
+        const cardMacros: CardMacroChoice[] = Object.entries(card.macroOptions ?? {})
+          .filter(([, options]) => Array.isArray(options) && options.length > 0)
+          .map(([macroName, options]) => {
+            const hasDefault = Object.hasOwn(card.macros ?? {}, macroName)
+            const defaultLabel = card.macroDefaultLabels?.[macroName]
+            return {
+              name: macroName,
+              defaultLabel,
+              hasDefault,
+              options,
+              selectedOptionId: hasDefault ? '' : (options[0]?.id ?? ''),
+            }
+          })
+        setPrompt({ source: api, cardId, name: card.name, candidates, cardMacros, profiles: config.profiles,
           profileId: selected?.id ?? '', playerProfile: copyProfile(selected), loading: false })
       }).catch(error => {
         if (pending.current === request) setPrompt({ ...initial, loading: false,
@@ -87,10 +110,19 @@ export function useNewStoryExtensions(api: StudioApi, t: Translator) {
     description={t('newStory.intro', { name: prompt.name || t('newStory.currentCard') })}
     actions={<>
       <Button variant="ghost" onClick={() => finish(undefined)}>{t('newStory.cancel')}</Button>
-      <Button disabled={prompt.loading || Boolean(prompt.error)} onClick={() => finish({
-        extensionAdoptions: prompt.candidates.filter(item => item.selected && !item.issue).map(({ packageId, target }) => ({ packageId, target })),
-        playerProfile: prompt.playerProfile,
-      })}>{t('newStory.start')}</Button>
+      <Button disabled={prompt.loading || Boolean(prompt.error)} onClick={() => {
+        const macroSelections: MacroSelectionMap = {}
+        for (const macro of prompt.cardMacros) {
+          if (macro.selectedOptionId) {
+            macroSelections[macro.name] = { sourceId: `card:${prompt.cardId}`, optionId: macro.selectedOptionId }
+          }
+        }
+        finish({
+          extensionAdoptions: prompt.candidates.filter(item => item.selected && !item.issue).map(({ packageId, target }) => ({ packageId, target })),
+          playerProfile: prompt.playerProfile,
+          ...(Object.keys(macroSelections).length > 0 ? { macroSelections } : {}),
+        })
+      }}>{t('newStory.start')}</Button>
     </>}>
     {prompt.loading ? <p role="status">{t('newStory.loading')}</p> : prompt.error ? <p role="alert" className={styles.error}>{prompt.error}</p> : <div className={styles.content}>
       <section className={styles.section} aria-labelledby={profileId}>
@@ -122,6 +154,33 @@ export function useNewStoryExtensions(api: StudioApi, t: Translator) {
           }} />
         </div>
       </section>
+      {prompt.cardMacros.length > 0 ? (
+        <section className={styles.section} aria-label={t('rail.macro')}>
+          <h3>{t('rail.macro')}</h3>
+          {prompt.cardMacros.map(macro => (
+            <label key={macro.name} className={styles.field}>
+              <span>{macro.name}</span>
+              <select
+                value={macro.selectedOptionId}
+                onChange={event => {
+                  const optionId = event.currentTarget.value
+                  setPrompt(current => current ? {
+                    ...current,
+                    cardMacros: current.cardMacros.map(item => item.name === macro.name ? { ...item, selectedOptionId: optionId } : item),
+                  } : current)
+                }}
+              >
+                {macro.hasDefault ? (
+                  <option value="">{macro.defaultLabel ? `${macro.defaultLabel}（默认）` : '默认'}</option>
+                ) : null}
+                {macro.options.map(option => (
+                  <option key={option.id} value={option.id}>{option.label || option.id}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </section>
+      ) : null}
       <section className={styles.section} aria-label={t('newStory.extensions')}>
         <h3>{t('newStory.extensions')}</h3>
         <p className={styles.hint}>{t('newStory.extensionsHint')}</p>

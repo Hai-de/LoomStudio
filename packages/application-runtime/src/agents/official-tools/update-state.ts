@@ -6,7 +6,7 @@ export const officialUpdateStateTool: ToolDefinition = {
   id: 'official/update_state',
   owner: { namespace: 'official' },
   name: 'update_state',
-  description: 'Update state variables in the active narrative timeline (or global scope). You can pass dictionaries like { set: { "entities.characters.alice.components.vitals.hp": 90 } }, or structured operations. No file paths or revision IDs required.',
+  description: 'Update state variables in the active narrative timeline (or global scope). You can pass dictionaries like { set: { "affection": 30 }, increment: { "gold": -3 }, push: { "inventory": "rusty_key" } }, or structured operations. No file paths or revision IDs required.',
   input: {
     kind: 'structured',
     schema: {
@@ -20,6 +20,10 @@ export const officialUpdateStateTool: ToolDefinition = {
           type: 'object',
           description: 'Key-number map of numeric properties to increment or decrement (e.g. {"gold": -3, "affinity": 1}).',
         },
+        push: {
+          type: 'object',
+          description: 'Key-value map of array properties to append a single item to (e.g. {"inventory": "rusty_key"}).',
+        },
         remove: {
           type: 'array',
           items: { type: 'string' },
@@ -28,7 +32,7 @@ export const officialUpdateStateTool: ToolDefinition = {
         operations: {
           type: 'array',
           items: { type: 'object' },
-          description: 'Optional structured operations array with op ("set"|"increment"|"remove") and key (e.g. "entities.characters.alice.components.vitals.hp").',
+          description: 'Optional structured operations array with op ("set"|"increment"|"push"|"remove") and key (e.g. "entities.characters.alice.components.vitals.hp").',
         },
         scope: {
           type: 'string',
@@ -61,21 +65,16 @@ export const officialUpdateStateRegistration: ToolRuntimeRegistration = {
 
     const normalizedOperations = extractOperations(invocation.arguments)
     if (normalizedOperations.length === 0) {
-      throw new Error('At least one state modification operation (set, increment, remove, or operations) must be specified')
+      throw new Error('At least one state modification operation (set, increment, push, remove, or operations) must be specified')
     }
 
-    let expectedRevisionId = typeof invocation.arguments?.expectedRevisionId === 'string' && invocation.arguments.expectedRevisionId.trim().length > 0
+    const expectedRevisionId = typeof invocation.arguments?.expectedRevisionId === 'string' && invocation.arguments.expectedRevisionId.trim().length > 0
       ? invocation.arguments.expectedRevisionId.trim()
       : undefined
 
-    if (!expectedRevisionId) {
-      const snapshot = await scope.state.read(target)
-      expectedRevisionId = snapshot.revisionId
-    }
-
     const result = await scope.state.update({
       target,
-      expectedRevisionId,
+      ...(expectedRevisionId ? { expectedRevisionId } : {}),
       operations: normalizedOperations,
       idempotencyKey: invocation.id,
     })
@@ -122,6 +121,13 @@ function extractOperations(args: JsonObject | undefined): JsonObject[] {
     }
   }
 
+  // 2b. push 字典: { "inventory": "rusty_key" }
+  if (isObject(args.push)) {
+    for (const [key, value] of Object.entries(args.push)) {
+      ops.push({ op: 'set', path: `${propertyToPointer(key)}/-`, value: value as JsonValue })
+    }
+  }
+
   // 3. remove 数组: ["temporaryBuff", "player.flag"]
   if (Array.isArray(args.remove)) {
     for (const item of args.remove) {
@@ -146,6 +152,8 @@ function extractOperations(args: JsonObject | undefined): JsonObject[] {
       const path = propertyToPointer(keyOrPath)
       if (op === 'set') {
         ops.push({ op: 'set', path, value: item.value as JsonValue })
+      } else if (op === 'push') {
+        ops.push({ op: 'set', path: `${path}/-`, value: item.value as JsonValue })
       } else if (op === 'increment') {
         const by = Number(item.by)
         if (!Number.isFinite(by)) throw new Error(`Increment operation on '${keyOrPath}' must have a finite 'by' number`)

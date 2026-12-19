@@ -217,7 +217,7 @@ export type ToolExecutionScope = {
     }): Promise<{ revisionId: string; changesetId?: string }>
     update(input: {
       target: { scope: 'global' } | { scope: 'timeline'; timelineId: string; branchId: string }
-      expectedRevisionId: string
+      expectedRevisionId?: string
       operations: JsonObject[]
       idempotencyKey: string
     }): Promise<{ revisionId: string }>

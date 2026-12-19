@@ -2,10 +2,11 @@
 import { parseArgs } from 'node:util'
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises'
 import { watch } from 'node:fs'
-import { resolve, join } from 'node:path'
+import { resolve, join, dirname } from 'node:path'
 import { authoringStateSchema, type AuthoringState, type AuthoringResource } from '@loom-studio/shared'
 import { loadResourceAuthoring, writeResourceAuthoring } from './resource-authoring.js'
 import { buildPromptResourceFile, unpackPromptResourceFile } from './artifact-codec.js'
+import { parseSimpleStateYaml } from './state-authoring.js'
 
 type Snapshot = { resource: AuthoringResource; version: number; digest: string }
 class CommandError extends Error { constructor(message: string, readonly exitCode = 1) { super(message) } }
@@ -15,6 +16,8 @@ const USAGE = [
   '  loom-author check <directory...> [--json]',
   '  loom-author build <directory> --out <file.json> [--json]',
   '  loom-author unpack <file.json> --out <directory> [--id <resourceId>] [--json]',
+  '  loom-author state-check <state.yaml...> [--json]',
+  '  loom-author state-build <state.yaml> --out <file.json> [--json]',
   '  loom-author export <directory> --resource <ID> --endpoint <url> [--json]',
   '  loom-author diff <directory...> [--endpoint <url>] [--json]',
   '  loom-author apply <directory...> [--endpoint <url>] [--create] [--json]',
@@ -38,7 +41,7 @@ const output = (value: unknown) => process.stdout.write(`${JSON.stringify(value,
 function exitCode(error: unknown): number {
   return error instanceof CommandError
     ? error.exitCode
-    : (error instanceof Error && (error.name === 'ZodError' || /resource\.yaml|composition\.xml|frontmatter|authoring|prompt resource|invalid json|destination must be empty/i.test(error.message)))
+    : (error instanceof Error && (error.name === 'ZodError' || /resource\.yaml|macros\.yaml|state\.yaml|composition\.xml|frontmatter|authoring|prompt resource|invalid json|destination must be empty/i.test(error.message)))
       ? 2
       : 1
 }
@@ -89,8 +92,40 @@ async function main() {
     process.stdout.write(`${USAGE}\n`)
     return
   }
-  if (!['check', 'build', 'unpack', 'export', 'diff', 'apply', 'watch'].includes(command ?? '') || !paths.length) {
+  if (!['check', 'build', 'unpack', 'state-check', 'state-build', 'export', 'diff', 'apply', 'watch'].includes(command ?? '') || !paths.length) {
     throw new CommandError(USAGE, 2)
+  }
+  if (command === 'state-check') {
+    for (const file of paths) {
+      const resolved = resolve(file)
+      const compiled = parseSimpleStateYaml(await readFile(resolved, 'utf8'), resolved)
+      output({
+        file: resolved,
+        valid: true,
+        variables: compiled.timelineStateBindings.length,
+        entityTypes: compiled.entityTypes?.length ?? 0,
+        entities: compiled.entities?.length ?? 0,
+      })
+    }
+    return
+  }
+  if (command === 'state-build') {
+    if (paths.length !== 1 || !values.out) throw new CommandError('state-build requires one state.yaml file and --out <file.json>', 2)
+    const inputFile = resolve(paths[0]!)
+    const outputFile = resolve(values.out)
+    const compiled = parseSimpleStateYaml(await readFile(inputFile, 'utf8'), inputFile)
+    await mkdir(dirname(outputFile), { recursive: true })
+    const tempFile = `${outputFile}.tmp-${process.pid}-${Date.now()}`
+    await writeFile(tempFile, JSON.stringify(compiled, null, 2) + '\n', 'utf8')
+    await rename(tempFile, outputFile)
+    output({
+      input: inputFile,
+      out: outputFile,
+      variables: compiled.timelineStateBindings.length,
+      entityTypes: compiled.entityTypes?.length ?? 0,
+      entities: compiled.entities?.length ?? 0,
+    })
+    return
   }
   if (command === 'build') {
     if (paths.length !== 1 || !values.out) throw new CommandError('build requires one source directory and --out <file.json>', 2)

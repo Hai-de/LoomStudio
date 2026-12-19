@@ -5,7 +5,7 @@ import { listScriptTextTransformRules } from '../scripts/script-text-resources.j
 import type { DocumentRecord, DocumentStore, DocumentTransaction } from '@loom-studio/kernel/document-store'
 import type { NarrativeTimeline } from '../data/index.js'
 import type { JsonObject, JsonValue } from '@loom-studio/shared'
-import { normalizeMacroOptions } from '@loom-studio/shared'
+import { normalizeMacroDefaultLabels, normalizeMacroOptions } from '@loom-studio/shared'
 import { extensionInstallationId } from '@loom-studio/extension-sdk'
 import type { ApplicationRuntimeContext } from '../foundation/application-context.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
@@ -373,6 +373,7 @@ export function createCardsRuntimeMethods(ctx: CardsRuntimeContext) {
             lore: normalizeLore(input.lore),
             ...(input.macros !== undefined ? { macros: normalizeMacros(input.macros, 'Card') } : {}),
             ...(input.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(input.macroOptions) } : {}),
+            ...(input.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(input.macroDefaultLabels) } : {}),
             createdAt: timestamp,
             updatedAt: timestamp,
           },
@@ -609,6 +610,7 @@ export function createCardsRuntimeMethods(ctx: CardsRuntimeContext) {
             ...(input.timelineStateBindings !== undefined ? { timelineStateBindings: structuredClone(input.timelineStateBindings) } : {}),
             ...(input.macros !== undefined ? { macros: normalizeMacros(input.macros, 'Card') } : {}),
             ...(input.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(input.macroOptions) } : {}),
+            ...(input.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(input.macroDefaultLabels) } : {}),
             updatedAt: ctx.now(),
           }),
         })

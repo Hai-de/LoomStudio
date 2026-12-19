@@ -55,7 +55,7 @@ import {
   requireDocumentParticipant,
 } from './context.js'
 import { normalizeMacros } from '../cards/card.js'
-import { normalizeMacroOptions, canPlacePromptNode, promptAnchorOutput } from '@loom-studio/shared'
+import { normalizeMacroDefaultLabels, normalizeMacroOptions, canPlacePromptNode, promptAnchorOutput } from '@loom-studio/shared'
 import { parseLoomScriptSource } from '../scripts/loom-script-codec.js'
 import type { LoomScriptAttachmentArtifact, LoomScriptContent, LoomScriptMountContent } from '../scripts/loom-script-contracts.js'
 import { allocateImportedTextResourceIds, importedTextResourceReferences, prepareTextTransformScript, rebaseScriptTextResourceReferences, remapImportedTextUses, writePreparedTextTransformScript } from '../scripts/script-text-resources.js'
@@ -102,7 +102,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
         const resourceTx = ctx.promptResources.transaction(dataTx)
         const resource = resourceTx.createResource(toStoredResourceInput({ content }))
         if (content.resourceKind === 'preset') {
-          for (const [orderIndex, definition] of ctx.agentTools.list().entries()) {
+          for (const [orderIndex, definition] of ctx.agentTools.list().filter(tool => tool.id.startsWith('official/')).entries()) {
             resourceTx.addPresetToolMount({
               presetResourceId: resource.id,
               toolId: definition.id,
@@ -281,6 +281,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
         ...(artifact.resourceKind === 'preset' ? { historyPolicy: 'persistent' as const } : {}),
         ...(artifact.macros !== undefined ? { macros: normalizeMacros(artifact.macros, 'Preset') } : {}),
         ...(artifact.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(artifact.macroOptions) } : {}),
+        ...(artifact.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(artifact.macroDefaultLabels) } : {}),
         ...(artifact.useCardLore !== undefined ? { useCardLore: artifact.useCardLore } : {}),
         ...(artifact.useCardText !== undefined ? { useCardText: artifact.useCardText } : {}),
         ...(artifact.useGlobalLore !== undefined ? { useGlobalLore: artifact.useGlobalLore } : {}),
@@ -303,6 +304,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
           ...(resource.metadata ? { metadata: structuredClone(resource.metadata) } : {}),
           ...(resource.macros !== undefined ? { macros: structuredClone(resource.macros) } : {}),
           ...(resource.macroOptions !== undefined ? { macroOptions: structuredClone(resource.macroOptions) } : {}),
+          ...(resource.macroDefaultLabels !== undefined ? { macroDefaultLabels: structuredClone(resource.macroDefaultLabels) } : {}),
           ...(resource.useCardLore !== undefined ? { useCardLore: resource.useCardLore } : {}),
           ...(resource.useCardText !== undefined ? { useCardText: resource.useCardText } : {}),
           ...(resource.useGlobalLore !== undefined ? { useGlobalLore: resource.useGlobalLore } : {}),
@@ -421,6 +423,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
               ...current.metadata,
               macros,
               ...(input.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(input.macroOptions) } : {}),
+              ...(input.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(input.macroDefaultLabels) } : {}),
             },
           },
         }],

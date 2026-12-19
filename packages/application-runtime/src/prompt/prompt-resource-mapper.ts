@@ -7,7 +7,7 @@ import type {
   PromptResourceTreeNode as StoredPromptResourceTreeNode,
 } from '../data/index.js'
 import type { JsonObject } from '@loom-studio/shared'
-import { stripPromptAuthorDepth, normalizeMacroOptions, canPlacePromptNode, promptAnchorOutput } from '@loom-studio/shared'
+import { stripPromptAuthorDepth, normalizeMacroDefaultLabels, normalizeMacroOptions, canPlacePromptNode, promptAnchorOutput } from '@loom-studio/shared'
 import type { PromptResourceContent, PromptResourceNode, PromptResourceKind } from './prompt-resource-types.js'
 import { normalizeMacros } from '../cards/card.js'
 
@@ -63,6 +63,7 @@ export function toStoredResourceInput(input: {
   if (input.content.sourceArtifactRef !== undefined) metadata.sourceArtifactRef = input.content.sourceArtifactRef
   if (input.content.macros !== undefined) metadata.macros = normalizeMacros(input.content.macros, 'Preset')
   if (input.content.macroOptions !== undefined) metadata.macroOptions = normalizeMacroOptions(input.content.macroOptions)
+  if (input.content.macroDefaultLabels !== undefined) metadata.macroDefaultLabels = normalizeMacroDefaultLabels(input.content.macroDefaultLabels)
   return {
     ...(input.id ? { id: input.id } : {}),
     resourceKind: input.content.resourceKind,
@@ -115,6 +116,7 @@ export function fromStoredResource(resource: StoredPromptResource): PromptResour
     ...(metadata.sourceArtifactRef ? { sourceArtifactRef: metadata.sourceArtifactRef } : {}),
     ...(metadata.macros ? { macros: normalizeMacros(metadata.macros, 'Preset') } : {}),
     ...(metadata.macroOptions ? { macroOptions: normalizeMacroOptions(metadata.macroOptions) } : {}),
+    ...(metadata.macroDefaultLabels ? { macroDefaultLabels: normalizeMacroDefaultLabels(metadata.macroDefaultLabels) } : {}),
     createdAt: resource.createdAt,
     updatedAt: resource.updatedAt,
     id: resource.id,

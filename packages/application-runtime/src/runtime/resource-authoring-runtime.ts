@@ -1,6 +1,6 @@
 import { resolvePackageIcon, assertPackageDependencyRevisions } from '../extensions/package-dependency.js'
 import { createHash } from 'node:crypto'
-import { authoringApplySchema, authoringResourceSchema, toolReferenceSchema, type AuthoringApplyInput, type AuthoringResource, type AuthoringNode, type JsonObject } from '@loom-studio/shared'
+import { authoringApplySchema, authoringResourceSchema, normalizeMacroDefaultLabels, toolReferenceSchema, type AuthoringApplyInput, type AuthoringResource, type AuthoringNode, type JsonObject } from '@loom-studio/shared'
 import type { PromptResource } from '../data/index.js'
 import type { ApplicationRuntimeContext } from '../foundation/application-context.js'
 import { readDocument } from '../foundation/document-store.js'
@@ -16,7 +16,7 @@ import { isPromptActivation } from '../prompt/prompt-activation.js'
 import { resolveAgentToolReference, assertToolReferenceRevisions, type ResolvedAgentToolReference } from '../extensions/tool-reference.js'
 
 type Context = Pick<ApplicationRuntimeContext, 'dataEngine' | 'promptResources' | 'agentTools' | 'documents' | 'validatePackageAsset'>
-const fields = ['macros', 'macroOptions', 'useCardLore', 'useGlobalLore', 'useCardText', 'useGlobalText'] as const
+const fields = ['macros', 'macroOptions', 'macroDefaultLabels', 'useCardLore', 'useGlobalLore', 'useCardText', 'useGlobalText'] as const
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (value !== null && typeof value === 'object') return `{${Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`
@@ -98,6 +98,7 @@ export function createResourceAuthoringRuntimeMethods(ctx: Context): {
       if (item.resource.resourceKind === 'lore' && (item.resource.loreMounts?.length || item.resource.toolMounts?.length)) throw new Error('Only presets can own mounts')
       const resource: AuthoringResource = { ...item.resource, ...(item.resource.resourceKind === 'preset' ? { loreMounts: item.resource.loreMounts ?? [], toolMounts: item.resource.toolMounts ?? [] } : {}) }
       if (resource.macros !== undefined) resource.macros = normalizeMacros(resource.macros, 'Preset')
+      if (resource.macroDefaultLabels !== undefined) resource.macroDefaultLabels = normalizeMacroDefaultLabels(resource.macroDefaultLabels)
       const { loreMounts: _loreMounts, toolMounts: _toolMounts, ...artifactBody } = resource
       const artifact = normalizePromptResourceArtifact({ ...artifactBody, format: 'loom.promptResource', schemaVersion: 2 })
       toStoredNode(artifact.rootNode) // Reuse domain validation without rewriting legacy extra metadata.

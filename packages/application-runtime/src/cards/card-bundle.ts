@@ -371,6 +371,7 @@ export async function exportCardArtifact(input: {
     ...(resource.metadata ? { metadata: resource.metadata } : {}),
     ...(resource.macros !== undefined ? { macros: resource.macros } : {}),
     ...(resource.macroOptions !== undefined ? { macroOptions: resource.macroOptions } : {}),
+    ...(resource.macroDefaultLabels !== undefined ? { macroDefaultLabels: resource.macroDefaultLabels } : {}),
     ...(resource.useCardLore !== undefined ? { useCardLore: resource.useCardLore } : {}),
     ...(resource.useCardText !== undefined ? { useCardText: resource.useCardText } : {}),
     ...(resource.useGlobalLore !== undefined ? { useGlobalLore: resource.useGlobalLore } : {}),

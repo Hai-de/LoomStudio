@@ -374,36 +374,45 @@ export function createStudioPanels(input: {
           version: card.version,
           macros: card.macros ?? {},
           macroOptions: card.macroOptions,
+          macroDefaultLabels: card.macroDefaultLabels,
           onSave: async input => {
             const updated = await state.updateCardMacros({
               cardId: card.id,
               macros: input.macros,
               macroOptions: input.macroOptions,
+              macroDefaultLabels: input.macroDefaultLabels,
             })
-            return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions }
+            return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions, macroDefaultLabels: input.macroDefaultLabels }
           }
         })
       }
-      
-      const boundIds = new Set(currentCard?.promptResourceIds ?? [])
-      if (activePresetId) boundIds.add(activePresetId)
-      
-      const globalMountIds = new Set(state.loreMounts.filter(m => m.source.id === 'global').map(m => m.loreResourceId))
+
+      const presetIds = new Set<string>()
+      for (const id of currentCard?.promptResourceIds ?? []) presetIds.add(id)
+      if (activePresetId) presetIds.add(activePresetId)
 
       for (const resource of state.promptResources) {
-        if (boundIds.has(resource.id) || globalMountIds.has(resource.id)) {
+        if (resource.resourceKind !== 'preset') continue
+        const isExternalPreset = resource.origin?.kind === 'extension-package' || resource.origin?.kind === 'builtin'
+        if (presetIds.has(resource.id) || !isExternalPreset) {
           sources.push({
             id: resource.id,
-            kind: resource.resourceKind === 'preset' ? 'preset' : 'workspace',
-            sourceGroup: resource.origin?.kind === 'extension-package' || resource.origin?.kind === 'builtin' ? 'extension' : 'personal',
+            kind: 'preset',
+            sourceGroup: isExternalPreset ? 'extension' : 'personal',
             label: resource.rootNode.label,
             version: resource.version,
-            readonly: resource.origin?.kind === 'extension-package' || resource.origin?.kind === 'builtin',
+            readonly: isExternalPreset,
+            ...(isExternalPreset ? {
+              onDuplicateToPersonal: async () => {
+                await state.duplicatePromptResource(resource.id)
+              },
+            } : {}),
             macros: resource.macros ?? {},
             macroOptions: resource.macroOptions,
+            macroDefaultLabels: resource.macroDefaultLabels,
             onSave: async input => {
               const updated = await state.updatePresetMacros(resource.id, input)
-              return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions }
+              return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions, macroDefaultLabels: input.macroDefaultLabels }
             }
           })
         }

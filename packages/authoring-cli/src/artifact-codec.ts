@@ -93,6 +93,7 @@ export function unpackPromptResourceArtifact(input: unknown, options: UnpackProm
     ...(metadata !== undefined ? { metadata } : {}),
     ...(input.macros !== undefined ? { macros: input.macros } : {}),
     ...(input.macroOptions !== undefined ? { macroOptions: input.macroOptions } : {}),
+    ...(input.macroDefaultLabels !== undefined ? { macroDefaultLabels: input.macroDefaultLabels } : {}),
     ...(input.useCardLore !== undefined ? { useCardLore: input.useCardLore } : {}),
     ...(input.useGlobalLore !== undefined ? { useGlobalLore: input.useGlobalLore } : {}),
     ...(input.useCardText !== undefined ? { useCardText: input.useCardText } : {}),

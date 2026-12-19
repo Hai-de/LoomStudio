@@ -537,7 +537,7 @@ export type GetStateSnapshotResult = {
 
 export type ApplyStateMutationInput = {
   target: StateTarget
-  expectedRevisionId: string
+  expectedRevisionId?: string
   operations: StateMutationOperation[]
   idempotencyKey?: string
 }
@@ -560,7 +560,7 @@ export type TimelineStateTemplateDraft = {
   kind: 'timeline-template'
   templateVersion: number
   schema: JsonObject
-  initial: JsonObject
+  initial: JsonValue
   componentKey?: string
   targetEntityTypeIds?: string[]
   label?: string
@@ -739,6 +739,7 @@ export type CreateNarrativeTimelineInput = {
   title?: string
   openingId?: string
   openingContent?: string
+  macroSelections?: import('@loom-studio/shared').MacroSelectionMap
 }
 
 export type CreateNarrativeTimelineResult = {
@@ -1189,6 +1190,7 @@ export type CreateCardInput = {
   media?: CardMediaRefs
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
 }
 
 export type CreateCardResult = {
@@ -1284,6 +1286,7 @@ export type UpdateCardInput = {
   timelineStateBindings?: TimelineStateBinding[]
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
 }
 
 export type UpdateCardResult = {
@@ -1729,6 +1732,7 @@ export type UpdatePromptResourceMacrosInput = {
   expectedVersion?: number
   macros: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
 }
 
 export type UpdatePromptResourceMacrosResult = {
@@ -2054,6 +2058,7 @@ export type CardSourceContent = CardFrameworkFields & {
   lore: LoreContent
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
   createdAt: string
   updatedAt: string
 }

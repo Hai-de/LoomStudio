@@ -185,7 +185,7 @@ function MacroInspectionEntryDetail(props: { entry: MacroInspection['entries'][n
                 type="radio"
                 onChange={() => panel.onSelectSource(entry.name, { sourceId: candidate.sourceId, ...(candidate.optionId ? { optionId: candidate.optionId } : {}) })}
               /> : <span aria-hidden="true" className={styles.sourceMarker}>{macroSelectionMatches(selected, candidate) ? '●' : '○'}</span>}
-              <span>{candidate.optionLabel ?? candidate.sourceLabel}</span>
+              <span>{candidate.optionLabel ?? (candidate.defaultLabel ? `${candidate.defaultLabel}（默认）` : candidate.sourceLabel)}</span>
               <small>{candidate.sourceKind}</small>
               {candidate.value !== undefined ? <code>{candidate.value}</code> : null}
               {candidate.error ? <em>{candidate.error}</em> : null}

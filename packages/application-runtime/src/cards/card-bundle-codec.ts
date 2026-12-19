@@ -3,7 +3,7 @@ import type { PromptResourceKind, PromptResourceContent, PromptResourceArtifact,
 import { parseCardFrameworkFields } from './card-framework.js'
 import { isLoomScriptFileName, rendererUsagesSchema, textRuleUsagesSchema } from '@loom-studio/shared/loom-scripts'
 import type { JsonObject, JsonValue } from '@loom-studio/shared'
-import { stripPromptAuthorDepth, normalizeMacroOptions, promptResourceDisplayMetadataSchema } from '@loom-studio/shared'
+import { stripPromptAuthorDepth, normalizeMacroDefaultLabels, normalizeMacroOptions, promptResourceDisplayMetadataSchema } from '@loom-studio/shared'
 import { resolveLoomScriptSettings, type LoomScriptSettings } from '@loom-studio/shared/loom-scripts'
 import type { PromptContribution, SourceNode } from '../prompt/prompt-builder.js'
 import { combineActivationGates, isPromptActivation, type PromptActivation } from '../prompt/prompt-activation.js'
@@ -228,7 +228,9 @@ function assertPromptResourceArtifact(value: unknown): asserts value is PromptRe
   if (value.format !== 'loom.promptResource') throw new Error(`Unsupported Prompt Resource artifact format: ${String(value.format)}`)
   if (value.schemaVersion !== 2) throw new Error(`Unsupported Prompt Resource artifact schemaVersion: ${String(value.schemaVersion)}`)
   if (!isPromptResourceKind(value.resourceKind)) throw new Error(`Invalid Prompt Resource kind: ${String(value.resourceKind)}`)
+  if (value.macros !== undefined) validateBundleMacros(value.macros)
   if (value.macroOptions !== undefined) normalizeMacroOptions(value.macroOptions)
+  if (value.macroDefaultLabels !== undefined) normalizeMacroDefaultLabels(value.macroDefaultLabels)
   if (value.useCardLore !== undefined && typeof value.useCardLore !== 'boolean') throw new Error('Invalid Preset card Lore selection')
   if (value.useCardText !== undefined && typeof value.useCardText !== 'boolean') throw new Error('Invalid Preset card text selection')
   if (value.useGlobalLore !== undefined && typeof value.useGlobalLore !== 'boolean') throw new Error('Invalid Preset global Lore selection')
@@ -281,7 +283,7 @@ export function assertCardBundleArtifact(value: unknown): asserts value is CardB
   if (value.contextAssetSettings !== undefined) {
     if (!isObject(value.contextAssetSettings)) throw new Error('Card bundle contextAssetSettings must be an object')
     const rootIds = new Set(value.contextAssets.map(node => (node as JsonObject).id))
-    const settingKeys = new Set(['metadata', 'macros', 'macroOptions', 'useCardLore', 'useGlobalLore', 'useCardText', 'useGlobalText', 'historyPolicy', 'textUses'])
+    const settingKeys = new Set(['metadata', 'macros', 'macroOptions', 'macroDefaultLabels', 'useCardLore', 'useGlobalLore', 'useCardText', 'useGlobalText', 'historyPolicy', 'textUses'])
     for (const [rootId, settings] of Object.entries(value.contextAssetSettings)) {
       if (!rootIds.has(rootId) || !isObject(settings) || Object.keys(settings).some(key => !settingKeys.has(key))) {
         throw new Error(`Invalid Card context asset settings: ${rootId}`)
@@ -290,6 +292,7 @@ export function assertCardBundleArtifact(value: unknown): asserts value is CardB
       assertTextUses(settings.textUses)
       if (settings.macros !== undefined) validateBundleMacros(settings.macros)
       if (settings.macroOptions !== undefined) normalizeMacroOptions(settings.macroOptions)
+      if (settings.macroDefaultLabels !== undefined) normalizeMacroDefaultLabels(settings.macroDefaultLabels)
       for (const key of ['useCardLore', 'useGlobalLore', 'useCardText', 'useGlobalText']) {
         if (settings[key] !== undefined && typeof settings[key] !== 'boolean') {
           throw new Error(`Invalid Card context asset ${key}: ${rootId}`)
@@ -550,6 +553,7 @@ function assertCardBundleCard(value: unknown): asserts value is CardBundleArtifa
   assertOptionalString(value.cardVersion, 'Card bundle card.cardVersion')
   if (value.macros !== undefined) validateBundleMacros(value.macros)
   if (value.macroOptions !== undefined) normalizeMacroOptions(value.macroOptions)
+  if (value.macroDefaultLabels !== undefined) normalizeMacroDefaultLabels(value.macroDefaultLabels)
   if (value.extensionAdoptions !== undefined) parseCardExtensionAdoptions(value.extensionAdoptions)
   if (value.stateContributionIds !== undefined
     && (!Array.isArray(value.stateContributionIds) || !value.stateContributionIds.every(id => typeof id === 'string' && id.trim().length > 0))) {

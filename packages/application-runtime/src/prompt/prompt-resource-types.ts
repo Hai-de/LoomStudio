@@ -33,6 +33,7 @@ export type PromptResourceContent = {
   sourceArtifactRef?: CardBundleSourceArtifactRef
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
   createdAt: string
   updatedAt: string
 }
@@ -45,6 +46,7 @@ export type PromptResourceArtifact = {
   rootNode: PromptResourceNode
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
   useCardLore?: boolean
   useCardText?: boolean
   useGlobalLore?: boolean

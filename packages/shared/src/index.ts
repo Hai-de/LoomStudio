@@ -49,8 +49,15 @@ export type {
   TimelineComponentMount,
   TimelineStateBinding,
 } from './state-contribution.js'
+export {
+  compileSimpleStateRule,
+  compileSimpleStateToCardConfig,
+  decompileSchemaToSimpleRule,
+} from './state-simple-schema.js'
+export type { SimpleStateConfig, SimpleStateRuleValue } from './state-simple-schema.js'
 export type {
   MacroCandidate,
+  MacroDefaultLabels,
   MacroInspection,
   MacroInspectionEntry,
   MacroProviderContext,
@@ -75,11 +82,13 @@ export {
   cloneVariableSnapshot,
   cloneVariableRenderTrace,
   createVariableRenderContext,
+  extractReferencedMacroNames,
   isJsonScalar,
   isValidMacroName,
   isReservedMacroName,
   macroNamePattern,
   macroSelectionMatches,
+  normalizeMacroDefaultLabels,
   normalizeMacroOptions,
   normalizeMacroSelections,
   renderVariableMacros,

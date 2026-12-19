@@ -311,7 +311,6 @@ export function useCards(input: UseCardsInput) {
     stateEntityTypes: NonNullable<Card['stateEntityTypes']>
     timelineStateEntities: NonNullable<Card['timelineStateEntities']>
     timelineComponentMounts: NonNullable<Card['timelineComponentMounts']>
-    stateContributionIds: NonNullable<Card['stateContributionIds']>
     timelineStateBindings: NonNullable<Card['timelineStateBindings']>
   }) {
     const previous = readCachedCard(config.cardId)
@@ -324,7 +323,6 @@ export function useCards(input: UseCardsInput) {
         stateEntityTypes: previous.stateEntityTypes ?? [],
         timelineStateEntities: previous.timelineStateEntities ?? [],
         timelineComponentMounts: previous.timelineComponentMounts ?? [],
-        stateContributionIds: previous.stateContributionIds ?? [],
         timelineStateBindings: previous.timelineStateBindings ?? [],
       }
       const { expectedVersion: _v, ...nextConfig } = config
@@ -385,30 +383,48 @@ export function useCards(input: UseCardsInput) {
     expectedVersion?: number
     macros: Record<string, string>
     macroOptions?: import('@loom-studio/shared').MacroOptions
+    macroDefaultLabels?: import('@loom-studio/shared').MacroDefaultLabels
   }) {
     const previous = readCachedCard(config.cardId)
     const result = await input.api.cards.update(config)
     if (previous) {
       const prevMacros = { ...(previous.macros ?? {}) }
       const prevMacroOptions = previous.macroOptions
+      const prevMacroDefaultLabels = previous.macroDefaultLabels
       const nextMacros = { ...config.macros }
       const nextMacroOptions = config.macroOptions
+      const nextMacroDefaultLabels = config.macroDefaultLabels
       recordCardEdit({
         id: result.mutation.changesetId,
         label: input.t('history.card.update'),
         anchor: { documentId: config.cardId },
         undo: async () => {
-          const restored = await input.api.cards.update({ cardId: config.cardId, macros: prevMacros, macroOptions: prevMacroOptions })
+          const restored = await input.api.cards.update({
+            cardId: config.cardId,
+            macros: prevMacros,
+            macroOptions: prevMacroOptions,
+            ...(prevMacroDefaultLabels !== undefined ? { macroDefaultLabels: prevMacroDefaultLabels } : {}),
+          })
           applyUpdatedCard(restored.card)
         },
         redo: async () => {
-          const reapplied = await input.api.cards.update({ cardId: config.cardId, macros: nextMacros, macroOptions: nextMacroOptions })
+          const reapplied = await input.api.cards.update({
+            cardId: config.cardId,
+            macros: nextMacros,
+            macroOptions: nextMacroOptions,
+            ...(nextMacroDefaultLabels !== undefined ? { macroDefaultLabels: nextMacroDefaultLabels } : {}),
+          })
           applyUpdatedCard(reapplied.card)
         },
       })
     }
     applyUpdatedCard(result.card)
-    return { version: result.card.version, macros: result.card.macros ?? {}, macroOptions: result.card.macroOptions }
+    return {
+      version: result.card.version,
+      macros: result.card.macros ?? {},
+      macroOptions: result.card.macroOptions,
+      macroDefaultLabels: result.card.macroDefaultLabels,
+    }
   }
 
   async function deleteCards(
