@@ -160,7 +160,7 @@ export function PresetModelQuickPicker(props: PresetModelQuickPickerProps) {
               ) : (
                 <Bot size={16} />
               )}
-              <span>{currentModel?.modelId ?? props.t('agent.profile.selectModel')}</span>
+              <span>{currentModel?.modelId ?? (props.defaultModel?.modelId ? props.t('agent.model.followDefault', { model: props.defaultModel.modelId }) : props.t('agent.profile.selectModel'))}</span>
             </button>
           ) : (
             <button
@@ -180,21 +180,34 @@ export function PresetModelQuickPicker(props: PresetModelQuickPickerProps) {
 
         <DropdownMenuContent
           side="bottom"
-          align="end"
+          align={props.variant === 'inline' ? 'start' : 'end'}
           sideOffset={6}
+          collisionBoundary={props.variant === 'inline' ? [] : undefined}
           className={styles.popoverContent}
           data-loom-component="preset-model-quick-popover"
         >
           <header className={styles.popoverHeader}>
             <h2 className={styles.popoverTitle}>{props.t('preset.modelPicker.title')}</h2>
-            <button
-              type="button"
-              className={styles.closeButton}
-              onClick={() => setOpen(false)}
-              aria-label={props.t('agent.close')}
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
+            <div className={styles.popoverHeaderActions}>
+              {currentModel ? (
+                <button
+                  type="button"
+                  className={styles.unbindLink}
+                  disabled={pending}
+                  onClick={() => void handleUnbind()}
+                >
+                  {props.t('agent.model.unbind')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={styles.closeButton}
+                onClick={() => setOpen(false)}
+                aria-label={props.t('agent.close')}
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
           </header>
 
           <div className={styles.pickerContainer}>
@@ -248,30 +261,6 @@ export function PresetModelQuickPicker(props: PresetModelQuickPickerProps) {
 
             {/* 2. 主列表 */}
             <section className={styles.master}>
-              {currentModel && (
-                <div className={styles.currentBar}>
-                  <div className={styles.currentInfo}>
-                    <span className={styles.currentLabel}>{props.t('preset.modelPicker.current')}</span>
-                    <span className={styles.currentIcon}>
-                      {brand ? (
-                        <ModelBrandIcon brand={brand} fallback={<Bot size={13} />} />
-                      ) : (
-                        <Bot size={13} />
-                      )}
-                    </span>
-                    <strong className={styles.currentText}>{currentModelLabel}</strong>
-                  </div>
-                  <button
-                    type="button"
-                    className={styles.unbindLink}
-                    disabled={pending}
-                    onClick={() => void handleUnbind()}
-                  >
-                    {props.t('agent.model.unbind')}
-                  </button>
-                </div>
-              )}
-
               <div className={styles.searchHeader}>
                 <SearchField
                   autoFocus

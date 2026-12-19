@@ -7,8 +7,17 @@
 }
 
 .actions {
+  align-items: center;
   display: flex;
   gap: 4px;
+}
+
+.actionDivider {
+  background: var(--loom-color-divider);
+  flex-shrink: 0;
+  height: 16px;
+  margin-inline: 4px;
+  width: 1px;
 }
 
 .tokenResults {

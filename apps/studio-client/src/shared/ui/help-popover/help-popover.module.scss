@@ -1,3 +1,5 @@
+@use '@/styles/abstracts' as *;
+
 .trigger {
   display: inline-flex;
   align-items: center;
@@ -144,7 +146,7 @@
   animation: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@include reduced-motion {
   :global(html:not([data-loom-motion='full'])) .popover {
     animation: none;
   }

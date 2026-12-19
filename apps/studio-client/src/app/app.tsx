@@ -73,6 +73,9 @@ import { useAppearanceStore } from '../shared/studio-shell/appearance-store.js'
 import { formatEntityReference, type GlobalSearchHit } from '@loom-studio/shared'
 import { useGlobalSearchStore } from '../features/global-search/model/global-search-store.js'
 import { GlobalSearchOverlay } from '../features/global-search/ui/global-search-overlay.js'
+import type { QuickSwitchContext } from '../features/global-search/model/quick-switch-model.js'
+import { useResourceFrecencyStore } from '../features/global-search/model/resource-frecency-store.js'
+import type { PromptResource } from '../entities/index.js'
 import { findNodeById } from '../shared/ui/file-tree/file-tree-model.js'
 import { applyEffectiveMotion, initializeMotionPreference, useEffectiveMotion } from '../shared/hooks/use-motion-preference.js'
 import { useThemeRuntime } from '../features/themes/model/use-theme-runtime.js'
@@ -218,19 +221,68 @@ export function App(props: {
   const [dashboardOpen, setDashboardOpen] = useState(false)
   const [dashboardVisited, setDashboardVisited] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [quickSwitch, setQuickSwitch] = useState<QuickSwitchContext>()
   const [searchMatch, setSearchMatch] = useState<ResourceSearchReveal>()
   const [recentSearch, setRecentSearch] = useState<{ endpoint: string; items: GlobalSearchHit[] }>({ endpoint: state.endpoint, items: [] })
   const [sideDraftPresetId, setSideDraftPresetId] = useState<string>()
+  const [presetConfigureRequest, setPresetConfigureRequest] = useState<{ presetId: string; requestId: number }>()
+  const openQuickSwitch = useCallback((kind: 'lore' | 'preset', currentResourceId?: string) => {
+    setQuickSwitch({ kind, currentResourceId })
+    setSearchOpen(true)
+  }, [])
+  const selectQuickResource = useCallback((resource: PromptResource) => {
+    setSearchOpen(false)
+    useResourceFrecencyStore.getState().recordVisit(state.endpoint, resource.id)
+    if (resource.resourceKind === 'preset') {
+      uiState.setSelectedPresetId(resource.id)
+      void navigation.openResource('preset', resource.id, resource.rootNode.id)
+    } else {
+      void navigation.openResource('resource', resource.id, resource.rootNode.id)
+    }
+  }, [navigation, state.endpoint, uiState])
+  const createQuickResource = useCallback((kind: 'lore' | 'preset') => {
+    setSearchOpen(false)
+    void (async () => {
+      try {
+        const id = await state.createPromptResource(kind)
+        if (!id) return
+        useResourceFrecencyStore.getState().recordVisit(state.endpoint, id)
+        const created = latestState.current.promptResourceDrafts.find(item => item.id === id)
+        if (kind === 'preset') {
+          uiState.setSelectedPresetId(id)
+          if (created) void navigation.openResource('preset', id, created.rootNode.id)
+          else void navigation.openUri(formatEntityReference({ kind: 'entity', type: 'resource', id }))
+        } else {
+          if (created) void navigation.openResource('resource', id, created.rootNode.id)
+          else void navigation.openUri(formatEntityReference({ kind: 'entity', type: 'resource', id }))
+        }
+      } catch {
+        // operationError reporter handles user notification
+      }
+    })()
+  }, [navigation, state, uiState])
+  const configureQuickPreset = useCallback((resource: PromptResource) => {
+    setSearchOpen(false)
+    useResourceFrecencyStore.getState().recordVisit(state.endpoint, resource.id)
+    uiState.setSelectedPresetId(resource.id)
+    void navigation.openResource('preset', resource.id, resource.rootNode.id)
+    setPresetConfigureRequest(previous => ({ presetId: resource.id, requestId: (previous?.requestId ?? 0) + 1 }))
+  }, [navigation, state.endpoint, uiState])
   useEffect(() => {
     function onSearchShortcut(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.code !== 'KeyK' || event.isComposing) return
       if (!searchOpen && document.querySelector('dialog[open]')) return
       event.preventDefault()
-      setSearchOpen(value => !value)
+      if (searchOpen && !quickSwitch) {
+        setSearchOpen(false)
+      } else {
+        setQuickSwitch(undefined)
+        setSearchOpen(true)
+      }
     }
     window.addEventListener('keydown', onSearchShortcut)
     return () => window.removeEventListener('keydown', onSearchShortcut)
-  }, [searchOpen])
+  }, [searchOpen, quickSwitch])
   async function openSearchResult(hit: GlobalSearchHit, query: string) {
     setSearchOpen(false)
     const target = hit.target
@@ -241,6 +293,7 @@ export function App(props: {
         const resource = await state.refreshPromptResource(target.resourceId)
         if (!isCurrent()) return
         if (!resource || !findNodeById([resource.rootNode], target.nodeId)) throw new Error(state.t('navigation.targetUnavailable'))
+        useResourceFrecencyStore.getState().recordVisit(state.endpoint, target.resourceId)
         if (target.resourceKind === 'preset') uiState.setSelectedPresetId(target.resourceId)
         setSearchMatch(previous => ({ resourceId: target.resourceId, nodeId: target.nodeId, query, requestId: (previous?.requestId ?? 0) + 1 }))
         navigation.setSearchQuery('')
@@ -648,6 +701,8 @@ export function App(props: {
 
   const resourcePanels = StudioResourcePanels({ state, currentCard: extensionCardContext.card, uiState, navigation, assetWorkspaceId,
     globalSearchQuery,
+    presetConfigureRequest,
+    onOpenQuickSwitch: openQuickSwitch,
     searchMatch: !globalSearchQuery.trim() ? undefined : searchMatch?.query === globalSearchQuery ? searchMatch
       : navigation.route.resourceId && navigation.route.assetId ? { resourceId: navigation.route.resourceId, nodeId: navigation.route.assetId, query: globalSearchQuery, requestId: 0 } : undefined })
   const panels = createStudioPanels({ state, onDeleteCards: deleteCards, onRerunOnboarding: () => { resetOnboarding(); setOnboardingComplete(false) }, recentCharacters, openRecentCharacter, extensionCardContext, uiState, navigation, rendererHost, clientExtensions, themeController, clientLogs: props.clientLogs, resourcePanels, assetWorkspaceId, cardsBusy, providerBusy, agentPresetBusy, activePresetId, sourceCardId, sessionBusy, openStateSource, openAgentSession, onTextTransformsChanged, uiScale, setUiScale, backgrounds: clientExtensions.host.backgrounds(), userBackgrounds })
@@ -668,7 +723,7 @@ export function App(props: {
       )}
       headerActions={headerActions}
       onOpenDashboard={() => { setDashboardVisited(true); setDashboardOpen(true) }}
-      onOpenSearch={() => setSearchOpen(true)}
+      onOpenSearch={() => { setQuickSwitch(undefined); setSearchOpen(true) }}
       searchQuery={globalSearchQuery.trim()}
       onClearSearch={() => {
         const { dispatch } = useGlobalSearchStore.getState()
@@ -785,30 +840,21 @@ export function App(props: {
         character: <CharacterPanelHeader t={state.t} />,
         agent: (
           <PresetWorkbenchHeader
-            library={!navigation.route.resourceId && !navigation.route.assetId}
-            resources={state.promptResources}
+            activePresetId={activePresetId}
+            resources={state.promptResourceDrafts}
             selectedResourceId={navigation.route.panel === 'agent' ? navigation.route.resourceId ?? uiState.selectedPresetId : uiState.selectedPresetId}
-            onSelectResource={resourceId => {
-              uiState.setSelectedPresetId(resourceId)
-              const resource = state.promptResources.find(item => item.id === resourceId)
-              if (resource) void navigation.openResource('preset', resourceId, resource.rootNode.id)
-            }}
+            onOpenQuickSwitch={resourceId => openQuickSwitch('preset', resourceId)}
             t={state.t}
             workspaceId={contextWorkspaceId}
           />
         ),
         resource: (
           <ContextWorkbenchHeader
-            resources={state.promptResources}
+            resources={state.promptResourceDrafts}
             selectedResourceId={navigation.route.panel === 'resource' ? navigation.route.resourceId : undefined}
+            onOpenQuickSwitch={resourceId => openQuickSwitch('lore', resourceId)}
             t={state.t}
             workspaceId={contextWorkspaceId}
-            onSelectResource={resourceId => {
-              const target = state.promptResources.find(r => r.id === resourceId)
-              if (target) {
-                void navigation.openResource('resource', target.id, target.rootNode.id)
-              }
-            }}
           />
         ),
       }}
@@ -1067,9 +1113,26 @@ export function App(props: {
       </Suspense></ContentErrorBoundary> : null}
       <GlobalSearchOverlay key={state.endpoint} api={state.api} endpoint={state.endpoint} open={searchOpen} t={state.t}
         currentCardId={appearanceCardId} currentPresetId={activePresetId}
+        quickSwitch={quickSwitch}
+        resources={state.promptResourceDrafts}
+        loreMounts={state.loreMounts}
+        toolMounts={state.presetToolMounts}
+        currentCard={extensionCardContext.card}
+        extensionInstallations={state.extensionInstallations}
+        defaultModel={state.defaultModel}
+        modelProfiles={state.modelProfiles}
+        providerAccounts={state.providerAccounts}
+        onListModels={state.listProviderModels}
+        onCreateModel={state.createModelProfile}
+        onSaveModel={state.updatePresetModel}
+        onReplaceCardResources={state.replaceCardPromptResources}
+        onReplaceLoreMounts={(source, loreResourceIds) => state.replaceLoreMounts(source, loreResourceIds)}
         recent={recentSearch.endpoint === state.endpoint ? recentSearch.items : []}
         onClose={() => setSearchOpen(false)} onOpenPanel={panel => { setSearchOpen(false); void navigation.openPanel(panel) }}
-        onOpenResult={(hit, query) => { void openSearchResult(hit, query) }} />
+        onOpenResult={(hit, query) => { void openSearchResult(hit, query) }}
+        onSelectQuickResource={selectQuickResource}
+        onCreateQuickResource={createQuickResource}
+        onConfigureQuickPreset={configureQuickPreset} />
       <RendererFocusSurface host={rendererHost} scope={{ kind: 'workspace', key: 'workspace' }} />
       </>}
       <NotificationToaster label={state.t('notification.label')} />

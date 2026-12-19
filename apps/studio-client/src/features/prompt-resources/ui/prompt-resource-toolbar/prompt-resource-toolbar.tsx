@@ -1,5 +1,5 @@
 import { t as defaultDialogT } from '../../../../shared/i18n/index.js'
-import { Copy, Link2, Plus, RotateCcw, Save, SquareArrowRightEnter, Trash2 } from 'lucide-react'
+import { BookPlus, Copy, Plus, RotateCcw, Save, SquareArrowRightEnter, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PromptResource } from '../../../../entities/index.js'
 import type { Translator } from '../../../../shared/i18n/index.js'
@@ -13,6 +13,7 @@ import type { ResourceTokenSnapshot } from '../../model/use-resource-token-snaps
 type PromptResourceToolbarProps = {
   leadingActions?: ReactNode
   trailingActions?: ReactNode
+  hideResourceActions?: boolean
   tokenSnapshot?: ResourceTokenSnapshot
   tokenSnapshotIncomplete?: boolean
   resourceKind: PromptResource['resourceKind']
@@ -27,8 +28,6 @@ type PromptResourceToolbarProps = {
   onDuplicate(resourceId: string): Promise<string | undefined>
   onImport(file: File): Promise<string | undefined>
   onSelect(resourceId: string): void
-  onBindResources?(): void
-  bindResourcesLabel?: string
 }
 
 export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
@@ -105,54 +104,51 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
           </button>
           </>
         ) : null}
-        <button
-          aria-label={props.t('promptResource.create')}
-          title={props.t('promptResource.create')}
-          type="button"
-          onClick={() => void selectResult(props.onCreate(props.resourceKind), props.t('notify.success.created'))}
-        >
-          <Plus aria-hidden="true" />
-        </button>
-        <button
-          aria-label={props.t('promptResource.duplicate')}
-          disabled={!selected}
-          title={props.t('promptResource.duplicate')}
-          type="button"
-          onClick={() => selected && void selectResult(props.onDuplicate(selected.id), props.t('notify.success.created'))}
-        >
-          <Copy aria-hidden="true" />
-        </button>
-        <button
-          aria-label={props.t('promptResource.import')}
-          title={props.t('promptResource.import')}
-          type="button"
-          onClick={() => importInputRef.current?.click()}
-        >
-          <SquareArrowRightEnter aria-hidden="true" />
-        </button>
-        {props.onBindResources ? (
-          <button
-            aria-label={props.bindResourcesLabel ?? props.t('context.cardBindings.action')}
-            title={props.bindResourcesLabel ?? props.t('context.cardBindings.action')}
-            type="button"
-            onClick={props.onBindResources}
-          >
-            <Link2 aria-hidden="true" />
-          </button>
-        ) : null}
-        <button
-          aria-label={props.t('promptResource.delete')}
-          disabled={!selected}
-          title={props.t('promptResource.delete')}
-          type="button"
-          onClick={() => {
-            setError(undefined)
-            setPermanentDelete(false)
-            if (selected) setPendingDelete(selected)
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-        </button>
+        {props.hideResourceActions ? null : (
+          <>
+            {props.leadingActions || props.tokenSnapshot || (selected && props.draftResourceIds.includes(selected.id)) ? (
+              <span aria-hidden="true" className={styles.actionDivider} />
+            ) : null}
+            <button
+              aria-label={props.t('promptResource.create')}
+              title={props.t('promptResource.create')}
+              type="button"
+              onClick={() => void selectResult(props.onCreate(props.resourceKind), props.t('notify.success.created'))}
+            >
+              {props.resourceKind === 'lore' ? <BookPlus aria-hidden="true" /> : <Plus aria-hidden="true" />}
+            </button>
+            <button
+              aria-label={props.t('promptResource.duplicate')}
+              disabled={!selected}
+              title={props.t('promptResource.duplicate')}
+              type="button"
+              onClick={() => selected && void selectResult(props.onDuplicate(selected.id), props.t('notify.success.created'))}
+            >
+              <Copy aria-hidden="true" />
+            </button>
+            <button
+              aria-label={props.t('promptResource.import')}
+              title={props.t('promptResource.import')}
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+            >
+              <SquareArrowRightEnter aria-hidden="true" />
+            </button>
+            <button
+              aria-label={props.t('promptResource.delete')}
+              disabled={!selected}
+              title={props.t('promptResource.delete')}
+              type="button"
+              onClick={() => {
+                setError(undefined)
+                setPermanentDelete(false)
+                if (selected) setPendingDelete(selected)
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+            </button>
+          </>
+        )}
         {props.trailingActions}
       </div>
       {props.tokenSnapshot && (props.tokenSnapshot.summary || props.tokenSnapshot.pending || props.tokenSnapshot.error)
