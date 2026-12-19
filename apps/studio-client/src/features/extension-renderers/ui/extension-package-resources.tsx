@@ -2,11 +2,10 @@ import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useWorkbenchView } from '../../../shared/studio-shell/use-workbench-view.js'
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Dialog, IconButton } from '@loom-studio/ui'
+import { Button, Dialog, IconButton, Tabs } from '@loom-studio/ui'
 import { BookOpen, Braces, Code, ExternalLink, FolderTree, Info, Image, ListOrdered, Palette, Regex, WandSparkles, Wrench } from 'lucide-react'
 import type { ManagedExtensionPackage, PromptResource } from '../../../entities/index.js'
 import type { Translator } from '../../../shared/i18n/index.js'
-import { PanelTabs } from '../../../shared/ui/panel-tabs/index.js'
 import { packageResourceEntries, packageResourceUrl, previewPackageResource, readPackageResource, readPackageResourceSummary, type PackageResourceEntry, type PackageResourceKind } from '../model/package-resource-preview.js'
 import styles from './extension-package-resources.module.scss'
 
@@ -14,7 +13,7 @@ export function ExtensionPackageTabs(props: { overview: ReactNode; resources: Re
   const [selectedTab, setTab] = useWorkbenchView<'overview' | 'resources' | 'settings'>('extension.details', 'overview', ['overview', 'resources', 'settings'])
   const tab = selectedTab === 'settings' && !props.settings ? 'overview' : selectedTab
   return <section data-loom-mobile-tab-scope="" className={styles.tabs}>
-    <PanelTabs activeId={tab} onChange={setTab} ariaLabel={props.t('renderer.packageDetails')}
+    <Tabs activeId={tab} onChange={setTab} ariaLabel={props.t('renderer.packageDetails')}
       items={[{ id: 'overview', label: props.t('renderer.overview') }, { id: 'resources', label: props.t('renderer.resources') },
         ...(props.settings ? [{ id: 'settings' as const, label: props.t('renderer.settings') }] : [])]} />
     <div role="tabpanel" aria-label={props.t(tab === 'overview' ? 'renderer.overview' : tab === 'resources' ? 'renderer.resources' : 'renderer.settings')}>

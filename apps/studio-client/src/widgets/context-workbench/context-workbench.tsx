@@ -9,14 +9,14 @@ import { ArrowLeft, ArrowUpRight, HelpCircle, Library, ScanEye } from 'lucide-re
 import { DEFAULT_ASSET_VIEW_STATE, useStudioLayoutStore } from '../../shared/studio-shell/studio-layout-store.js'
 import { AssetWorkbenchLayout } from '../../shared/ui/asset-workbench-layout/asset-workbench-layout.js'
 import { HelpPopover } from '../../shared/ui/help-popover/index.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
+import { PermanentDeleteOption } from '../../shared/ui/permanent-delete-option/index.js'
 import { normalizeSearchText } from '../../shared/lib/text.js'
 import { readPromptResourceWorkbenchRoot } from '../../features/prompt-resources/model/prompt-resource-view.js'
 import { ContextAssetEditor, ContextAssetExplorer } from '../../features/prompt-resources/ui/context-asset-workbench.js'
 import { findContextAssetNode, findContextAssetPath, findContextAssetByVirtualPath } from '../../features/prompt-resources/model/context-asset-tree.js'
 import { PromptResourceToolbar } from '../../features/prompt-resources/ui/prompt-resource-toolbar/prompt-resource-toolbar.js'
 import { useResourceTokenSnapshot } from '../../features/prompt-resources/model/use-resource-token-snapshot.js'
-import { Dialog, SearchField } from '@loom-studio/ui'
+import { Button, Dialog, SearchField, Tabs } from '@loom-studio/ui'
 import type { Card, ContextAssetNode, PromptResource, LoreMount } from '../../entities/index.js'
 import type { CharacterCardSummary } from '../../features/cards/model/character-card-summary.js'
 import type { Translator } from '../../shared/i18n/index.js'
@@ -338,7 +338,7 @@ export function ContextWorkbench(props: ContextWorkbenchProps) {
       onMobilePaneChange={pane => setAssetPane('resources', props.workspaceId, pane)}
       header={(
         <div className={styles.header}>
-          <PanelTabs
+          <Tabs
             activeId={scopeFilter}
             ariaLabel={props.t('context.authoring.views')}
             items={[
@@ -571,8 +571,8 @@ export function ContextWorkbench(props: ContextWorkbenchProps) {
       dismissible={!deleting}
       onClose={() => setPendingDelete(undefined)}
       actions={<>
-        <button type="button" disabled={deleting} onClick={() => setPendingDelete(undefined)}>{props.t('promptResource.cancel')}</button>
-        <button type="button" disabled={deleting} onClick={async () => {
+        <Button disabled={deleting} onClick={() => setPendingDelete(undefined)}>{props.t('promptResource.cancel')}</Button>
+        <Button variant="danger" disabled={deleting} onClick={async () => {
           if (!pendingDelete) return
           setDeleting(true)
           setDeleteError(undefined)
@@ -584,13 +584,10 @@ export function ContextWorkbench(props: ContextWorkbenchProps) {
           } finally {
             setDeleting(false)
           }
-        }}>{props.t('promptResource.confirmDelete')}</button>
+        }}>{props.t('promptResource.confirmDelete')}</Button>
       </>}
     >
-      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', cursor: 'pointer', marginTop: '4px' }}>
-        <input checked={permanentDelete} disabled={deleting} type="checkbox" onChange={event => setPermanentDelete(event.target.checked)} />
-        <span>直接永久删除（跳过回收站，无法恢复）</span>
-      </label>
+      <PermanentDeleteOption checked={permanentDelete} disabled={deleting} onChange={setPermanentDelete} />
       {deleteError ? <p role="alert">{deleteError}</p> : null}
     </Dialog>
     </>

@@ -1,0 +1,110 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: min(480px, 82vw);
+}
+
+.statusText {
+  margin: 0;
+  font-size: var(--loom-font-size-2);
+  color: var(--loom-color-text-muted);
+}
+
+.errorText {
+  margin: 0;
+  font-size: var(--loom-font-size-2);
+  color: var(--loom-color-danger);
+}
+
+.itemList {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--loom-color-divider);
+}
+
+.itemRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--loom-color-divider);
+  background: transparent;
+
+  &:nth-child(even) {
+    background: var(--loom-color-surface-subtle);
+  }
+}
+
+.itemHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.itemIcon {
+  color: var(--loom-color-text-subtle);
+}
+
+.itemName {
+  font-size: var(--loom-font-size-3);
+  color: var(--loom-color-text);
+}
+
+.kindBadge {
+  font-size: var(--loom-font-size-1);
+  padding: 1px 6px;
+  border-radius: var(--loom-radius-control);
+  background: var(--loom-color-surface-muted);
+  color: var(--loom-color-text-muted);
+}
+
+.modifiedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--loom-font-size-1);
+  padding: 1px 6px;
+  border-radius: var(--loom-radius-control);
+  color: var(--loom-color-warning);
+  background: var(--loom-color-warning-background);
+}
+
+.itemSummary {
+  font-size: var(--loom-font-size-2);
+  color: var(--loom-color-text-muted);
+  padding-left: 21px;
+}
+
+.overwriteNotice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--loom-radius-panel);
+  background: var(--loom-color-warning-background);
+  border: 1px solid color-mix(in srgb, var(--loom-color-warning) 35%, transparent);
+}
+
+.overwriteHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--loom-font-size-2);
+  color: var(--loom-color-text);
+}
+
+.overwriteIcon {
+  color: var(--loom-color-warning);
+  flex-shrink: 0;
+}
+
+.overwriteLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--loom-font-size-2);
+  color: var(--loom-color-text-muted);
+  cursor: pointer;
+}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCardResourceDirectoryData, useCardScriptSource, type CardResourceDirectoryApi } from '../../features/cards/model/use-card-resource-directory-data.js'
 import { createId, type MacroDefaultLabels, type MacroOption, type MacroOptions } from '@loom-studio/shared'
 import { TextInput } from '@loom-studio/ui'
 import { ArrowLeft, BookOpen, Braces, FileText, Folder, Image, Link2, Plus, Regex, ScrollText, Trash2 } from 'lucide-react'
@@ -25,7 +25,7 @@ type Location = CardResourceLocation
 
 export function CardResourceDirectory(props: {
   cardId: string
-  api: Pick<StudioApi, 'cards' | 'textTransforms' | 'loomScripts' | 'states' | 'extensions' | 'extensionRuntime' | 'portableExtensionPayloads'>
+  api: CardResourceDirectoryApi
   endpoint: string
   resources: PromptResource[]
   onChangeNode(id: string, partial: Partial<ContextAssetNode>): void
@@ -38,18 +38,22 @@ export function CardResourceDirectory(props: {
   t: Translator
 }) {
   const { cardId, api, endpoint, t } = props
-  const queryClient = useQueryClient()
   const mediaRevision = useCardMediaRevision()
-  const card = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'], queryFn: () => api.cards.get(cardId) })
-  const rules = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'rules'], queryFn: () => api.textTransforms.listRules({ kind: 'card', cardId }) })
-  const scripts = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'scripts'], queryFn: () => api.loomScripts.list({ kind: 'card', cardId }) })
-  const extensions = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'extensions'], queryFn: () => api.extensions.list({ kind: 'card', cardId }) })
+  const {
+    card,
+    rules,
+    scripts,
+    extensions,
+    payloads,
+    current,
+    invalidateScriptsAndRules,
+    updateCard,
+  } = useCardResourceDirectoryData(api, endpoint, cardId)
   const [location, setLocation] = useState<Location>({})
   const [expandedIds, setExpandedIds] = useState<string[]>(() => props.expandedTreeIds ?? [])
   const scroll = useRestorableScroll<HTMLDivElement>(`card-resources:${endpoint}:${cardId}`)
   const [metadataOpen, setMetadataOpen] = useState(false)
   const [editorMode, setEditorMode] = useState<LongTextEditorMode>('source')
-  const current = card.data?.card
   const boundIds = [...new Set([...(current?.promptResourceIds ?? []), ...(current?.externalPromptResourceIds ?? [])])]
   const boundLore = props.resources.filter(resource => boundIds.includes(resource.id) && resource.resourceKind === 'lore')
   const tokens = useResourceTokenSnapshot([
@@ -58,12 +62,6 @@ export function CardResourceDirectory(props: {
       id: `inline:${cardId}:${index}`, kind: 'entry', label: entry.title ?? '', body: entry.content,
     })),
   ], `${endpoint}:${cardId}`)
-  const payloadIds = current?.portableExtensionPayloadIds ?? []
-  const payloads = useQuery({
-    queryKey: ['card-resource-directory', endpoint, cardId, 'payloads', payloadIds],
-    queryFn: async () => Promise.all(payloadIds.map(id => api.portableExtensionPayloads.get(id).then(result => result.payload))),
-    enabled: payloadIds.length > 0,
-  })
   const { ownedLore, ownedPresets, references, extensionResources } = classifyCardPromptResources(current, props.resources)
   const ownRules = rules.data?.rules ?? []
   const ownScripts = scripts.data?.scripts ?? []
@@ -192,12 +190,8 @@ export function CardResourceDirectory(props: {
               let index = existing.size + 1
               while (existing.has(`macro_${index}`)) index += 1
               const newName = `macro_${index}`
-              void api.cards.update({ cardId, macros: { ...(current.macros ?? {}), [newName]: '' } })
+              void updateCard({ macros: { ...(current.macros ?? {}), [newName]: '' } })
                 .then(async () => {
-                  await Promise.all([
-                    queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'] }),
-                    queryClient.invalidateQueries({ queryKey: ['character-browser', endpoint, cardId] }),
-                  ])
                   await props.onRefreshCards?.()
                   navigate({ folder: 'macros', item: newName })
                 })
@@ -228,12 +222,8 @@ export function CardResourceDirectory(props: {
           onSave={async (partial, _version, onCommitted) => {
             const entries = current.lore.entries.map((entry, index) => index === Number(location.item!.slice('card-lore:'.length))
               ? { ...entry, ...(partial.label !== undefined ? { title: partial.label } : {}), ...(partial.body !== undefined ? { content: partial.body } : {}) } : entry)
-            const result = await api.cards.update({ cardId, lore: { entries } })
+            const result = await updateCard({ lore: { entries } })
             onCommitted(result.card.version)
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'] }),
-              queryClient.invalidateQueries({ queryKey: ['character-browser', endpoint, cardId] }),
-            ])
             await props.onRefreshCards?.()
           }} t={t} /> : null}
     {selectedRule ? <div className={styles.directoryDetail}>
@@ -249,7 +239,7 @@ export function CardResourceDirectory(props: {
     {location.item && location.folder === 'scripts' && ownScripts.find(item => item.id === location.item)
       ? <CardScriptEditor key={`${cardId}:${location.item}`} api={api.loomScripts} endpoint={endpoint}
           script={ownScripts.find(item => item.id === location.item)!} t={t}
-          onSaved={() => Promise.all(['scripts', 'rules'].map(kind => queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, kind] })))} /> : null}
+          onSaved={invalidateScriptsAndRules} /> : null}
     {location.item && location.folder === 'macros' && current && (
       current.macros?.[location.item] !== undefined || current.macroOptions?.[location.item] !== undefined
     )
@@ -276,17 +266,12 @@ export function CardResourceDirectory(props: {
             else delete nextOptions[next.name]
             if (next.defaultLabel?.trim()) nextLabels[next.name] = next.defaultLabel.trim()
             else delete nextLabels[next.name]
-            const result = await api.cards.update({
-              cardId,
+            const result = await updateCard({
               macros: nextMacros,
               macroOptions: nextOptions,
               macroDefaultLabels: nextLabels,
             })
             onCommitted(result.card.version)
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'] }),
-              queryClient.invalidateQueries({ queryKey: ['character-browser', endpoint, cardId] }),
-            ])
             await props.onRefreshCards?.()
             if (next.name !== location.item) navigate({ folder: 'macros', item: next.name })
           }}
@@ -297,16 +282,11 @@ export function CardResourceDirectory(props: {
             delete nextMacros[location.item!]
             delete nextOptions[location.item!]
             delete nextLabels[location.item!]
-            await api.cards.update({
-              cardId,
+            await updateCard({
               macros: nextMacros,
               macroOptions: nextOptions,
               macroDefaultLabels: nextLabels,
             })
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'] }),
-              queryClient.invalidateQueries({ queryKey: ['character-browser', endpoint, cardId] }),
-            ])
             await props.onRefreshCards?.()
             navigate({})
           }} t={t} /> : null}
@@ -345,7 +325,7 @@ function CardScriptEditor(props: {
   t: Translator
 }) {
   const { script, api, endpoint, t } = props
-  const exported = useQuery({ queryKey: ['card-script-source', endpoint, script.id, script.version], queryFn: () => api.export(script.id) })
+  const { exported, updateScript } = useCardScriptSource(api, endpoint, script.id, script.version)
   const [draft, setDraft] = useState<{ fileName: string; source: string; version: number }>()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -362,8 +342,7 @@ function CardScriptEditor(props: {
       if (!draft || saving) return
       setSaving(true)
       setError('')
-      void api.update({ scriptDocumentId: script.id,
-        fileName: draft.fileName, source: draft.source })
+      void updateScript({ fileName: draft.fileName, source: draft.source })
         .then(result => {
           setDraft({ ...draft, version: result.script.version })
           return props.onSaved()

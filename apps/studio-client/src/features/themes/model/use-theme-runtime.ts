@@ -25,8 +25,6 @@ export function useThemeRuntime(input: {
   const iconPacks = useMemo(() => readIconPackCatalog(input.packages), [input.packages])
   const registryRevision = useSyncExternalStore(styleRegistry.subscribe, styleRegistry.revision, styleRegistry.revision)
   const preferences = useThemeStore()
-  const sharedAppearance = useAppearanceStore(state => JSON.stringify([state.explicitOverrides, state.canvasWidth, state.material.blur, state.material.opacity]))
-  const sharedScale = useStudioLayoutStore(state => `${state.uiScaleOverridden}/${state.uiScale}`)
   const runtime = useRef<ReturnType<typeof createThemeRuntime> | undefined>(undefined)
   const [startupReady, setStartupReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -92,13 +90,14 @@ export function useThemeRuntime(input: {
     }
   }, [reset])
 
-  useEffect(() => {
+  const reconcile = useCallback(() => {
     if (!input.ready || !runtime.current) return
+    const currentEntries = latest.current.entries
     const saved = useThemeStore.getState()
-    const { selection, overrides } = migrateOfficialThemes(saved.selection, saved.overrides, entries)
+    const { selection, overrides } = migrateOfficialThemes(saved.selection, saved.overrides, currentEntries)
     if (selection !== saved.selection || overrides !== saved.overrides) saved.commit(selection, overrides)
     const available = (key: string) => {
-      const entry = entries.find(item => item.key === key)
+      const entry = currentEntries.find(item => item.key === key)
       return entry?.available && (!entry.definition.moduleId || selection.cssOnly.includes(key) || entry.module?.desired.enabled)
     }
     const next = {
@@ -110,9 +109,39 @@ export function useThemeRuntime(input: {
       void apply(next, overrides).then(() => setError('Unavailable or disabled style contributions were removed; native appearance remains available.'))
       return
     }
-    if (runtime.current.signature() === themeSignature(entries, selection, overrides)) return
+    if (runtime.current.signature() === themeSignature(currentEntries, selection, overrides)) return
     void apply(selection, overrides)
-  }, [entries, input.ready, registryRevision, sharedAppearance, sharedScale, apply])
+  }, [input.ready, apply])
+
+  useEffect(() => {
+    reconcile()
+  }, [entries, registryRevision, reconcile])
+
+  useEffect(() => {
+    if (!input.ready) return
+    const readAppearanceKey = (state: ReturnType<typeof useAppearanceStore.getState>) =>
+      JSON.stringify([state.explicitOverrides, state.canvasWidth, state.material.blur, state.material.opacity])
+    const readScaleKey = (state: ReturnType<typeof useStudioLayoutStore.getState>) =>
+      `${state.uiScaleOverridden}/${state.uiScale}`
+    let lastAppearanceKey = readAppearanceKey(useAppearanceStore.getState())
+    let lastScaleKey = readScaleKey(useStudioLayoutStore.getState())
+    const unsubAppearance = useAppearanceStore.subscribe(state => {
+      const nextKey = readAppearanceKey(state)
+      if (nextKey === lastAppearanceKey) return
+      lastAppearanceKey = nextKey
+      reconcile()
+    })
+    const unsubScale = useStudioLayoutStore.subscribe(state => {
+      const nextKey = readScaleKey(state)
+      if (nextKey === lastScaleKey) return
+      lastScaleKey = nextKey
+      reconcile()
+    })
+    return () => {
+      unsubAppearance()
+      unsubScale()
+    }
+  }, [input.ready, reconcile])
 
   useEffect(() => {
     const selectedKey = preferences.iconPack

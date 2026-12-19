@@ -1,5 +1,5 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
-import { Button, Dialog } from '@loom-studio/ui'
+import { Button, Dialog, Tabs, Checkbox, Radio } from '@loom-studio/ui'
 import { Download, GitBranch, Loader2, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { notify } from '../../../shared/notifications/index.js'
@@ -7,9 +7,8 @@ import type { StudioApi } from '../../../shared/api/studio-api.js'
 import type { Translator } from '../../../shared/i18n/index.js'
 import type { ManagedExtensionPackage } from '../../../entities/extension.js'
 import type { ExtensionDownloadSource } from '@loom-studio/extension-sdk'
-import type { ResourceCandidate } from '../../../../../studio-server/src/resource-downloads/types.js'
+import type { ResourceCandidate } from '@loom-studio/shared'
 import { encodeBase64 } from '../../../shared/browser/download.js'
-import { PanelTabs } from '../../../shared/ui/panel-tabs/panel-tabs.js'
 import { InstallResultDetails } from './extension-recovery-panel.js'
 import styles from './remote-extension-install.module.scss'
 
@@ -194,7 +193,7 @@ export function RemoteExtensionInstall(props: {
       </Button>
     </>}>
     <div className={styles.body}>
-      {!preview && !props.onReprepare ? <PanelTabs<InstallMethod> activeId={method}
+      {!preview && !props.onReprepare ? <Tabs<InstallMethod> activeId={method}
         ariaLabel={t('renderer.install')} size="compact"
         items={[
           { id: 'remote', label: t('renderer.remote.link'), disabled: busy },
@@ -220,7 +219,7 @@ export function RemoteExtensionInstall(props: {
           <p><strong>{t('renderer.remote.candidatesFound', { count: candidates.length })}</strong></p>
           {candidates.map(candidate => (
             <label key={candidate.id} className={styles.candidateCard} data-selected={selectedCandidateId === candidate.id ? 'true' : undefined}>
-              <input type="radio" name="extension-candidate" checked={selectedCandidateId === candidate.id} onChange={() => setSelectedCandidateId(candidate.id)} disabled={busy} />
+              <Radio name="extension-candidate" checked={selectedCandidateId === candidate.id} onChange={() => setSelectedCandidateId(candidate.id)} disabled={busy} />
               <div className={styles.candidateContent}>
                 <div className={styles.candidateHeader}>
                   <span className={styles.candidateTitle}>{candidate.name || candidate.packageId || t('renderer.remote.packageFallbackName')}</span>
@@ -243,7 +242,7 @@ export function RemoteExtensionInstall(props: {
         <p>{t('renderer.remote.officialNote')}</p>
         {officialLoading ? <p role="status">{t('renderer.remote.busy')}</p> : officialItems?.length === 0 ? <p>{t('renderer.remote.officialInstalled')}</p> : null}
         {officialItems?.map(item => <label className={styles.choice} key={item.id}>
-          <input type="checkbox" checked={selected.includes(item.id)} disabled={busy || !!item.installedVersion}
+          <Checkbox checked={selected.includes(item.id)} disabled={busy || !!item.installedVersion}
             onChange={event => setSelected(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} />
           <span><strong>{item.name}</strong><br />
             {item.description && <><span>{item.description}</span><br /></>}

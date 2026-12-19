@@ -7,7 +7,7 @@ import { ThemeSettings } from '../../features/themes/ui/theme-settings.js'
 import type { ThemeController } from '../../features/themes/model/theme-controller.js'
 import { useEffect, useState, type FormEvent } from 'react'
 import { AlignJustify, Columns3, DatabaseBackup, FileText, Globe, Info, Layers, Network, Palette, RotateCcw, Save, Type, ZoomIn } from 'lucide-react'
-import { Button, Slider } from '@loom-studio/ui'
+import { Button, Slider, Checkbox } from '@loom-studio/ui'
 import type { ModelProfile, ProviderAccount } from '../../entities/index.js'
 import type { NetworkSettings, StudioApi } from '../../shared/api/studio-api.js'
 import { notify } from '../../shared/notifications/index.js'
@@ -310,8 +310,7 @@ export function SettingsPanel(props: {
                             应用启动时自动备份 SQLite 数据库，每天最多生成一份，超过保留天数的旧自动备份会按天清理。
                           </HelpPopover>
                         </span>
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           disabled={backupSaving}
                           checked={backupSettings.enabled}
                           onChange={event => {
@@ -418,7 +417,7 @@ export function SettingsPanel(props: {
                           {props.t('settings.focusComposerOnStartupHelp')}
                         </HelpPopover>
                       </span>
-                      <input type="checkbox" checked={focusComposerOnStartup} onChange={event => setFocusComposerOnStartup(event.currentTarget.checked)} />
+                      <Checkbox checked={focusComposerOnStartup} onChange={event => setFocusComposerOnStartup(event.currentTarget.checked)} />
                     </label>
                   </section>
                   <section className={styles.settingSection}>

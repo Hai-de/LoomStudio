@@ -3,9 +3,8 @@ import type { UserBackgroundLibrary } from '../../features/backgrounds/model/use
 import { BackgroundImportButton } from '../../features/backgrounds/ui/background-import-button.js'
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { Check, Eye, ImageOff, Sparkles, SunMedium, Trash2, X } from 'lucide-react'
-import { Button, Dialog, IconButton, RadioGroup, SearchField, Slider } from '@loom-studio/ui'
+import { Button, Dialog, IconButton, RadioGroup, SearchField, Slider, Tabs } from '@loom-studio/ui'
 import type { Translator } from '../../shared/i18n/index.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
 import styles from './background-materials-view.module.scss'
 
 export type BackgroundOption = {
@@ -68,7 +67,7 @@ export function BackgroundMaterialsView(props: {
   return (
     <section className={styles.view} data-loom-component="background-materials-view">
       <div className={styles.tabsWrapper}>
-        <PanelTabs<AppearancePage>
+        <Tabs<AppearancePage>
           activeId={page}
           ariaLabel={props.t('settings.appearance')}
           items={pages}

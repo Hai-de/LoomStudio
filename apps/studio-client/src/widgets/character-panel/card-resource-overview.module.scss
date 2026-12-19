@@ -30,7 +30,7 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border: 1px solid var(--loom-color-border-subtle, var(--loom-color-divider));
+    border: 1px solid var(--loom-color-divider);
     border-radius: var(--loom-radius-control);
     background: var(--loom-color-surface-subtle);
     color: var(--loom-color-text-muted);
@@ -74,12 +74,6 @@
 .directoryDetail > button { display: block; margin: 12px 0 0 auto; padding: 6px 14px; }
 .directoryEditor { display: grid; gap: 12px; }
 .directoryEditor > button { justify-self: end; padding: 6px 14px; }
-.stateDefinitionEditor { display: grid; gap: 12px; min-width: 0; }
-.stateDefinitionEditor h3 { margin: 0; font-size: 14px; }
-.stateDefinitionEditor label { display: grid; gap: 4px; font-size: 13px; }
-.stateDefinitionEditor input, .stateDefinitionEditor textarea { box-sizing: border-box; width: 100%; padding: 8px; color: inherit; background: var(--loom-color-surface-subtle); border: 1px solid var(--loom-color-divider); font: inherit; }
-.stateDefinitionEditor textarea { min-height: 120px; resize: vertical; }
-.stateDefinitionEditor button { justify-self: end; padding: 6px 14px; }
 .cardImage { display: block; max-width: 100%; max-height: 62dvh; object-fit: contain; }
 .error { color: var(--loom-color-danger); overflow-wrap: anywhere; font-size: 12px; }
 @include respond-below('xs') { }

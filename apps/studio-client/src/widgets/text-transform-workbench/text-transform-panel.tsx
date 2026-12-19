@@ -26,11 +26,10 @@ export function useTextTransformController(props: TextTransformProps) {
 }
 import { useMemo, useState, type ReactNode } from 'react'
 import { Code2, FileSearch, Filter, Folder, FolderOpen, Layers, Play, RefreshCw, Scissors, Sparkles, ToggleLeft, ToggleRight, Trash2, Wand2 } from 'lucide-react'
-import { Button } from '@loom-studio/ui'
+import { Button, Tabs, Checkbox } from '@loom-studio/ui'
 import type { TextRuleOwner, TextTransformPhase, ResolvedLoomScriptRendererMount, UnavailableLoomScriptMount } from '../../entities/index.js'
 import type { Translator } from '../../shared/i18n/index.js'
 import { MasterDetailWorkbench } from '../../shared/ui/master-detail-workbench/master-detail-workbench.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
 import { FileTree, type FileTreeNode } from '../../shared/ui/file-tree/file-tree.js'
 import { PipelineWorkbenchView, type PipelineWorkbenchGroup } from '../../features/text-transforms/ui/pipeline-workbench-view.js'
 import { scriptCapabilityLabel } from '../../features/loom-scripts/model/script-capabilities.js'
@@ -53,7 +52,7 @@ export function TextTransformPanel(props: TextTransformProps) {
         <div><h2>{heading}</h2><p>{controller.owner.kind === 'runtime' ? props.t('textTransform.runtimeDescription') : props.t('textTransform.ownerDescription', { owner: ownerLabel(controller.owner, props.t, props.getOwnerName) })}</p></div>
         <div className={styles.headerActions}>
           {props.ownerOptions && props.ownerOptions.length > 1 && props.onOwnerChange ? (
-            <PanelTabs
+            <Tabs
               activeId={props.ownerOptions.find(opt =>
                 (opt.owner.kind === controller.owner.kind) &&
                 (opt.owner.kind === 'card' ? controller.owner.kind === 'card' && opt.owner.cardId === controller.owner.cardId : true)
@@ -178,7 +177,7 @@ export function TextTransformExplorer({ controller }: { controller: TextTransfor
   return <nav aria-label={t('textTransform.navigation')} className={styles.masterNav}>
     {controller.authoring && controller.ownerOptions && controller.ownerOptions.length > 1 && controller.onOwnerChange ? (
       <div className={styles.scopeTabsContainer}>
-        <PanelTabs
+        <Tabs
           activeId={controller.ownerOptions.find(opt =>
             (opt.owner.kind === controller.owner.kind) &&
             (opt.owner.kind === 'card' ? controller.owner.kind === 'card' && opt.owner.cardId === controller.owner.cardId : true)
@@ -373,7 +372,7 @@ function RuntimePipelinePanel({ controller, heading, hideHeader, header }: { con
               {controller.runtimeContexts.map(context => <option key={context.id} value={context.id}>{context.label}</option>)}
             </select>
           ) : null}
-          <PanelTabs<TextTransformPhase>
+          <Tabs<TextTransformPhase>
             activeId={controller.phase}
             ariaLabel={t('textTransform.navigation')}
             items={phases.map(value => ({
@@ -426,9 +425,9 @@ function ScriptDetail({ controller }: { controller: TextTransformController }) {
   if (resolved) return <><header className={styles.detailHeader}><div className={styles.headerTitle}><Code2 aria-hidden="true" size={16} /><h3>{resolved.script.name}</h3><small>{resolved.script.metadataId} · v{resolved.script.version}</small></div></header><div className={styles.inspectionContainer}><section className={styles.inspectionSection}><h4>{t('textTransform.metadata')}</h4><pre className={styles.dryRunOutput}>{JSON.stringify({ mountId: resolved.mountId, enabled: resolved.enabled, orderIndex: resolved.orderIndex, grantedCapabilities: resolved.grantedCapabilities, scriptVersion: resolved.script.scriptVersion, requestedCapabilities: resolved.script.requestedCapabilities, contributions: resolved.script.contributions }, null, 2)}</pre></section><section className={styles.inspectionSection}><h4>{t('textTransform.source')}</h4><textarea aria-label={t('textTransform.source')} className={styles.rawJsonTextarea} readOnly spellCheck={false} value={resolved.source} /></section></div></>
   if (!selected) return <div className={styles.editorContainer}><p className={styles.emptyState}>{t('textTransform.ownerScriptsEmpty')}</p></div>
   const { script, mount } = selected
-  return <><header className={styles.detailHeader}><div className={styles.headerTitle}><Code2 aria-hidden="true" size={16} /><h3>{script.name}</h3><small>{script.metadataId} · v{script.version}</small></div><div className={styles.headerActions}><label><input checked={mount.enabled} disabled={controller.busy || (!mount.enabled && script.requestedCapabilities.some(capability => !mount.grantedCapabilities.includes(capability)))} type="checkbox" onChange={event => void controller.updateScriptMount(mount, { enabled: event.target.checked })} /> {mount.target.kind === 'user' ? t('misc.textTransform.enableGlobal') : mount.target.kind === 'card' ? t('misc.textTransform.enableCurrentCard') : t('textTransform.enabled')}</label><input aria-label={t('textTransform.order')} className={styles.inlineInput} type="number" value={mount.orderIndex} onChange={event => void controller.updateScriptMount(mount, { orderIndex: Number(event.target.value) })} /><Button size="small" variant="ghost" disabled={controller.busy || !mount.enabled} onClick={() => void controller.refreshScriptMount(mount)}><RefreshCw aria-hidden="true" size={14} />{t('misc.textTransform.refreshInstance')}</Button><Button size="small" variant="ghost" disabled={controller.busy} onClick={() => void controller.saveScript()}>{t('textTransform.save')}</Button></div></header><div className={styles.inspectionContainer}>
+  return <><header className={styles.detailHeader}><div className={styles.headerTitle}><Code2 aria-hidden="true" size={16} /><h3>{script.name}</h3><small>{script.metadataId} · v{script.version}</small></div><div className={styles.headerActions}><label><Checkbox checked={mount.enabled} disabled={controller.busy || (!mount.enabled && script.requestedCapabilities.some(capability => !mount.grantedCapabilities.includes(capability)))} onChange={event => void controller.updateScriptMount(mount, { enabled: event.target.checked })} /> {mount.target.kind === 'user' ? t('misc.textTransform.enableGlobal') : mount.target.kind === 'card' ? t('misc.textTransform.enableCurrentCard') : t('textTransform.enabled')}</label><input aria-label={t('textTransform.order')} className={styles.inlineInput} type="number" value={mount.orderIndex} onChange={event => void controller.updateScriptMount(mount, { orderIndex: Number(event.target.value) })} /><Button size="small" variant="ghost" disabled={controller.busy || !mount.enabled} onClick={() => void controller.refreshScriptMount(mount)}><RefreshCw aria-hidden="true" size={14} />{t('misc.textTransform.refreshInstance')}</Button><Button size="small" variant="ghost" disabled={controller.busy} onClick={() => void controller.saveScript()}>{t('textTransform.save')}</Button></div></header><div className={styles.inspectionContainer}>
     <section className={styles.inspectionSection}><h4>{t('textTransform.metadata')}</h4><pre className={styles.dryRunOutput}>{JSON.stringify({ owner: script.owner, scriptVersion: script.scriptVersion, runtime: script.runtime, requestedCapabilities: script.requestedCapabilities, contributions: script.contributions }, null, 2)}</pre></section>
-    <section className={styles.inspectionSection}><h4>{t('textTransform.grants')}</h4>{script.requestedCapabilities.length === 0 ? <p className={styles.emptyState}>{t('textTransform.noGrants')}</p> : script.requestedCapabilities.map(capability => <label key={capability}><input checked={mount.grantedCapabilities.includes(capability)} disabled={controller.busy || mount.enabled} type="checkbox" onChange={event => void controller.updateScriptMount(mount, { grantedCapabilities: event.target.checked ? [...mount.grantedCapabilities, capability] : mount.grantedCapabilities.filter(value => value !== capability) })} /> {scriptCapabilityLabel(capability)}</label>)}</section>
+    <section className={styles.inspectionSection}><h4>{t('textTransform.grants')}</h4>{script.requestedCapabilities.length === 0 ? <p className={styles.emptyState}>{t('textTransform.noGrants')}</p> : script.requestedCapabilities.map(capability => <label key={capability}><Checkbox checked={mount.grantedCapabilities.includes(capability)} disabled={controller.busy || mount.enabled} onChange={event => void controller.updateScriptMount(mount, { grantedCapabilities: event.target.checked ? [...mount.grantedCapabilities, capability] : mount.grantedCapabilities.filter(value => value !== capability) })} /> {scriptCapabilityLabel(capability)}</label>)}</section>
     <LoomScriptSourceFields fileName={controller.scriptFileName} source={controller.scriptSource} disabled={controller.busy}
       onFileNameChange={controller.setScriptFileName} onSourceChange={controller.setScriptSource} t={t} />
   </div></>
@@ -451,7 +450,7 @@ function OverrideControls({ controller, ruleId }: { controller: TextTransformCon
     ;[next[index], next[nextIndex]] = [next[nextIndex]!, next[index]!]
     void controller.saveOverride(controller.disabledRuleIds, next)
   }
-  return <div className={styles.detailHeader}><div className={styles.headerTitle}><Layers aria-hidden="true" size={15} /><strong>{controller.t('textTransform.override')}</strong></div><div className={styles.headerActions}><label><input checked={!disabled} type="checkbox" onChange={event => void controller.saveOverride(event.target.checked ? controller.disabledRuleIds.filter(id => id !== ruleId) : [...controller.disabledRuleIds, ruleId], order)} /> {controller.t('textTransform.enabled')}</label><Button size="small" variant="secondary" disabled={index <= 0} onClick={() => move(-1)}>{controller.t('textTransform.moveUp')}</Button><Button size="small" variant="secondary" disabled={index < 0 || index >= order.length - 1} onClick={() => move(1)}>{controller.t('textTransform.moveDown')}</Button></div></div>
+  return <div className={styles.detailHeader}><div className={styles.headerTitle}><Layers aria-hidden="true" size={15} /><strong>{controller.t('textTransform.override')}</strong></div><div className={styles.headerActions}><label><Checkbox checked={!disabled} onChange={event => void controller.saveOverride(event.target.checked ? controller.disabledRuleIds.filter(id => id !== ruleId) : [...controller.disabledRuleIds, ruleId], order)} /> {controller.t('textTransform.enabled')}</label><Button size="small" variant="secondary" disabled={index <= 0} onClick={() => move(-1)}>{controller.t('textTransform.moveUp')}</Button><Button size="small" variant="secondary" disabled={index < 0 || index >= order.length - 1} onClick={() => move(1)}>{controller.t('textTransform.moveDown')}</Button></div></div>
 }
 
 function InspectionDetail({ controller }: { controller: TextTransformController }) {
@@ -462,7 +461,7 @@ function InspectionDetail({ controller }: { controller: TextTransformController 
       <div className={styles.headerTitle}>
         <Sparkles aria-hidden="true" size={16} />
         <h3>{t('textTransform.inspector')}</h3>
-        <PanelTabs<TextTransformPhase>
+        <Tabs<TextTransformPhase>
           activeId={controller.phase}
           ariaLabel={t('textTransform.inspector')}
           items={phases.map(value => ({

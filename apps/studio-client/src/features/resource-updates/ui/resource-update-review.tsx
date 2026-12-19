@@ -1,6 +1,6 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useState } from 'react'
-import { Button, Dialog } from '@loom-studio/ui'
+import { Button, Dialog, SearchField } from '@loom-studio/ui'
 import { Copy, Check } from 'lucide-react'
 import { MasterDetailWorkbench } from '../../../shared/ui/master-detail-workbench/master-detail-workbench.js'
 import { t as defaultT, type Translator } from '../../../shared/i18n/index.js'
@@ -72,7 +72,7 @@ export function ResourceUpdateReview(props: {
   return <>
     <MasterDetailWorkbench navigationScope="local" defaultMasterWidth={290} t={t} hasSelection={!!item} mobilePane={pane} onMobilePaneChange={setPane} backLabel={t('downloads.review.list')} master={<div className={styles.catalog}>
       <h2>{t('downloads.review.title')}</h2><p>{t('downloads.review.selectContent')}</p>
-      <input aria-label={t('downloads.review.searchAria')} placeholder={t('downloads.review.searchPlaceholder')} value={props.query} onChange={event => props.onQuery(event.target.value)} />
+      <SearchField aria-label={t('downloads.review.searchAria')} clearLabel={t('sessions.clearSearch')} placeholder={t('downloads.review.searchPlaceholder')} value={props.query} onChange={event => props.onQuery(event.target.value)} onClear={() => props.onQuery('')} />
       <div className={styles.list}>{visible.map(entry => <button key={entry.id} className={styles.row} aria-pressed={entry.id === props.selected} onClick={() => { props.onSelect(entry.id); setPane('detail') }}>
         <small>{entry.kind}</small><strong>{entry.title}</strong><span>{props.resolutions[entry.id]?.choice === 'local' ? t('downloads.review.keepLocal') : props.resolutions[entry.id]?.choice === 'incoming' ? t('downloads.review.useIncoming') : reviewStatus(entry, t)}</span>
       </button>)}{!visible.length && <p role="status">{t('downloads.review.noMatches')}</p>}</div>

@@ -1,15 +1,15 @@
-import { AttachmentCards } from '../../features/attachments/attachment-cards.js'
-import { t as translate, type Translator } from '../../shared/i18n/index.js'
+import { AttachmentCards } from '../attachment-cards.js'
+import { t as translate, type Translator } from '../../../shared/i18n/index.js'
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { ArrowUp, Eye, Lock, MessageCircle, Swords, Pause, Square, Play, Plus, Paperclip, RotateCcw, Unlock } from 'lucide-react'
-import { useAppearanceStore } from '../../shared/studio-shell/appearance-store.js'
+import { useAppearanceStore } from '../../../shared/studio-shell/appearance-store.js'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@loom-studio/ui'
-import type { AttachmentComposerProps } from '../../features/attachments/use-attachment-drafts.js'
+import type { AttachmentComposerProps } from '../use-attachment-drafts.js'
 import styles from './chat-composer.module.scss'
 
 export type ChatComposerQuickAction = {

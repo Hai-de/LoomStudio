@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Folder, FolderOpen, RefreshCw, RotateCcw } from 'lucide-react'
-import { SearchField } from '@loom-studio/ui'
+import { SearchField, Radio } from '@loom-studio/ui'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { canonicalMacroName, macroSelectionMatches, type MacroCandidate, type MacroInspection, type MacroSelection, type MacroSelectionMap } from '@loom-studio/shared'
 import { MasterDetailWorkbench } from '../../../shared/ui/master-detail-workbench/master-detail-workbench.js'
@@ -177,12 +177,11 @@ function MacroInspectionEntryDetail(props: { entry: MacroInspection['entries'][n
           <legend>{panel.t('macroInspector.source')}</legend>
           {entry.candidates.filter(isMacroSource).map(candidate => (
             <label key={JSON.stringify([candidate.sourceId, candidate.optionId])}>
-              {canSelectSource ? <input
+              {canSelectSource ? <Radio
                 aria-label={panel.t('macroInspector.selectSource', { name: entry.name })}
                 checked={macroSelectionMatches(selected, candidate)}
                 name={`macro-source-${entry.name}`}
                 disabled={panel.loading}
-                type="radio"
                 onChange={() => panel.onSelectSource(entry.name, { sourceId: candidate.sourceId, ...(candidate.optionId ? { optionId: candidate.optionId } : {}) })}
               /> : <span aria-hidden="true" className={styles.sourceMarker}>{macroSelectionMatches(selected, candidate) ? '●' : '○'}</span>}
               <span>{candidate.optionLabel ?? (candidate.defaultLabel ? `${candidate.defaultLabel}（默认）` : candidate.sourceLabel)}</span>

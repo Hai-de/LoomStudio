@@ -1,7 +1,7 @@
 import { Box, Boxes, Braces, ChevronDown, ChevronRight, Component, FileCode2, Folder, FolderOpen, Link2, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { notify } from '../../../shared/notifications/index.js'
-import { Button } from '@loom-studio/ui'
+import { Button, Checkbox } from '@loom-studio/ui'
 import {
   compileSimpleStateRule,
   decompileSchemaToSimpleRule,
@@ -575,7 +575,7 @@ function SelectField(props: { label: string; value: string; options: Array<{ val
     {props.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
   </select></label>
 }
-function CheckboxField(props: { label: string; options: NonNullable<Card['stateEntityTypes']>; selected: string[]; onChange(value: string[]): void }) { return <fieldset className={styles.checkboxField}><legend>{props.label}</legend>{props.options.map(option => <label key={option.id}><input type="checkbox" checked={props.selected.includes(option.id)} onChange={event => props.onChange(event.target.checked ? [...props.selected, option.id] : props.selected.filter(id => id !== option.id))} /><span>{option.label || option.id}</span></label>)}</fieldset> }
+function CheckboxField(props: { label: string; options: NonNullable<Card['stateEntityTypes']>; selected: string[]; onChange(value: string[]): void }) { return <fieldset className={styles.checkboxField}><legend>{props.label}</legend>{props.options.map(option => <label key={option.id}><Checkbox checked={props.selected.includes(option.id)} onChange={event => props.onChange(event.target.checked ? [...props.selected, option.id] : props.selected.filter(id => id !== option.id))} /><span>{option.label || option.id}</span></label>)}</fieldset> }
 function YamlField(props: { label: string; value: JsonValue; onChange(value: JsonObject): void }) { const [error, setError] = useState(''); const yaml = isObject(props.value) ? objectToYaml(props.value) : JSON.stringify(props.value ?? {}, null, 2); return <label><span>{props.label}</span><textarea key={yaml} defaultValue={yaml} onBlur={event => { try { props.onChange(yamlToObject(event.target.value)); setError('') } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } }} />{error ? <small className={styles.fieldError}>{error}</small> : null}</label> }
 
 function DetailIcon(props: { kind: Exclude<Selection['kind'], 'source' | 'builtin' | 'simple'> }) { return props.kind === 'entity-type' ? <Boxes size={16} /> : props.kind === 'entity' ? <Box size={16} /> : props.kind === 'component' ? <Component size={16} /> : props.kind === 'mount' ? <Link2 size={16} /> : <Braces size={16} /> }

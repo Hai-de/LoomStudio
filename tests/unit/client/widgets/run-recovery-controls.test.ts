@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RunRecoveryControls, type RunRecoveryControlsProps } from '../../../../apps/studio-client/src/features/narrative-runtime/ui/run-recovery-controls.js'
 import { AgentComposer } from '../../../../apps/studio-client/src/widgets/agent-composer/agent-composer.js'
 import { AgentChatPanel, type AgentChatPanelProps } from '../../../../apps/studio-client/src/widgets/agent-chat-panel/agent-chat-panel.js'
-import { ChatComposer } from '../../../../apps/studio-client/src/widgets/chat-composer/chat-composer.js'
+import { ChatComposer } from '../../../../apps/studio-client/src/features/attachments/chat-composer/chat-composer.js'
 import { InfoDialog } from '../../../../apps/studio-client/src/shared/ui/info-dialog/info-dialog.js'
 import { createTranslator } from '../../../../apps/studio-client/src/shared/i18n/index.js'
 

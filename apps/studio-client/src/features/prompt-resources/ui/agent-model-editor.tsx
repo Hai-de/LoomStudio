@@ -1,3 +1,4 @@
+import { Checkbox } from '@loom-studio/ui'
 import { useRef, useState, type ReactNode } from 'react'
 import type { PromptResource, ProviderModelSelection } from '../../../entities/index.js'
 import type { StudioApi } from '../../../shared/api/studio-api.js'
@@ -61,12 +62,12 @@ export function AgentModelEditor(props: {
       onSelect: (model, enable) => save(model, current.delivery ?? 'stream', enable, true),
     })}
     <label className={styles.toolCheckbox}>
-      <input type="checkbox" checked={(current.delivery ?? 'stream') === 'stream'} disabled={pending}
+      <Checkbox checked={(current.delivery ?? 'stream') === 'stream'} disabled={pending}
         onChange={event => void save(current.model, event.target.checked ? 'stream' : 'complete')} />
       <span>{props.t('agent.profile.deliveryStream')}</span>
     </label>
     {props.onTogglePureRoleplay ? <label className={styles.toolCheckbox}>
-      <input type="checkbox" checked={Boolean(props.pureRoleplay)} disabled={pending}
+      <Checkbox checked={Boolean(props.pureRoleplay)} disabled={pending}
         onChange={event => {
           const checked = event.target.checked
           void (async () => {

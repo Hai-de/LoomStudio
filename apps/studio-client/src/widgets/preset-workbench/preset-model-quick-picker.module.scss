@@ -96,7 +96,7 @@
 
     &:hover,
     &[data-state='open'] {
-      background: color-mix(in srgb, var(--loom-color-surface-overlay, #3b444e) 45%, transparent);
+      background: color-mix(in srgb, var(--loom-color-surface-raised, #3b444e) 45%, transparent);
     }
   }
 }
@@ -110,7 +110,7 @@
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
   color: var(--loom-color-text, #f2f4f5);
   overflow: hidden;
-  z-index: 1000;
+  z-index: $z-popover;
   display: flex;
   flex-direction: column;
 

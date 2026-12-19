@@ -360,6 +360,8 @@ input[type='radio'][data-loom-ui-radio]:disabled {
 }
 
 [data-loom-ui-toggle]:hover:not(:disabled) { border-color: var(--loom-color-accent); }
+[data-loom-ui-toggle]:focus-visible { outline: 1px solid var(--loom-color-accent); outline-offset: 2px; box-shadow: none; }
+[data-loom-ui-toggle]:disabled { opacity: 0.5; cursor: not-allowed; }
 [data-loom-ui-toggle] svg {
   width: var(--loom-icon-size-1);
   height: var(--loom-icon-size-1);
@@ -505,7 +507,7 @@ input[type='radio'][data-loom-ui-radio]:disabled {
   width: max-content;
   min-width: 168px;
   max-width: min(280px, calc(100vw - 16px));
-  max-height: calc(100vh - 16px);
+  max-height: calc(var(--loom-viewport-height, 100dvh) - 16px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -580,14 +582,6 @@ html[data-loom-glass-panels='true'] .loom-ui-menu {
   }
 }
 @keyframes loom-ui-dialog-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
-@keyframes loom-ui-input-focus-breathe {
-  0%, 100% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--loom-color-accent) 20%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 8px 3px color-mix(in srgb, var(--loom-color-accent) 45%, transparent);
-  }
-}
 @keyframes loom-ui-skeleton-pulse { 0%, 100% { opacity: 0.48; } 50% { opacity: 0.82; } }
 @keyframes loom-ui-loading-text-fade-in { from { opacity: 0; } to { opacity: 0.55; } }
 @keyframes loom-ui-loading-text-breathe {
@@ -839,7 +833,7 @@ html[data-loom-glass-panels='true'] .loom-ui-menu {
 }
 
 [data-loom-ui-tabs] [data-loom-ui-tabs-button]:focus-visible {
-  outline: 2px solid var(--loom-color-accent);
+  outline: 1px solid var(--loom-color-accent);
   outline-offset: 2px;
 }
 
@@ -923,7 +917,7 @@ html[data-loom-glass-panels='true'] .loom-ui-menu {
 }
 @keyframes loom-ui-sheet-enter { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) {
-  [data-loom-ui-dialog][data-mobile-sheet='true'][open] { animation: none; }
+  html:not([data-loom-motion='full']) [data-loom-ui-dialog][data-mobile-sheet='true'][open] { animation: none; }
 }
 html[data-loom-motion='reduce'] [data-loom-ui-dialog][data-mobile-sheet='true'][open] { animation: none; }
 

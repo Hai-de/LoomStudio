@@ -194,7 +194,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font-family: var(--loom-font-mono, monospace);
+  font-family: var(--loom-font-family-mono, monospace);
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--loom-color-text);
@@ -228,8 +228,7 @@
   }
 }
 
-.toolSpinner { animation: summarySpin 1.2s linear infinite; }
-@keyframes summarySpin { to { transform: rotate(360deg); } }
+.toolSpinner { animation: loom-spin 1.2s linear infinite; }
 @include reduced-motion { .toolSpinner { animation: none; } }
 [data-smooth-follow] .toolDetailCode { max-height: none; overflow: visible; }
 

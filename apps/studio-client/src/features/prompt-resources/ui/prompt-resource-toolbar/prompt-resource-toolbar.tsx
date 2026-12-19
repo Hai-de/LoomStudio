@@ -3,9 +3,10 @@ import { BookPlus, Copy, Plus, RotateCcw, Save, SquareArrowRightEnter, Trash2 } 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PromptResource } from '../../../../entities/index.js'
 import type { Translator } from '../../../../shared/i18n/index.js'
-import { Dialog } from '@loom-studio/ui'
+import { Button, Dialog } from '@loom-studio/ui'
 import { notify } from '../../../../shared/notifications/index.js'
 import { confirm } from '../../../../shared/ui/confirm-dialog/index.js'
+import { PermanentDeleteOption } from '../../../../shared/ui/permanent-delete-option/index.js'
 import styles from './prompt-resource-toolbar.module.scss'
 import { TokenSnapshotControl, TokenSnapshotSummary } from '../resource-token-summary.js'
 import type { ResourceTokenSnapshot } from '../../model/use-resource-token-snapshot.js'
@@ -169,13 +170,12 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
       <Dialog closeLabel={defaultDialogT('common.close')}
         actions={(
           <>
-            <button disabled={deleting} type="button" onClick={() => setPendingDelete(undefined)}>
+            <Button disabled={deleting} onClick={() => setPendingDelete(undefined)}>
               {props.t('promptResource.cancel')}
-            </button>
-            <button
-              className={styles.deleteAction}
+            </Button>
+            <Button
+              variant="danger"
               disabled={deleting}
-              type="button"
               onClick={() => {
                 if (!pendingDelete) return
                 setDeleting(true)
@@ -190,7 +190,7 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
               }}
             >
               {props.t('promptResource.confirmDelete')}
-            </button>
+            </Button>
           </>
         )}
         closeOnBackdrop
@@ -201,10 +201,7 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
         title={props.t('promptResource.deleteConfirmTitle')}
         onClose={() => setPendingDelete(undefined)}
       >
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', cursor: 'pointer', marginTop: '4px' }}>
-          <input checked={permanentDelete} disabled={deleting} type="checkbox" onChange={event => setPermanentDelete(event.target.checked)} />
-          <span>直接永久删除（跳过回收站，无法恢复）</span>
-        </label>
+        <PermanentDeleteOption checked={permanentDelete} disabled={deleting} onChange={setPermanentDelete} />
         {error ? <p role="alert">{error}</p> : null}
       </Dialog>
     </div>

@@ -110,11 +110,10 @@
 }
 .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: var(--loom-color-surface); font-size: 11px; }
 .error { display: block; margin-top: 3px; font-size: 11px; line-height: 1.4; color: var(--loom-color-text); overflow-wrap: anywhere; }
-.spinner { animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { animation: loom-spin 1s linear infinite; }
 .preview {
   position: fixed;
-  z-index: 10000;
+  z-index: $z-lightbox;
   pointer-events: none;
   width: min(240px, calc(100vw - 24px));
   box-sizing: border-box;

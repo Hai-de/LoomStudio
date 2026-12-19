@@ -5,7 +5,7 @@ import { RelatedLore } from '../../prompt-resources/ui/related-lore/related-lore
 import { RuleUsageFields } from './rule-usage-fields.js'
 import { InfoDialog } from '../../../shared/ui/info-dialog/info-dialog.js'
 import { useWorkbenchView } from '../../../shared/studio-shell/use-workbench-view.js'
-import { Button, IconButton, Tabs, SearchField, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@loom-studio/ui'
+import { Button, IconButton, Tabs, SearchField, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, Checkbox } from '@loom-studio/ui'
 import { ScanSearch, ChevronDown, Code2, Download, Folder, Plus, Power, ToggleLeft, ToggleRight, RefreshCw, SquareArrowRightEnter, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
@@ -629,11 +629,11 @@ export function ScriptManagementPanel(props: {
                 onDiscard={() => setSettingsDrafts(current => { const next = { ...current }; delete next[mount.id]; return next })} />
               {(!draftIsRule || draft.script!.requestedCapabilities.length > 0) && <details className={styles.permissions}><summary>{props.t('scripts.permissionSummary', { status: missing.length ? props.t('scripts.permissionPending', { count: missing.length }) : props.t('scripts.permissionsConfirmed') })}</summary>
                 <fieldset disabled={busy || mount.enabled}><legend className={styles.muted}>{props.t(mount.enabled ? 'scripts.permissionsLocked' : 'scripts.permissionsPrompt')}</legend>{draft.script!.requestedCapabilities.length ? draft.script!.requestedCapabilities.map(capability => <label key={capability} className={styles.grant}>
-                  <input type="checkbox" checked={mount.grantedCapabilities.includes(capability)} onChange={event => void changeMount(mount, { grantedCapabilities: event.target.checked ? [...mount.grantedCapabilities, capability] : mount.grantedCapabilities.filter(value => value !== capability) })} /> {scriptCapabilityLabel(capability)}
+                  <Checkbox checked={mount.grantedCapabilities.includes(capability)} onChange={event => void changeMount(mount, { grantedCapabilities: event.target.checked ? [...mount.grantedCapabilities, capability] : mount.grantedCapabilities.filter(value => value !== capability) })} /> {scriptCapabilityLabel(capability)}
                 </label>) : <p className={styles.muted}>{props.t('scripts.noExtraCapabilities')}</p>}</fieldset>
               </details>}
               {import.meta.env.DEV && draft.script?.metadataId === sceneScriptMetadataId && <details className={styles.permissions}><summary>{props.t('scripts.devIntegration')}</summary><label className={styles.grant}>
-                <input type="checkbox" checked={sceneScriptDevelopment.enabled(mount.id)} onChange={event => sceneScriptDevelopment.setEnabled(mount.id, event.target.checked)} />{props.t('scripts.sceneHotReload')}
+                <Checkbox checked={sceneScriptDevelopment.enabled(mount.id)} onChange={event => sceneScriptDevelopment.setEnabled(mount.id, event.target.checked)} />{props.t('scripts.sceneHotReload')}
               </label></details>}
               {props.api.removeMount && <div className={styles.removeScope}><Button size="small" variant="ghost" disabled={busy} onClick={() => void removeMount(mount)}>{props.t(mount.target.kind === 'card' ? 'scripts.removeCardOverride' : 'scripts.removeRange')}</Button><small className={styles.muted}>{props.t('scripts.removeRangeHint')}</small></div>}
             </section>

@@ -1,6 +1,6 @@
 import { Eye, EyeOff, Layers, Plus, Server, Star, Wrench, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { TextInput } from '@loom-studio/ui'
+import { TextInput, Tabs } from '@loom-studio/ui'
 import type { AgentPreset, AiCapabilityProfile, ModelProfile, ProviderAccount } from '../../entities/index.js'
 import { officialChatProviderIds } from '../../features/provider-settings/model/chat-provider.js'
 import { resolveProviderBrand } from '../../features/provider-settings/model/model-brand.js'
@@ -15,7 +15,6 @@ import type { StudioApi } from '../../shared/api/studio-api.js'
 import type { Translator } from '../../shared/i18n/index.js'
 import { notify } from '../../shared/notifications/index.js'
 import { MasterDetailWorkbench } from '../../shared/ui/master-detail-workbench/master-detail-workbench.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
 import { AllProvidersModelsView } from './all-providers-view.js'
 import { ExtensionConnectionsPane } from './extension-connections-pane.js'
 import { ProviderAccountDetail } from './provider-account-list.js'
@@ -117,7 +116,7 @@ export function ModelPanel(props: ModelPanelProps) {
 
   const subTabsBar = (
     <div className={styles.masterTabsRow}>
-      <PanelTabs<ModelPanelTab>
+      <Tabs<ModelPanelTab>
         activeId={activeTab}
         ariaLabel={props.t('provider.tabsAria')}
         items={tabs}

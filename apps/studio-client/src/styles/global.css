@@ -187,13 +187,6 @@ html[data-loom-motion='reduce'] {
   box-sizing: border-box;
 }
 
-.loom-divider {
-  display: block;
-  height: calc(var(--loom-divider-space) * 2 + 1px);
-  margin-inline: var(--loom-divider-inset);
-  background: linear-gradient(var(--loom-color-divider), var(--loom-color-divider)) center / 100% 1px no-repeat;
-  pointer-events: none;
-}
 
 .loom-page-header {
   min-width: 0;
@@ -222,47 +215,6 @@ html[data-loom-motion='reduce'] {
   white-space: nowrap;
 }
 
-.loom-page-tabs {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.loom-page-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.loom-page-tab {
-  position: relative;
-  min-height: 28px;
-  border: 0;
-  padding: 4px 2px;
-  color: var(--loom-color-text);
-  background: transparent;
-  font-size: var(--loom-font-size-3);
-  font-weight: var(--loom-font-weight-4);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.loom-page-tab::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  border-radius: 1px;
-  background: transparent;
-  transition: background-color var(--loom-motion-duration-fast) ease;
-}
-
-.loom-page-tab-active::after {
-  background: var(--loom-color-accent);
-}
 
 .loom-underlined-fields :where(input:not([type="checkbox"]):not([type="radio"]), select),
 .loom-underlined-field {
@@ -280,23 +232,6 @@ html[data-loom-motion='reduce'] {
   box-shadow: none;
 }
 
-.loom-page-tabs-footer {
-  width: 100%;
-  gap: 12px;
-  padding: 0 14px 10px;
-}
-
-.loom-page-tabs-footer .loom-page-tab {
-  min-height: 20px;
-  color: var(--loom-color-text-subtle);
-  font-size: var(--loom-font-size-2);
-}
-
-.loom-page-tabs-footer .loom-page-tab:hover,
-.loom-page-tabs-footer .loom-page-tab-active {
-  color: var(--loom-color-text);
-  background: transparent;
-}
 
 html,
 body,
@@ -434,33 +369,49 @@ select:-webkit-autofill {
   transition: background-color 5000s ease-in-out 0s;
 }
 
-input[type="checkbox"] {
+input[type="checkbox"]:not([data-loom-ui-checkbox]) {
   appearance: none;
-  width: 14px;
-  min-width: 14px;
-  height: 14px;
-  min-height: 14px;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
   margin: 0;
   border: 1px solid var(--loom-color-border-strong);
-  border-radius: var(--loom-radius-control);
+  border-radius: 50%;
   padding: 0;
-  background: transparent center / 10px 10px no-repeat;
+  background: transparent;
+  display: inline-grid;
+  place-content: center;
   cursor: pointer;
   flex-shrink: 0;
 }
 
-input[type="checkbox"]:checked {
-  border-color: var(--loom-color-accent);
-  background-color: var(--loom-color-accent);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.2 4.8 8.7 9.9 3.3' fill='none' stroke='%2311111b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+input[type="checkbox"]:not([data-loom-ui-checkbox])::after {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border-left: 1.5px solid var(--loom-color-accent-foreground);
+  border-bottom: 1.5px solid var(--loom-color-accent-foreground);
+  transform: translateY(-1px) rotate(-45deg);
+  visibility: hidden;
 }
 
-input[type="checkbox"]:focus-visible {
+input[type="checkbox"]:not([data-loom-ui-checkbox]):checked {
   border-color: var(--loom-color-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--loom-color-accent) 22%, transparent);
+  background: var(--loom-color-accent);
 }
 
-input[type="checkbox"]:disabled {
+input[type="checkbox"]:not([data-loom-ui-checkbox]):checked::after {
+  visibility: visible;
+}
+
+input[type="checkbox"]:not([data-loom-ui-checkbox]):focus-visible {
+  outline: 1px solid var(--loom-color-accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+input[type="checkbox"]:not([data-loom-ui-checkbox]):disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -542,4 +493,23 @@ h3 {
 
 [hidden] {
   display: none !important;
+}
+
+@keyframes loom-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes loom-img-blur-up {
+  0% {
+    transform: scale(0.98);
+    opacity: 0;
+    filter: blur(10px);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+    filter: blur(0);
+  }
 }

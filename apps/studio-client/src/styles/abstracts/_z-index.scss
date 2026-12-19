@@ -1,0 +1,10 @@
+// 语义化层级标尺（编译期变量，便于统一管理浮层叠放顺序）
+$z-base: 1;
+$z-sticky: 10;
+$z-header: 20;
+$z-overlay: 40;
+$z-drawer: 60;
+$z-popover: 1000;
+$z-modal: 1050;
+$z-toast: 1100;
+$z-lightbox: 10000;

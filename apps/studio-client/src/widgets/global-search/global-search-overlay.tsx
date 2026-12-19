@@ -10,21 +10,21 @@ import type {
   PresetToolMount,
   PromptResource,
   ProviderAccount,
-} from '../../../entities/index.js'
-import type { StudioApi } from '../../../shared/api/studio-api.js'
-import type { StudioPanelId } from '../../../shared/studio-shell/studio-layout-store.js'
-import { useExtensionIdentities } from '../../../shared/ui/extension-icon/extension-icon.js'
-import { notify } from '../../../shared/notifications/notification-service.js'
-import { GlobalSearchDialog, type QuickSwitchDialogState } from '../../../widgets/global-search/global-search-dialog.js'
+} from '../../entities/index.js'
+import type { StudioApi } from '../../shared/api/studio-api.js'
+import type { StudioPanelId } from '../../shared/studio-shell/studio-layout-store.js'
+import { useExtensionIdentities } from '../../shared/ui/extension-icon/extension-icon.js'
+import { notify } from '../../shared/notifications/notification-service.js'
+import { GlobalSearchDialog, type QuickSwitchDialogState } from './global-search-dialog.js'
 import {
   buildQuickSwitchItems,
   getQuickSwitchFilters,
   type QuickSwitchContext,
   type QuickSwitchFilterId,
-} from '../model/quick-switch-model.js'
-import { globalSearchResultsOptions } from '../model/global-search-queries.js'
-import { useResourceFrecencyStore } from '../model/resource-frecency-store.js'
-import { useGlobalSearch, type GlobalSearchInput } from '../model/use-global-search.js'
+} from '../../features/global-search/model/quick-switch-model.js'
+import { globalSearchResultsOptions } from '../../features/global-search/model/global-search-queries.js'
+import { useResourceFrecencyStore } from '../../features/global-search/model/resource-frecency-store.js'
+import { useGlobalSearch, type GlobalSearchInput } from '../../features/global-search/model/use-global-search.js'
 
 function useDebouncedValue(value: string, delay = 150): string {
   const [debounced, setDebounced] = useState(value)

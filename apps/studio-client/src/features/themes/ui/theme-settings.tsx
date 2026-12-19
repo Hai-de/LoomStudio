@@ -4,7 +4,7 @@ import { useStudioLayoutStore } from '../../../shared/studio-shell/studio-layout
 import { useEffect, useState, type MouseEvent } from 'react'
 import { Folder } from 'lucide-react'
 import type { ThemeTransitionOrigin } from '../model/theme-transition.js'
-import { Button } from '@loom-studio/ui'
+import { Button, Checkbox } from '@loom-studio/ui'
 import type { StyleParameterValue } from '@loom-studio/extension-sdk'
 import type { Translator } from '../../../shared/i18n/index.js'
 import type { ThemeController } from '../model/theme-controller.js'
@@ -65,7 +65,7 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
         {t(entry.module?.desired.enabled ? 'settings.themeJsAuthorized' : 'settings.themeAuthorizeJs')}
       </Button>
       {entry.definition.supportsCssOnly ? <label className={styles.checkbox}>
-        <input type="checkbox" disabled={controller.busy} checked={draft.cssOnly.includes(entry.key)} onChange={event => {
+        <Checkbox disabled={controller.busy} checked={draft.cssOnly.includes(entry.key)} onChange={event => {
           setDraft({ ...draft, cssOnly: event.target.checked ? [...draft.cssOnly, entry.key] : draft.cssOnly.filter(key => key !== entry.key) })
         }} />{t('settings.themeCssOnly')}
       </label> : null}
@@ -110,8 +110,7 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
       </button>)}
     </div>
     <label className={styles.checkbox}>
-      <input
-        type="checkbox"
+      <Checkbox
         checked={controller.loreRootCharacterAvatar}
         onChange={event => controller.setLoreRootCharacterAvatar(event.target.checked)}
       />
@@ -123,7 +122,7 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
       const index = draft.enhancements.indexOf(entry.key)
       return <div key={entry.key} className={styles.entry}>
         <label className={styles.checkbox}>
-          <input type="checkbox" disabled={controller.busy || (!entry.available && index < 0)} checked={index >= 0} onChange={event => {
+          <Checkbox disabled={controller.busy || (!entry.available && index < 0)} checked={index >= 0} onChange={event => {
             setDraft({ ...draft, enhancements: event.target.checked ? [...draft.enhancements, entry.key] : draft.enhancements.filter(key => key !== entry.key) })
           }} />{entry.definition.label} · {entry.packageLabel}
         </label>
@@ -150,7 +149,7 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
             {parameter.type === 'number' ? <input key={String(value)} type="number" min={parameter.min} max={parameter.max} step={parameter.step ?? 'any'} defaultValue={Number(value)} onBlur={event => {
               const next = event.currentTarget.valueAsNumber
               if (Number.isFinite(next) && next !== value) update(next)
-            }} /> : parameter.type === 'boolean' ? <input type="checkbox" checked={Boolean(value)} onChange={event => update(event.target.checked)} />
+            }} /> : parameter.type === 'boolean' ? <Checkbox checked={Boolean(value)} onChange={event => update(event.target.checked)} />
               : parameter.type === 'select' ? <select value={String(value)} onChange={event => update(event.target.value)}>{parameter.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
                 : <input key={String(value)} type="text" spellCheck={false} defaultValue={String(value)} onBlur={event => { if (event.target.value !== String(value)) update(event.target.value) }} />}
           </label>

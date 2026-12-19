@@ -5,13 +5,12 @@ import { CharacterUpdateDialog } from '../../features/cards/ui/character-update-
 import { CardPackageUpdateDialog } from '../../features/resource-updates/ui/card-package-update-dialog.js'
 import { ArrowDownUp, ArrowLeft, ArrowUpCircle, BookOpen, Check, ChevronLeft, ChevronRight, Circle, Combine, Download, FileArchive, Folder, GitFork, Grid2X2, ImageDown, List, MoreHorizontal, Pencil, Play, Plus, SquareArrowRightEnter, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from 'react'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, SearchField, Toggle, type MenuAction } from '@loom-studio/ui'
+import { Button, ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, SearchField, Toggle, type MenuAction, Tabs } from '@loom-studio/ui'
 import { formatDateTime, type Translator } from '../../shared/i18n/index.js'
 import { useCharacterGalleryStore, type CharacterGroupFilter, type CharacterSortBy } from './character-gallery-store.js'
 import { useRecentCharacters } from '../../features/recent-characters/model/use-recent-characters.js'
 import { useCharacterProfileNavigation } from './use-character-profile-navigation.js'
 import { MasterDetailWorkbench } from '../../shared/ui/master-detail-workbench/master-detail-workbench.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
 import type { PromptResource } from '../../entities/index.js'
 import type { MacroRenderContext } from '../../features/state-variables/model/macro-renderer.js'
 import styles from './character-panel.module.scss'
@@ -838,7 +837,7 @@ export function CharacterPanel(props: CharacterPanelProps) {
             {mediaNotice ? <p aria-live="polite" className={styles.mediaNotice}>{mediaNotice}</p> : null}
 
             <div className={styles.profileTabs}>
-              <PanelTabs<'profile' | 'attachments'>
+              <Tabs<'profile' | 'attachments'>
                 activeId={profileTab}
                 ariaLabel={props.t('character.title')}
                 items={[
@@ -1094,7 +1093,8 @@ function CharacterGroupDialog(props: {
     <Dialog closeLabel={defaultDialogT('common.close')}
       className={styles.groupDialog}
       closeOnBackdrop
-      showCloseButton={false} headerActions={<button aria-label={props.t('character.closeGroups')} autoFocus className={styles.toolbarButton} title={props.t('character.closeGroups')} type="button" onClick={props.onClose}><X aria-hidden="true" /></button>}
+      showCloseButton={false}
+      headerActions={<IconButton aria-label={props.t('character.closeGroups')} autoFocus className={styles.toolbarButton} title={props.t('character.closeGroups')} onClick={props.onClose}><X aria-hidden="true" /></IconButton>}
       open
       title={props.t('character.groups')}
       onClose={props.onClose}
@@ -1119,7 +1119,7 @@ function CharacterGroupDialog(props: {
         {props.selectedCount > 0 ? <div className={styles.groupAssign}><span>{props.t('character.selectionCount', { count: props.selectedCount })}</span><button type="button" onClick={() => props.onAssign()}>{props.t('character.ungrouped')}</button>{props.groups.map(group => <button key={group.id} type="button" onClick={() => props.onAssign(group.id)}>{group.name}</button>)}</div> : null}
         <form className={`${styles.groupForm} loom-underlined-fields`} onSubmit={props.onSave}>
           <input aria-label={props.editingGroupId ? props.t('character.renameGroup') : props.t('character.newGroup')} maxLength={40} placeholder={props.t('character.groupNamePlaceholder')} value={props.groupDraft} onChange={event => props.onGroupDraftChange(event.target.value)} />
-          <button disabled={!props.groupDraft.trim()} type="submit">{props.editingGroupId ? props.t('character.save') : props.t('character.newGroup')}</button>
+          <Button disabled={!props.groupDraft.trim()} type="submit">{props.editingGroupId ? props.t('character.save') : props.t('character.newGroup')}</Button>
         </form>
     </Dialog>
   )

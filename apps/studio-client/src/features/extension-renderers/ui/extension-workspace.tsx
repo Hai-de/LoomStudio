@@ -14,7 +14,7 @@ import { ExtensionIcon } from '../../../shared/ui/extension-icon/extension-icon.
 import type { JsonValue as ClientJsonValue } from '@loom-studio/shared'
 import type { ClientActionPlacement, ClientCommandDeclaration, ExtensionInstallationTarget, RendererContributionDefinition } from '@loom-studio/extension-sdk'
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpCircle, Check, Component, ExternalLink, ListFilter, Loader2, MoreHorizontal, Package, PackageMinus, PackageOpen, PackagePlus, Power, RefreshCw, TerminalSquare, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react'
-import type { ResourceUpdateRecord } from '../../../../../studio-server/src/resource-downloads/types.js'
+import type { ResourceUpdateRecord } from '@loom-studio/shared'
 import type { LucideIcon } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { buildStudioLogPath } from '../../../shared/studio-shell/studio-route.js'
@@ -36,8 +36,7 @@ import { toggleExtensionPackage } from '../model/toggle-extension-package.js'
 import { ExtensionRemoteControls, RemoteExtensionInstall } from './remote-extension-install.js'
 import { ExtensionEnableDialog } from './extension-enable-dialog.js'
 import { confirm } from '../../../shared/ui/confirm-dialog/index.js'
-import { Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, SearchField } from '@loom-studio/ui'
-import { PanelTabs } from '../../../shared/ui/panel-tabs/index.js'
+import { Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, SearchField, Tabs, Checkbox } from '@loom-studio/ui'
 import { TimelineExtensionPanel, type TimelineExtensionPanelProps } from './timeline-extension-panel.js'
 import styles from './extension-workspace.module.scss'
 
@@ -549,7 +548,7 @@ export function ExtensionWorkspace(props: {
   ) : null
 
   const mobileTabs = <div data-loom-primary-tabs="" className={styles.packageTreeHeader}>
-    <PanelTabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
+    <Tabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
       { id: 'packages', label: props.t('renderer.packages') },
       { id: 'scripts', label: props.t('renderer.workspace.tabScripts') },
       { id: 'rules', label: props.t('renderer.workspace.tabRules') },
@@ -568,7 +567,7 @@ export function ExtensionWorkspace(props: {
 
   const scriptsPage = (category: 'rules' | 'runtime') => <section className={`${styles.panel} ${styles.management}`} data-runtime-error={Boolean(props.runtimeError || actionError)} data-loom-component="renderer-workspace-panel" data-loom-mobile-page="">
     {runtimeAlert}
-    {props.renderScripts(<div data-mobile-tab-inline-header="" data-loom-primary-tabs="" className={styles.packageTreeHeader}><PanelTabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
+    {props.renderScripts(<div data-mobile-tab-inline-header="" data-loom-primary-tabs="" className={styles.packageTreeHeader}><Tabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
       { id: 'packages', label: props.t('renderer.packages') },
       { id: 'scripts', label: props.t('renderer.workspace.tabScripts') },
       { id: 'rules', label: props.t('renderer.workspace.tabRules') },
@@ -589,7 +588,7 @@ export function ExtensionWorkspace(props: {
         </>}>
         {actionError ? <p role="alert">{actionError}</p> : null}
         <p>{removal.packageId} · {removal.version}</p>
-        <label><input type="checkbox" checked={deleteData} disabled={!!busyKey} onChange={event => setDeleteData(event.target.checked)} /> {props.t('renderer.remote.deleteData')}</label>
+        <label><Checkbox checked={deleteData} disabled={!!busyKey} onChange={event => setDeleteData(event.target.checked)} /> {props.t('renderer.remote.deleteData')}</label>
       </Dialog> : null}
       <MasterDetailWorkbench
       t={props.t}
@@ -600,7 +599,7 @@ export function ExtensionWorkspace(props: {
         master={(
           <nav aria-label={props.t('renderer.workspaceTitle')} data-loom-mobile-tab-scope="" className={styles.packageTree}>
             <div data-mobile-tab-inline-header="" data-loom-primary-tabs="" className={styles.packageTreeHeader}>
-              <PanelTabs
+              <Tabs
                 activeId={view}
                 onChange={setView}
                 ariaLabel={props.t('renderer.workspaceTitle')}
@@ -1204,19 +1203,19 @@ function PackageControls(props: {
       </div>
       {modules.map(module => <div key={`${module.moduleId}:grants`}>
         {module.desired.enabled && (module.runtimeKind === 'client' || module.runtimeKind === 'client-worker') && module.requestedUiCapabilities?.includes('ui.notify') ? <label>
-          <input type="checkbox" disabled={props.busy} checked={module.desired.grants?.ui?.includes('ui.notify') ?? false}
+          <Checkbox disabled={props.busy} checked={module.desired.grants?.ui?.includes('ui.notify') ?? false}
             onChange={event => void props.onGrant(module, { ui: event.currentTarget.checked ? ['ui.notify'] : [] })} />
           {module.moduleId}: {props.t('renderer.allowNotifications')}
         </label> : null}
         {module.desired.enabled && (module.requestedEventCapabilities ?? []).map(capability => <label key={capability}>
-          <input type="checkbox" disabled={props.busy} checked={module.desired.grants?.['events.subscribe']?.includes(capability) ?? false}
+          <Checkbox disabled={props.busy} checked={module.desired.grants?.['events.subscribe']?.includes(capability) ?? false}
             onChange={event => void props.onGrant(module, { 'events.subscribe': event.currentTarget.checked
               ? [...(module.desired.grants?.['events.subscribe'] ?? []), capability]
               : (module.desired.grants?.['events.subscribe'] ?? []).filter(item => item !== capability) })} />
           {module.moduleId}: {capability === 'usage' ? props.t('renderer.eventGrantUsage') : `events.subscribe: ${capability}`}
         </label>)}
         {module.desired.enabled && (module.requestedAssetCapabilities ?? []).map(capability => <label key={capability}>
-          <input type="checkbox" disabled={props.busy} checked={module.desired.grants?.assets?.includes(capability) ?? false}
+          <Checkbox disabled={props.busy} checked={module.desired.grants?.assets?.includes(capability) ?? false}
             onChange={event => void props.onGrant(module, { assets: event.currentTarget.checked
               ? [...(module.desired.grants?.assets ?? []), capability]
               : (module.desired.grants?.assets ?? []).filter(item => item !== capability) })} />

@@ -61,7 +61,7 @@
 
 .popover {
   position: fixed;
-  z-index: 1100;
+  z-index: $z-toast;
   width: max-content;
   max-width: min(300px, calc(100vw - 16px));
   display: flex;
@@ -81,8 +81,7 @@
 
 :global(html[data-loom-glass-panels='true']) .popover {
   background: color-mix(in srgb, var(--loom-color-surface) var(--loom-preview-opacity, 68%), transparent);
-  -webkit-backdrop-filter: blur(var(--loom-preview-blur, 18px)) saturate(135%);
-  backdrop-filter: blur(var(--loom-preview-blur, 18px)) saturate(135%);
+  @include backdrop-blur(blur(var(--loom-preview-blur, 18px)) saturate(135%));
 }
 
 .title {

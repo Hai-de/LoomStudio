@@ -157,3 +157,16 @@ export { summarizePackageResource, packageResourceSummaryKinds } from './package
 export type { PackageResourceSummary, PackageResourceSummaryKind } from './package-resource-summary.js'
 
 export { resourceReleaseSchema } from './prompt-resource-contracts.js'
+
+export type {
+  ResourceDownloadSource,
+  ResourceDependency,
+  ResourceKind,
+  ResourceSource,
+  ResourceCandidate,
+  ResourceDownloadTarget,
+  PreparedResourceCandidate,
+  ResourceDownloadTask,
+  ResourceDownloadArtifact,
+  ResourceUpdateRecord,
+} from './resource-downloads.js'

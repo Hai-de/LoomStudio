@@ -274,7 +274,7 @@
 .toolForm textarea,
 .toolForm [data-loom-ui-textarea] {
   background: var(--loom-color-surface-subtle);
-  border: 1px solid var(--loom-color-border-subtle, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--loom-color-divider, rgba(255, 255, 255, 0.08));
   border-radius: var(--loom-radius-control);
   padding: 10px 12px;
   min-height: 100px;

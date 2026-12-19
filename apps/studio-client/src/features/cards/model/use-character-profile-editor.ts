@@ -1,6 +1,6 @@
 import { t } from '../../../shared/i18n/index.js'
 import { createId } from '@loom-studio/shared'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { CharacterCardSummary } from './character-card-summary.js'
 import { notify } from '../../../shared/notifications/index.js'
 
@@ -12,32 +12,45 @@ export function useCharacterProfileEditor({ selected, onUpdateCardProfile, refre
   refreshDetail(): Promise<unknown>
   onRefreshCards?(): Promise<unknown>
 }) {
-  const [nameDraft, setNameDraft] = useState('')
-  const [authorDraft, setAuthorDraft] = useState('')
-  const [descDraft, setDescDraft] = useState('')
+  const [nameDraft, setNameDraft] = useState(() => selected?.name ?? '')
+  const [authorDraft, setAuthorDraft] = useState(() => selected?.userName ?? '')
+  const [descDraft, setDescDraft] = useState(() => selected?.description ?? '')
   const [activeOpeningIndex, setActiveOpeningIndex] = useState(0)
-  const [openingDraft, setOpeningDraft] = useState('')
-  const [openingTitleDraft, setOpeningTitleDraft] = useState('')
+  const [prevCardKey, setPrevCardKey] = useState(() => selected ? `${selected.id}:${selected.version ?? ''}` : '')
+  const [prevCardId, setPrevCardId] = useState(() => selected?.id)
 
-  const totalOpenings = 1 + (selected?.opening?.alternatives?.length ?? 0)
-  const activeOpening = activeOpeningIndex === 0 ? selected?.opening : selected?.opening?.alternatives?.[activeOpeningIndex - 1]
-
-  useEffect(() => {
+  const currentCardKey = selected ? `${selected.id}:${selected.version ?? ''}` : ''
+  if (currentCardKey !== prevCardKey) {
+    setPrevCardKey(currentCardKey)
     if (selected) {
       setNameDraft(selected.name ?? '')
       setAuthorDraft(selected.userName ?? '')
       setDescDraft(selected.description ?? '')
     }
-  }, [selected?.id, selected?.version])
+  }
 
-  useEffect(() => {
+  let effectiveOpeningIndex = activeOpeningIndex
+  if (selected?.id !== prevCardId) {
+    setPrevCardId(selected?.id)
     setActiveOpeningIndex(0)
-  }, [selected?.id])
+    effectiveOpeningIndex = 0
+  }
 
-  useEffect(() => {
+  const totalOpenings = 1 + (selected?.opening?.alternatives?.length ?? 0)
+  const activeOpening = effectiveOpeningIndex === 0 ? selected?.opening : selected?.opening?.alternatives?.[effectiveOpeningIndex - 1]
+
+  const [openingDraft, setOpeningDraft] = useState(() => activeOpening?.content ?? '')
+  const [openingTitleDraft, setOpeningTitleDraft] = useState(() => activeOpening?.title ?? '')
+  const [prevOpeningRef, setPrevOpeningRef] = useState<{ cardId: string | undefined; opening: typeof activeOpening }>(() => ({
+    cardId: selected?.id,
+    opening: activeOpening,
+  }))
+
+  if (prevOpeningRef.cardId !== selected?.id || prevOpeningRef.opening !== activeOpening) {
+    setPrevOpeningRef({ cardId: selected?.id, opening: activeOpening })
     setOpeningDraft(activeOpening?.content ?? '')
     setOpeningTitleDraft(activeOpening?.title ?? '')
-  }, [selected?.id, activeOpening])
+  }
 
   async function saveCardField(patch: Partial<{ name: string; userName: string; description: string; opening: CharacterCardSummary['opening'] }>) {
     if (!selected) return

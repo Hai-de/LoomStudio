@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { sameChatAttachments, type ChatAttachment } from '@loom-studio/shared'
-import { ChatComposer } from '../../widgets/chat-composer/chat-composer.js'
+import { ChatComposer } from './chat-composer/chat-composer.js'
 import { useAttachmentDrafts } from './use-attachment-drafts.js'
 import { t } from '../../shared/i18n/index.js'
 

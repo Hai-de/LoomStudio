@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Dialog } from '@loom-studio/ui'
 import { Download } from 'lucide-react'
 import type { StudioApi } from '../../shared/api/studio-api.js'
-import type { ResourceKind, ResourceDownloadTask } from '../../../../studio-server/src/resource-downloads/types.js'
+import type { ResourceKind, ResourceDownloadTask } from '@loom-studio/shared'
 import { t as defaultT, type Translator } from '../../shared/i18n/index.js'
 import { ResourceDownloadsDialog } from './resource-downloads-dialog.js'
 

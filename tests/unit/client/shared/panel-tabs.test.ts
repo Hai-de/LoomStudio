@@ -4,10 +4,9 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PanelTabs, type PanelTabItem } from '../../../../apps/studio-client/src/shared/ui/panel-tabs/index.js'
-import { Tabs } from '@loom-studio/ui'
+import { Tabs, type TabItem } from '@loom-studio/ui'
 
-describe('PanelTabs component', () => {
+describe('Tabs component', () => {
   let container: HTMLDivElement | null = null
 
   afterEach(() => {
@@ -17,7 +16,7 @@ describe('PanelTabs component', () => {
     }
   })
 
-  const items: PanelTabItem<'a' | 'b' | 'c'>[] = [
+  const items: TabItem<'a' | 'b' | 'c'>[] = [
     { id: 'a', label: 'Tab A' },
     { id: 'b', label: 'Tab B' },
     { id: 'c', label: 'Tab C', disabled: true },
@@ -25,7 +24,7 @@ describe('PanelTabs component', () => {
 
   it('renders tablist with tabs having aria-selected and disabled attributes', () => {
     const html = renderToStaticMarkup(
-      React.createElement(PanelTabs, {
+      React.createElement(Tabs, {
         activeId: 'a',
         ariaLabel: 'Test tabs',
         items,
@@ -46,7 +45,7 @@ describe('PanelTabs component', () => {
 
   it('renders compact and centered variants', () => {
     const html = renderToStaticMarkup(
-      React.createElement(PanelTabs, {
+      React.createElement(Tabs, {
         activeId: 'b',
         align: 'center',
         items,

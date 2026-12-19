@@ -23,7 +23,7 @@
   padding: 6px;
   border-radius: var(--loom-radius-surface);
   background: var(--loom-color-surface-subtle);
-  border: 1px solid var(--loom-color-border-subtle, var(--loom-color-divider));
+  border: 1px solid var(--loom-color-divider, var(--loom-color-divider));
 }
 
 .bindingEmpty {
@@ -46,7 +46,7 @@
   text-align: left;
   background: transparent;
   cursor: pointer;
-  transition: background var(--loom-duration-fast, 120ms) ease;
+  transition: background var(--loom-motion-duration-fast, 120ms) ease;
 
   &:hover:not(:disabled) {
     background: var(--loom-color-surface-raised);
@@ -66,7 +66,7 @@
 
 .bindingItemBadge {
   flex-shrink: 0;
-  font-size: var(--loom-font-size-0, 11px);
+  font-size: var(--loom-font-size-1, 11px);
   color: var(--loom-color-text-subtle);
   padding: 2px 6px;
   border-radius: var(--loom-radius-control);
@@ -175,7 +175,7 @@
 }
 
 .loreLegendTitle {
-  font-size: var(--loom-font-size-0, 11px);
+  font-size: var(--loom-font-size-1, 11px);
   font-weight: 600;
   color: var(--loom-color-text-subtle);
   margin-bottom: 6px;

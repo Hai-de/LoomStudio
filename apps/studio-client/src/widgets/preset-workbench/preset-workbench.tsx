@@ -12,10 +12,9 @@ import type { ResourceSearchReveal } from '../../shared/lib/search-match.js'
 import type { JsonValue as ClientJsonValue } from '@loom-studio/shared'
 import { AlertTriangle, ArrowUpRight, Library, Link2, MoreHorizontal, Plus, SquareArrowRightEnter, SlidersHorizontal, BookOpen, Braces, Copy, Download, Folder, FolderOpen, FolderPlus, MessageSquare, MessagesSquare, Package, Regex, Star, ToggleLeft, ToggleRight, Trash2, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, SearchField, Textarea } from '@loom-studio/ui'
+import { Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, SearchField, Textarea, Tabs, Checkbox } from '@loom-studio/ui'
 import { DEFAULT_ASSET_VIEW_STATE, useStudioLayoutStore } from '../../shared/studio-shell/studio-layout-store.js'
 import { AssetWorkbenchLayout } from '../../shared/ui/asset-workbench-layout/asset-workbench-layout.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
 import { normalizeSearchText } from '../../shared/lib/text.js'
 import { confirm } from '../../shared/ui/confirm-dialog/index.js'
 import type { Translator } from '../../shared/i18n/index.js'
@@ -209,7 +208,7 @@ export function PresetWorkbench(props: PresetWorkbenchProps) {
       const file = event.target.files?.[0]; event.target.value = ''
       if (file) void configureOperation(() => props.onImportResource(file)).catch(() => undefined)
     }} />
-    <PanelTabs className={styles.libraryTabs} ariaLabel={props.t('preset.workbench.resourceLibrary')} activeId={libraryTab} onChange={setLibraryTab}
+    <Tabs className={styles.libraryTabs} ariaLabel={props.t('preset.workbench.resourceLibrary')} activeId={libraryTab} onChange={setLibraryTab}
       items={[{ id: 'presets', label: '预设' }, { id: 'tools', label: props.t('preset.workbench.toolsTab') }]} />
     {libraryTab === 'tools' ? <div className={styles.libraryPane}>
       <MasterDetailWorkbench navigationScope="local" mobilePane={toolPane} t={props.t} onMobilePaneChange={setToolPane} hasSelection={Boolean(libraryToolId)}
@@ -1306,7 +1305,7 @@ export function PresetTextUses(props: {
   ], textQuery, props.t)
 
   return <div data-loom-mobile-tab-scope="" className={styles.presetUsageConfig}>
-    <PanelTabs items={[
+    <Tabs items={[
       ...(props.modelContent ? [{ id: 'model' as const, label: props.t('preset.workbench.modelAndApproval') }] : []),
       { id: 'lore', label: 'Lore' },
       { id: 'text', label: '正则' },
@@ -1688,7 +1687,7 @@ function ToolMountEditor(props: {
           <p>{props.t('preset.tools.mountDescription')}</p>
         </div>
         <label className={styles.toolMountToggle}>
-          <input checked={Boolean(props.mount)} disabled={pending} type="checkbox" onChange={toggleMounted} />
+          <Checkbox checked={Boolean(props.mount)} disabled={pending} onChange={toggleMounted} />
           <span>{props.t('preset.tools.mounted')}</span>
         </label>
       </header>
@@ -1699,7 +1698,7 @@ function ToolMountEditor(props: {
       )}
       {props.mount ? (
         <form className={`${styles.toolForm} loom-underlined-fields`} onSubmit={submit}>
-          <label className={styles.toolCheckbox}><input checked={draft.defaultEnabled} type="checkbox" onChange={event => setDraft(current => ({ ...current, defaultEnabled: event.target.checked }))} /><span>{props.t('preset.tools.enabledByDefault')}</span></label>
+          <label className={styles.toolCheckbox}><Checkbox checked={draft.defaultEnabled} onChange={event => setDraft(current => ({ ...current, defaultEnabled: event.target.checked }))} /><span>{props.t('preset.tools.enabledByDefault')}</span></label>
           <details className={styles.advancedDetails}>
             <summary>{props.t('preset.tools.advancedMount')}</summary>
             <div className={styles.advancedDetailsBody}>

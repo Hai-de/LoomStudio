@@ -175,7 +175,7 @@
 
       &:hover:not(:disabled) {
         color: var(--loom-color-accent);
-        background: var(--loom-color-surface-hover);
+        background: var(--loom-color-surface-emphasis);
       }
 
       &:disabled {
@@ -272,7 +272,7 @@
   padding: 10px 14px;
   border-radius: var(--loom-radius-surface);
   background: var(--loom-color-accent-soft, rgba(216, 173, 110, 0.1));
-  border: 1px solid var(--loom-color-accent-border, rgba(216, 173, 110, 0.28));
+  border: 1px solid var(--loom-color-accent, rgba(216, 173, 110, 0.28));
 }
 
 .updateBannerContent {
@@ -285,7 +285,7 @@
     display: block;
     font-size: 13px;
     font-weight: 600;
-    color: var(--loom-color-text-primary);
+    color: var(--loom-color-text);
   }
 
   small {
@@ -728,7 +728,7 @@
 
 .contribution p {
   margin: 3px 0 0;
-  color: var(--loom-color-danger-text, var(--loom-color-text-muted));
+  color: var(--loom-color-danger, var(--loom-color-text-muted));
   font-size: var(--loom-font-size-2);
 }
 
