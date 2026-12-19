@@ -17,6 +17,7 @@
     "lint": "oxlint ."
   },
   "dependencies": {
+    "@loom-studio/kernel": "workspace:*",
     "@loom-studio/shared": "workspace:*",
     "saxes": "6.0.0",
     "yaml": "^2.9.0"

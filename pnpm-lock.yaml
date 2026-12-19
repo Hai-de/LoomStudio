@@ -610,6 +610,9 @@ importers:
 
   packages/authoring-cli:
     dependencies:
+      '@loom-studio/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       '@loom-studio/shared':
         specifier: workspace:*
         version: link:../shared

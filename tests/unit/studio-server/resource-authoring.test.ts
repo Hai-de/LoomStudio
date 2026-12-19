@@ -7,7 +7,7 @@ import { loadResourceAuthoring, projectResourceAuthoring, restoreResourceAuthori
 
 const resource: AuthoringResource = {
   format: 'loom.resource.authoring', schemaVersion: 1, id: 'preset-1', resourceKind: 'preset',
-  useGlobalLore: false, macros: { user: '哥哥' },
+  useGlobalLore: false, macros: { call_name: '哥哥' },
   metadata: { icon: { kind: 'package', packageId: 'official.assistant', path: 'assets/avatar.png' } },
   rootNode: { id: 'root', kind: 'module', label: '助手', body: '容器原文', extra: { custom: { flag: true } }, children: [
     { id: 'message', kind: 'message', label: '系统消息', capabilities: { roleHint: 'system', activation: { kind: 'always' } }, children: [

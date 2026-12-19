@@ -1,3 +1,5 @@
+import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { parseDocument, stringify } from 'yaml'
 import {
   compileSimpleStateToCardConfig,
@@ -10,6 +12,8 @@ import {
   type StateEntityType,
   type TimelineStateBinding,
 } from '@loom-studio/shared'
+
+const maximumStateFileBytes = 16 * 1024 * 1024
 
 export type CompiledSimpleStateYaml = {
   stateTemplates: StateComponentTemplate[]
@@ -199,4 +203,87 @@ export function formatSimpleStateYaml(config: {
   }
 
   return stringify(output)
+}
+
+async function readSafeStateText(inputFile: string, label: string): Promise<string> {
+  const info = await lstat(inputFile)
+  if (info.isSymbolicLink() || !info.isFile()) {
+    fail(inputFile, `${label} must be an ordinary file`)
+  }
+  if (info.size > maximumStateFileBytes) {
+    fail(inputFile, `${label} exceeds ${maximumStateFileBytes} bytes`)
+  }
+  return readFile(inputFile, 'utf8')
+}
+
+export async function checkSimpleStateFile(inputFile: string): Promise<CompiledSimpleStateYaml> {
+  const text = await readSafeStateText(inputFile, 'state.yaml input')
+  return parseSimpleStateYaml(text, inputFile)
+}
+
+export async function buildSimpleStateFile(inputFile: string, outputFile: string): Promise<CompiledSimpleStateYaml> {
+  const compiled = await checkSimpleStateFile(inputFile)
+  try {
+    const existing = await lstat(outputFile)
+    if (existing.isSymbolicLink() || existing.isDirectory()) {
+      fail(outputFile, 'state-build output must be an ordinary file path')
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  await mkdir(dirname(outputFile), { recursive: true })
+  const tempFile = `${outputFile}.tmp-${process.pid}-${Date.now()}`
+  await writeFile(tempFile, JSON.stringify(compiled, null, 2) + '\n', 'utf8')
+  await rename(tempFile, outputFile)
+  return compiled
+}
+
+export async function unpackSimpleStateFile(
+  inputFile: string,
+  outputFile: string,
+): Promise<{ variables: number; entityTypes: number; entities: number }> {
+  const text = await readSafeStateText(inputFile, 'Compiled state JSON input')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    fail(inputFile, `Invalid JSON (${error instanceof Error ? error.message : String(error)})`)
+  }
+  if (!isPlainObject(parsed)) {
+    fail(inputFile, 'Expected a JSON object containing stateTemplates/timelineStateBindings')
+  }
+  const stateTemplates = parsed.stateTemplates
+  const timelineStateBindings = parsed.timelineStateBindings
+  const entityTypes = parsed.entityTypes
+  const entities = parsed.entities
+  if (stateTemplates !== undefined && !Array.isArray(stateTemplates)) {
+    fail(inputFile, 'stateTemplates must be an array')
+  }
+  if (!Array.isArray(timelineStateBindings)) {
+    fail(inputFile, 'timelineStateBindings must be an array')
+  }
+  if (entityTypes !== undefined && !Array.isArray(entityTypes)) {
+    fail(inputFile, 'entityTypes must be an array')
+  }
+  if (entities !== undefined && !Array.isArray(entities)) {
+    fail(inputFile, 'entities must be an array')
+  }
+
+  const yamlText = formatSimpleStateYaml({
+    stateTemplates: stateTemplates as StateComponentTemplate[] | undefined,
+    timelineStateBindings: timelineStateBindings as TimelineStateBinding[],
+    entityTypes: entityTypes as StateEntityType[] | undefined,
+    entities: entities as StateEntityId[] | undefined,
+  })
+  // Verify the formatted YAML compiles cleanly before writing.
+  const verified = parseSimpleStateYaml(yamlText, outputFile)
+
+  await mkdir(dirname(outputFile), { recursive: true })
+  await writeFile(outputFile, yamlText, { encoding: 'utf8', flag: 'wx' })
+
+  return {
+    variables: verified.timelineStateBindings.length,
+    entityTypes: verified.entityTypes?.length ?? 0,
+    entities: verified.entities?.length ?? 0,
+  }
 }

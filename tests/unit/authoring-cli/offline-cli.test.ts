@@ -12,6 +12,11 @@ import {
   unpackPromptResourceArtifact,
   unpackPromptResourceFile,
 } from '@loom-studio/authoring-cli'
+import {
+  decodeUnifiedPresetPackageV3,
+  inspectUnifiedPackageV3,
+} from '../../../apps/studio-server/src/codecs/unified-package-v3.js'
+import { defaultCardPng } from '../../../apps/studio-server/src/codecs/card-png.js'
 
 const cliScript = resolve('packages/authoring-cli/src/cli.ts')
 const officialPresetDir = resolve('official/extensions/loom-assistant/authoring/assistant')
@@ -184,5 +189,75 @@ describe('loom-author offline CLI commands', () => {
     const unpackFail = await runCli('unpack', builtJson, '--out', nonEmptyDir, '--json')
     expect(unpackFail.code).toBe(2)
     expect(JSON.parse(unpackFail.stderr.trim()).error.message).toMatch(/empty/i)
+  })
+
+  it('packs official Preset into v3 ZIP and PNG carriers, passes host inspectUnifiedPackageV3, and unpacks cleanly', async () => {
+    const root = await makeTempRoot()
+    const builtJson = join(root, 'assistant.json')
+    const packedZip = join(root, 'dist', 'assistant.zip')
+    const packedPng = join(root, 'dist', 'assistant.png')
+    const coverPng = join(root, 'cover.png')
+    const unpackedFromZip = join(root, 'unpacked-zip')
+    const unpackedFromPng = join(root, 'unpacked-png')
+    const rebuiltFromZip = join(root, 'rebuilt-zip.json')
+    const rebuiltFromPng = join(root, 'rebuilt-png.json')
+
+    await writeFile(coverPng, defaultCardPng)
+    expect((await runCli('build', officialPresetDir, '--out', builtJson, '--json')).code).toBe(0)
+
+    const zipRes = await runCli(
+      'pack',
+      officialPresetDir,
+      '--out',
+      packedZip,
+      '--id',
+      'author.loom-assistant-preset',
+      '--version',
+      '1.2.3',
+      '--json',
+    )
+    expect(zipRes.code).toBe(0)
+    expect(JSON.parse(zipRes.stdout.trim())).toMatchObject({
+      packageId: 'author.loom-assistant-preset',
+      version: '1.2.3',
+      kind: 'preset',
+      carrier: 'zip',
+      resourceKind: 'preset',
+    })
+
+    const inspectedZip = await inspectUnifiedPackageV3(await readFile(packedZip))
+    expect(inspectedZip?.manifest.manifestVersion).toBe(3)
+    expect(inspectedZip?.kind).toBe('preset')
+    expect(inspectedZip?.carrier).toBe('zip')
+    const hostDecoded = decodeUnifiedPresetPackageV3(inspectedZip!.files, inspectedZip!.manifest)
+    expect(isPromptResourceArtifact(hostDecoded)).toBe(true)
+
+    const unpackZipRes = await runCli('unpack', packedZip, '--out', unpackedFromZip, '--json')
+    expect(unpackZipRes.code).toBe(0)
+    expect(JSON.parse(unpackZipRes.stdout.trim())).toMatchObject({
+      packageId: 'author.loom-assistant-preset',
+      carrier: 'zip',
+      resourceKind: 'preset',
+    })
+    expect((await runCli('build', unpackedFromZip, '--out', rebuiltFromZip, '--json')).code).toBe(0)
+    expect(await readFile(rebuiltFromZip, 'utf8')).toBe(await readFile(builtJson, 'utf8'))
+
+    // PNG carrier requires --cover; succeeds with a valid cover PNG and round-trips identically.
+    expect((await runCli('pack', officialPresetDir, '--out', packedPng)).code).toBe(2)
+
+    const pngRes = await runCli('pack', officialPresetDir, '--out', packedPng, '--cover', coverPng, '--json')
+    expect(pngRes.code).toBe(0)
+    expect(JSON.parse(pngRes.stdout.trim())).toMatchObject({
+      kind: 'preset',
+      carrier: 'png-itxt',
+      resourceKind: 'preset',
+    })
+    const inspectedPng = await inspectUnifiedPackageV3(await readFile(packedPng))
+    expect(inspectedPng?.carrier).toBe('png-itxt')
+    expect(inspectedPng?.kind).toBe('preset')
+
+    expect((await runCli('unpack', packedPng, '--out', unpackedFromPng, '--json')).code).toBe(0)
+    expect((await runCli('build', unpackedFromPng, '--out', rebuiltFromPng, '--json')).code).toBe(0)
+    expect(await readFile(rebuiltFromPng, 'utf8')).toBe(await readFile(builtJson, 'utf8'))
   })
 })

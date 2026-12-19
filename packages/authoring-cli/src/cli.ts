@@ -1,12 +1,21 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
-import { readFile, mkdir, writeFile, rename } from 'node:fs/promises'
+import { lstat, readFile, mkdir, writeFile, rename } from 'node:fs/promises'
 import { watch } from 'node:fs'
-import { resolve, join, dirname } from 'node:path'
+import { resolve, join } from 'node:path'
 import { authoringStateSchema, type AuthoringState, type AuthoringResource } from '@loom-studio/shared'
 import { loadResourceAuthoring, writeResourceAuthoring } from './resource-authoring.js'
 import { buildPromptResourceFile, unpackPromptResourceFile } from './artifact-codec.js'
-import { parseSimpleStateYaml } from './state-authoring.js'
+import {
+  isUnifiedPackageCarrierBytes,
+  packPromptResourcePackageV3,
+  unpackUnifiedPackageV3File,
+} from './package-v3.js'
+import {
+  buildSimpleStateFile,
+  checkSimpleStateFile,
+  unpackSimpleStateFile,
+} from './state-authoring.js'
 
 type Snapshot = { resource: AuthoringResource; version: number; digest: string }
 class CommandError extends Error { constructor(message: string, readonly exitCode = 1) { super(message) } }
@@ -15,9 +24,11 @@ const USAGE = [
   'Usage:',
   '  loom-author check <directory...> [--json]',
   '  loom-author build <directory> --out <file.json> [--json]',
-  '  loom-author unpack <file.json> --out <directory> [--id <resourceId>] [--json]',
+  '  loom-author pack <directory> --out <file.zip|file.png> [--id <packageId>] [--version <semver>] [--display-name <name>] [--cover <cover.png>] [--json]',
+  '  loom-author unpack <file.json|file.zip|file.png> --out <directory> [--id <resourceId>] [--resource <contributionId>] [--json]',
   '  loom-author state-check <state.yaml...> [--json]',
   '  loom-author state-build <state.yaml> --out <file.json> [--json]',
+  '  loom-author state-unpack <compiled.json> --out <state.yaml> [--json]',
   '  loom-author export <directory> --resource <ID> --endpoint <url> [--json]',
   '  loom-author diff <directory...> [--endpoint <url>] [--json]',
   '  loom-author apply <directory...> [--endpoint <url>] [--create] [--json]',
@@ -31,6 +42,9 @@ const { values, positionals } = parseArgs({
     resource: { type: 'string' },
     out: { type: 'string', short: 'o' },
     id: { type: 'string' },
+    version: { type: 'string' },
+    'display-name': { type: 'string' },
+    cover: { type: 'string' },
     create: { type: 'boolean' },
     json: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
@@ -41,7 +55,8 @@ const output = (value: unknown) => process.stdout.write(`${JSON.stringify(value,
 function exitCode(error: unknown): number {
   return error instanceof CommandError
     ? error.exitCode
-    : (error instanceof Error && (error.name === 'ZodError' || /resource\.yaml|macros\.yaml|state\.yaml|composition\.xml|frontmatter|authoring|prompt resource|invalid json|destination must be empty/i.test(error.message)))
+    : (error instanceof Error && (error.name === 'ZodError'
+      || /resource\.yaml|macros\.yaml|state\.yaml|composition\.xml|frontmatter|authoring|prompt resource|manifest|package|cover image|invalid json|destination must be empty|already exists|EEXIST/i.test(error.message)))
       ? 2
       : 1
 }
@@ -92,13 +107,13 @@ async function main() {
     process.stdout.write(`${USAGE}\n`)
     return
   }
-  if (!['check', 'build', 'unpack', 'state-check', 'state-build', 'export', 'diff', 'apply', 'watch'].includes(command ?? '') || !paths.length) {
+  if (!['check', 'build', 'pack', 'unpack', 'state-check', 'state-build', 'state-unpack', 'export', 'diff', 'apply', 'watch'].includes(command ?? '') || !paths.length) {
     throw new CommandError(USAGE, 2)
   }
   if (command === 'state-check') {
     for (const file of paths) {
       const resolved = resolve(file)
-      const compiled = parseSimpleStateYaml(await readFile(resolved, 'utf8'), resolved)
+      const compiled = await checkSimpleStateFile(resolved)
       output({
         file: resolved,
         valid: true,
@@ -113,17 +128,25 @@ async function main() {
     if (paths.length !== 1 || !values.out) throw new CommandError('state-build requires one state.yaml file and --out <file.json>', 2)
     const inputFile = resolve(paths[0]!)
     const outputFile = resolve(values.out)
-    const compiled = parseSimpleStateYaml(await readFile(inputFile, 'utf8'), inputFile)
-    await mkdir(dirname(outputFile), { recursive: true })
-    const tempFile = `${outputFile}.tmp-${process.pid}-${Date.now()}`
-    await writeFile(tempFile, JSON.stringify(compiled, null, 2) + '\n', 'utf8')
-    await rename(tempFile, outputFile)
+    const compiled = await buildSimpleStateFile(inputFile, outputFile)
     output({
       input: inputFile,
       out: outputFile,
       variables: compiled.timelineStateBindings.length,
       entityTypes: compiled.entityTypes?.length ?? 0,
       entities: compiled.entities?.length ?? 0,
+    })
+    return
+  }
+  if (command === 'state-unpack') {
+    if (paths.length !== 1 || !values.out) throw new CommandError('state-unpack requires one compiled state JSON file and --out <state.yaml>', 2)
+    const inputFile = resolve(paths[0]!)
+    const outputFile = resolve(values.out)
+    const summary = await unpackSimpleStateFile(inputFile, outputFile)
+    output({
+      input: inputFile,
+      out: outputFile,
+      ...summary,
     })
     return
   }
@@ -143,10 +166,62 @@ async function main() {
     })
     return
   }
+  if (command === 'pack') {
+    if (paths.length !== 1 || !values.out) throw new CommandError('pack requires one source directory and --out <file.zip|file.png>', 2)
+    const sourceDirectory = resolve(paths[0]!)
+    const outputFile = resolve(values.out)
+    let coverPng: Uint8Array | undefined
+    if (values.cover) {
+      const coverPath = resolve(values.cover)
+      const info = await lstat(coverPath)
+      if (info.isSymbolicLink() || !info.isFile()) throw new CommandError(`Cover image must be an ordinary PNG file: ${coverPath}`, 2)
+      coverPng = await readFile(coverPath)
+    } else if (outputFile.toLowerCase().endsWith('.png')) {
+      throw new CommandError('Packing a .png carrier requires --cover <cover.png>', 2)
+    }
+    const result = await packPromptResourcePackageV3(sourceDirectory, outputFile, {
+      id: values.id,
+      version: values.version,
+      displayName: values['display-name'],
+      coverPng,
+    })
+    output({
+      directory: sourceDirectory,
+      out: outputFile,
+      packageId: result.packageId,
+      version: result.version,
+      kind: result.kind,
+      carrier: result.carrier,
+      contributionId: result.contributionId,
+      resourceKind: result.artifact.resourceKind,
+      ...(result.omittedMounts ? { omittedMounts: result.omittedMounts } : {}),
+    })
+    return
+  }
   if (command === 'unpack') {
-    if (paths.length !== 1 || !values.out) throw new CommandError('unpack requires one JSON file and --out <directory>', 2)
+    if (paths.length !== 1 || !values.out) throw new CommandError('unpack requires one JSON/ZIP/PNG file and --out <directory>', 2)
     const inputFile = resolve(paths[0]!)
     const outputDirectory = resolve(values.out)
+    const info = await lstat(inputFile)
+    if (info.isSymbolicLink() || !info.isFile()) throw new CommandError(`Unpack input must be an ordinary file: ${inputFile}`, 2)
+    const probe = await readFile(inputFile)
+    if (isUnifiedPackageCarrierBytes(probe)) {
+      const result = await unpackUnifiedPackageV3File(inputFile, outputDirectory, {
+        id: values.id,
+        resourceContributionId: values.resource,
+      })
+      output({
+        input: inputFile,
+        out: outputDirectory,
+        packageId: result.packageId,
+        version: result.version,
+        carrier: result.carrier,
+        contributionId: result.contributionId,
+        resourceId: result.resource.id,
+        resourceKind: result.resource.resourceKind,
+      })
+      return
+    }
     const resource = await unpackPromptResourceFile(inputFile, outputDirectory, { id: values.id })
     output({
       input: inputFile,
