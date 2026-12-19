@@ -118,7 +118,22 @@ background < inset / surface < subtle / emphasis < raised
 
 组件根据内容关系选择层级，不根据自己属于 Window、Panel 或 Dialog 选择颜色。Window、Panel、Dialog 可以使用同一个 Surface，也可以根据视觉需要选择 Raised，但不会因此产生 `--loom-color-window` 或 `--loom-color-panel`。
 
-旧 `--loom-bg`、`--loom-surface`、`--loom-panel`、`--loom-window*` 等变量仅作为 Custom CSS 兼容输入，由新的 `--loom-color-*` Token 读取；生产组件不再直接消费旧变量。新主题应只覆盖 `--loom-color-*`。
+旧 `--loom-bg`、`--loom-surface`、`--loom-panel`、`--loom-window*` 等变量仅作为 Custom CSS 兼容输入，由新的 `--loom-color-*` Token 读取；生产组件不再直接消费旧变量。新主题应只覆盖 `--loom-color-*`。另外两类非 `:root` 静态声明的合法变量属于稳定契约，不应误判为未定义变量删除：一是由组件 JS 运行时 `setProperty` 写入的交互几何变量（如 `@loom-studio/ui` Dialog 移动端手势抽屉的 `--loom-sheet-offset`），二是带完整 fallback 的局部主题扩展钩子（如 `conversation-markdown` 的 `--loom-conversation-*`）。
+
+### 叠层与 z-index 合同
+
+客户端浮层层级由 [`_z-index.scss`](../../../apps/studio-client/src/styles/abstracts/_z-index.scss) 的编译期变量统一约束，并与 `@loom-studio/ui` 的 `.loom-ui-menu`（`1000`）对齐基准：
+
+```text
+$z-base (1) < $z-sticky (10) < $z-header (20) < $z-overlay (40) < $z-drawer (60)
+< $z-popover (1000) < $z-modal (1050) < $z-toast (1100) < $z-lightbox (10000)
+```
+
+应用层弹窗、选择器与浮层应消费上述语义层级变量，避免散落硬编码 `z-index` 导致与共享组件库菜单穿层。
+
+### 共享动画与减弱动效合同
+
+通用旋转动画（`loom-spin`）与图片渐显动画（`loom-img-blur-up`）集中声明在全局样式中，组件模块直接复用而不再各自重复定义 `@keyframes`。`apps/studio-client` 统一通过 `@include reduced-motion` 声明减弱动效行为，并与 `packages/loom-ui` 的 `html:not([data-loom-motion='full'])` 保持一致，以支持用户“完整动效”偏好覆盖系统设置。
 
 ## 5. 公共定制 hook
 
@@ -171,7 +186,7 @@ data-loom-component="long-text-editor"
 
 运行时 resize 等动态几何允许通过内联 Custom Property 传入，因为它表达状态而不是主题。
 
-## 6. 新主题的最低合同
+## 7. 新主题的最低合同
 
 一个主题至少应覆盖：
 
@@ -184,7 +199,7 @@ data-loom-component="long-text-editor"
 
 主题必须检查正文、弱化文字、焦点和状态的对比度，不能只按截图近似替换颜色。
 
-## 7. Extension Renderer 主题桥接
+## 8. Extension Renderer 主题桥接
 
 Renderer Adapter 使用同一组公共 `--loom-*` Token，但传递方式不同：
 
@@ -194,7 +209,7 @@ Renderer Adapter 使用同一组公共 `--loom-*` Token，但传递方式不同�
 
 IFrame 只能接收 `publicThemeTokenNames` 声明的颜色、排版、圆角、动效与基础缩放 Token。Host 不发送整段 Custom CSS、壁纸 URL、页面布局变量或全部内部 `--loom-*`；Extension 可使用 `applyClientThemeSnapshot()` 将快照应用到自身 Document Root。当前快照反映主题、Custom CSS 与 UI Scale 计算后的最终值。
 
-## 8. Extension 主题与边界
+## 9. Extension 主题与边界
 
 Extension Manifest v2 已支持 `contributes.themes` 与 `contributes.styles`，复用包内 CSS/assets 分发。一个主主题可叠加多个样式增强；用户外观参数和个人 Custom CSS 在最终覆盖层。原生样式由构建管线放入 `loom-native` 层，主题加载与 JS 采用生命周期见 [Extension 主题与样式增强](extension-themes.md)。
 

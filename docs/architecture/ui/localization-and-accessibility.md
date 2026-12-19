@@ -80,7 +80,7 @@ ARIA 不替代键盘行为。自定义 Tree、Menu、Toggle 和 Resize 组件必
 
 ## 6. 插件与 iframe 边界
 
-Extension Renderer 的 iframe 已通过版本化 `ClientThemeSnapshot` 接收公共主题 Token 白名单，其中包括颜色、排版、圆角与动画时长 / easing。首次连接传递完整快照，主题变化继续推送；作者可调用 `applyClientThemeSnapshot()` 应用到文档根。该桥不传递任意 Custom CSS 或全部内部变量，详见[Renderer 主题桥接](css-and-theming.md#7-extension-renderer-主题桥接)。
+Extension Renderer 的 iframe 已通过版本化 `ClientThemeSnapshot` 接收公共主题 Token 白名单，其中包括颜色、排版、圆角与动画时长 / easing。首次连接传递完整快照，主题变化继续推送；作者可调用 `applyClientThemeSnapshot()` 应用到文档根。该桥不传递任意 Custom CSS 或全部内部变量，详见[Renderer 主题桥接](css-and-theming.md#8-extension-renderer-主题桥接)。
 
 插件 locale resource、Host locale 注入及完整无障碍验收合同尚未建立。后续接入仍需明确：
 
