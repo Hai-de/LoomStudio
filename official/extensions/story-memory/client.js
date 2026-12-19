@@ -358,9 +358,8 @@ function B({ call: e, timelineId: t }) {
 		}) : T === "settings" ? /* @__PURE__ */ _(z, {
 			snapshot: r,
 			busy: x,
-			save: (e, t) => void X("configure", {
-				value: e,
-				expectedVersion: t
+			save: e => void X("configure", {
+				value: e
 			})
 		}) : /* @__PURE__ */ v("div", {
 			className: "workbench",

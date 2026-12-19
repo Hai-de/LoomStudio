@@ -12,23 +12,6 @@ export type PromptProjection = {
     fragmentIds: string[]
     native?: boolean
   }>
-  editorProjection?: {
-    sourceRows: Array<{
-      active: boolean
-      activationReason?: string
-      fragmentId: string
-      sourceNodeId: string
-      sourcePath: string
-      zoneId?: string
-      slotKey?: string
-    }>
-    promptRows: Array<{
-      zoneId?: string
-      slotKey?: string
-      fragmentIds: string[]
-      orderSource?: 'rank' | 'slotOrderHint' | 'sourceTreeFallback'
-    }>
-  }
 }
 
 type PromptProjectionZone = {

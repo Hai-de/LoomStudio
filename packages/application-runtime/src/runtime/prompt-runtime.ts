@@ -285,11 +285,10 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
         ...(artifact.useCardText !== undefined ? { useCardText: artifact.useCardText } : {}),
         ...(artifact.useGlobalLore !== undefined ? { useGlobalLore: artifact.useGlobalLore } : {}),
         ...(artifact.useGlobalText !== undefined ? { useGlobalText: artifact.useGlobalText } : {}),
-        ...(artifact.textUses !== undefined ? { textUses: structuredClone(artifact.textUses) } : {}),
         createdAt: ctx.now(),
         updatedAt: ctx.now(),
       }
-      const result = await importPromptResourceContent(ctx, content, artifact.scriptAttachments ?? [], requestContext, artifact.textTransformRules, artifact.loreMounts, artifact.defaultToolsEnabled)
+      const result = await importPromptResourceContent(ctx, content, artifact.scriptAttachments ?? [], requestContext, artifact.textTransformRules, undefined, artifact.defaultToolsEnabled)
       return { resource: fromStoredResource(result.resource), mutation: { changesetId: result.commit.changesetId } }
     },
 
@@ -456,7 +455,7 @@ async function importPromptResourceContent(
   attachments: LoomScriptAttachmentArtifact[],
   requestContext?: RuntimeRequestContext,
   textTransformRules?: Array<Omit<TextTransformRuleDraft, 'owner'>>,
-  loreMounts?: NonNullable<import('../prompt/prompt-resource-types.js').PromptResourceArtifact['loreMounts']>,
+  loreMounts?: Array<NonNullable<import('@loom-studio/shared').LoreMount['reference']>>,
   defaultToolsEnabled = true,
 ): Promise<PromptResourceMutationResult> {
   if ((attachments.length > 0 || textTransformRules?.length) && !ctx.blobs) throw new Error('Blob Store is required to import Loom Script attachments')

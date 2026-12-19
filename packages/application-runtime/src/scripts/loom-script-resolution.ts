@@ -25,13 +25,25 @@ export async function snapshotLoomScriptMounts(
     .filter(mount => sameTarget(mount.content.target, target) && (!mountIds || mountIds.has(mount.id)))
   const unavailableMounts: UnavailableLoomScriptMount[] = []
   const snapshots = await Promise.all(mounts.map(async mount => {
-    const script = await readLoomScriptRevision(ctx.documents, mount.content.scriptDocumentId,
-      mount.content.enabled ? mount.content.adoptedDocumentVersion! : mount.content.pinnedDocumentVersion)
+    const script = await readLoomScript(ctx.documents, mount.content.scriptDocumentId)
     if (!script) {
       unavailableMounts.push({
         mountId: mount.id, scriptDocumentId: mount.content.scriptDocumentId, enabled: mount.content.enabled,
         available: false, severity: 'warning', reason: 'script-missing',
-        message: `Loom Script unavailable: ${mount.content.scriptDocumentId}${mount.content.pinnedDocumentVersion === undefined ? '' : `@${mount.content.pinnedDocumentVersion}`}`,
+        message: `Loom Script unavailable: ${mount.content.scriptDocumentId}`,
+      })
+      return undefined
+    }
+    if (
+      mount.content.enabled
+      && script.content.runtime !== 'declarative'
+      && mount.content.adoptedSourceDigest !== undefined
+      && mount.content.adoptedSourceDigest !== script.content.sourceDigest
+    ) {
+      unavailableMounts.push({
+        mountId: mount.id, scriptDocumentId: mount.content.scriptDocumentId, enabled: mount.content.enabled,
+        available: false, severity: 'warning', reason: 'adoption-required',
+        message: `Loom Script source changed since adoption and requires re-adoption: ${mount.content.scriptDocumentId}`,
       })
       return undefined
     }
@@ -70,12 +82,12 @@ export async function resolveLoomScriptRendererMounts(
   const unavailableMounts = batches.flatMap(batch => batch.unavailableMounts)
   const snapshots = current.sort((left, right) => left.orderIndex - right.orderIndex || left.mountId.localeCompare(right.mountId))
   const resolved = await Promise.all(snapshots.map(async snapshot => {
-    const script = await readLoomScriptRevision(ctx.documents, snapshot.scriptDocumentId, snapshot.documentVersion)
+    const script = await readLoomScript(ctx.documents, snapshot.scriptDocumentId)
     if (!script) {
       unavailableMounts.push({
         mountId: snapshot.mountId, scriptDocumentId: snapshot.scriptDocumentId, enabled: snapshot.enabled,
         available: false, severity: 'warning', reason: 'script-missing',
-        message: `Loom Script unavailable: ${snapshot.scriptDocumentId}@${snapshot.documentVersion}`,
+        message: `Loom Script unavailable: ${snapshot.scriptDocumentId}`,
       })
       return undefined
     }
@@ -169,10 +181,9 @@ async function readOptionalLoomScriptInstallation(
   return installation.content.target
 }
 
-export async function readLoomScriptRevision(
+export async function readLoomScript(
   documents: DocumentTransaction,
   scriptDocumentId: string,
-  _version?: number,
 ): Promise<DocumentRecord<LoomScriptContent> | undefined> {
   const script = await documents.get(scriptDocumentId)
   if (!script) return undefined
@@ -185,7 +196,7 @@ function assertSnapshotMatchesScript(snapshot: LoomScriptRuntimeMountSnapshot, s
   if (script.content.sourceDigest !== snapshot.sourceDigest
     || JSON.stringify(contributionIds) !== JSON.stringify(snapshot.contributionIds)
     || JSON.stringify(script.content.requestedCapabilities) !== JSON.stringify(snapshot.requestedCapabilities)) {
-    throw new Error(`Loom Script Runtime snapshot does not match its pinned revision: ${snapshot.mountId}`)
+    throw new Error(`Loom Script Runtime snapshot does not match its adopted source digest: ${snapshot.mountId}`)
   }
 }
 
@@ -197,7 +208,7 @@ function sameTarget(left: LoomScriptMountTarget, right: LoomScriptMountTarget): 
 export async function selectEffectiveLoomScriptMounts(
   documents: DocumentTransaction, currentTargets: readonly LoomScriptMountTarget[],
 ): Promise<Array<DocumentRecord<LoomScriptMountContent>>> {
-  const rank = { user: 0, workspace: 1, preset: 2, card: 3 }
+  const rank = { user: 0, preset: 1, card: 2 }
   const mounts = (await listDocuments<LoomScriptMountContent>(documents, applicationDocumentTypes.loomScriptMount))
     .filter(mount => currentTargets.some(target => sameTarget(target, mount.content.target)))
     .sort((a, b) => rank[b.content.target.kind] - rank[a.content.target.kind]

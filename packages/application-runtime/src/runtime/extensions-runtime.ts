@@ -1263,7 +1263,7 @@ async function importExtensionPackageResourcesInternal(
               ...(existing && !existing.meta.tombstone ? {
                 runtimeRevision: existing.content.runtimeRevision,
                 settings: existing.content.settings,
-                adoptedDocumentVersion: existing.content.adoptedDocumentVersion,
+                adoptedSourceDigest: existing.content.adoptedSourceDigest,
                 adoptedSettings: existing.content.adoptedSettings,
               } : { runtimeRevision: 0 }),
               orderIndex: mount.orderIndex ?? orderIndex,

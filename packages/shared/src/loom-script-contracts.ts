@@ -4,7 +4,6 @@ export * from './loom-script-metadata.js'
 import { loomScriptSettingsSchema, rendererUsagesSchema, textRuleUsagesSchema } from './loom-script-metadata.js'
 
 export const loomScriptMountTargetSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('workspace'), workspaceId: z.string() }),
   z.strictObject({ kind: z.literal('card'), cardId: z.string() }),
   z.strictObject({ kind: z.literal('preset'), presetId: z.string() }),
   z.strictObject({ kind: z.literal('user') }),
@@ -22,8 +21,8 @@ export type LoomScriptOwner = z.infer<typeof loomScriptOwnerSchema>
 export const loomScriptMountSchema = z.object({
   id: z.string(), version: z.number(), target: loomScriptMountTargetSchema,
   scriptDocumentId: z.string(), enabled: z.boolean(), orderIndex: z.number(),
-  pinnedDocumentVersion: z.number().optional(), grantedCapabilities: z.array(z.string()),
-  adoptedDocumentVersion: z.number().optional(),
+  grantedCapabilities: z.array(z.string()),
+  adoptedSourceDigest: z.string().optional(),
   ruleUsage: textRuleUsagesSchema.optional(),
   rendererUsage: rendererUsagesSchema.optional(),
   settings: loomScriptSettingsSchema.optional(), adoptedSettings: loomScriptSettingsSchema.optional(),
@@ -31,8 +30,8 @@ export const loomScriptMountSchema = z.object({
   origin: z.record(z.string(), z.json()), createdAt: z.string(), updatedAt: z.string(),
 }).superRefine((mount, ctx) => {
   if (!mount.enabled) return
-  for (const field of ['adoptedDocumentVersion', 'adoptedSettings'] as const) {
-    if (mount[field] === undefined) ctx.addIssue({ code: 'custom', path: [field], message: 'Enabled Script mounts require an adoption snapshot' })
+  if (mount.adoptedSettings === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['adoptedSettings'], message: 'Enabled Script mounts require an adoption snapshot' })
   }
 })
 export type LoomScriptMount = z.infer<typeof loomScriptMountSchema>
@@ -42,11 +41,11 @@ export const initialLoomScriptMountInputSchema = z.strictObject({
 export type InitialLoomScriptMountInput = z.infer<typeof initialLoomScriptMountInputSchema>
 export const createLoomScriptMountInputSchema = z.strictObject({
   target: loomScriptMountTargetSchema, scriptDocumentId: z.string(), orderIndex: z.number(),
-  pinnedDocumentVersion: z.number().optional(), origin: z.record(z.string(), z.json()).optional(),
+  origin: z.record(z.string(), z.json()).optional(),
 })
 export const updateLoomScriptMountInputSchema = z.strictObject({
   mountId: z.string(), expectedVersion: z.number().optional(), enabled: z.boolean(), orderIndex: z.number(),
-  pinnedDocumentVersion: z.number().optional(), grantedCapabilities: z.array(z.string()),
+  grantedCapabilities: z.array(z.string()),
   ruleUsage: textRuleUsagesSchema.optional(),
   rendererUsage: rendererUsagesSchema.optional(),
   settings: loomScriptSettingsSchema.optional(),

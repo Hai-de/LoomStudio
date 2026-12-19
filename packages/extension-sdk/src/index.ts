@@ -1,3 +1,12 @@
+/**
+ * LoomStudio Extension SDK
+ *
+ * API stability tiers:
+ * - **Beta Stable**: Declarative resource contributions (presets, lore, scripts, themes/backgrounds,
+ *   text transform rules, sandboxed renderers) and basic read APIs.
+ * - **Experimental (`@experimental`)**: Deep server hooks (direct document writes, internal event bus,
+ *   state migrations, direct AI channel access, VFS, archive participation) which may evolve during Beta.
+ */
 export type { ResourceSourceKind, ResourceSourceReference, ResourceSourceCandidate, ResourceSourceAdapter, ResourceDistribution } from './resource-sources.js'
 export type * from './connections.js'
 export type * from './agent-tasks.js'
@@ -17,6 +26,8 @@ export type {
 } from './narrative-work.js'
 import type { ClientStyleFactory, ExtensionStyleContribution } from './styles.js'
 export * from './styles.js'
+import type { ExtensionIconPackContribution } from './icon-packs.js'
+export * from './icon-packs.js'
 import type { TextTokenCounter, TokenUsage } from '@loom-studio/shared/tokenizer/contracts'
 import type {
   AiGatewayInvokeInput,
@@ -115,8 +126,6 @@ export type WriteDocumentInput = {
   content: JsonValue
   meta?: Partial<DocumentMeta>
   ifNotExists?: boolean
-  /** @deprecated Optimistic-lock version checks are retired; use `ifNotExists: true` for create guards. */
-  expectedVersion?: number | 'new'
   reason?: string
   actor?: ActorRef
   correlationId?: string
@@ -822,8 +831,6 @@ export type ClientExtensionActivationContext = {
       scope: ExtensionStorageScope
       key: string
       value: JsonValue
-      /** @deprecated Optimistic-lock version checks are retired. */
-      expectedVersion?: number
     }): Promise<ClientConfigEntry>
     subscribe(
       input: { scope?: ExtensionStorageScope },
@@ -969,6 +976,7 @@ export type ExtensionPackageContributions = {
   backgrounds?: ExtensionBackgroundContribution[]
   themes?: ExtensionStyleContribution[]
   styles?: ExtensionStyleContribution[]
+  iconPacks?: ExtensionIconPackContribution[]
   loomScripts?: Array<{ id: string; source: string; orderIndex?: number; groupOrder?: number }>
   transformRules?: ExtensionTextTransformRuleContribution[]
   textExtractors?: ExtensionTextExtractorContribution[]
@@ -1285,6 +1293,7 @@ export type ExtensionActivationContext = {
   configs?: ClientExtensionActivationContext['configs']
   /** Loom Script configuration captured at explicit activation/refresh; absent for ordinary extensions. */
   readonly scriptSettings?: Readonly<Record<string, string | number | boolean>>
+  /** @experimental Archive record participation may evolve during Beta. */
   archives: { registerRecords(adapter: import('./narrative-work.js').ExtensionRecordArchive): ExtensionRegistrationHandle }
   narrative: {
     /** Reads require timeline.run and are bound to its target. */
@@ -1306,6 +1315,7 @@ export type ExtensionActivationContext = {
     cancel(sessionId: string): Promise<void>
     dispose(sessionId: string): Promise<void>
   }
+  /** @experimental Read-only VFS provider hook may evolve during Beta. */
   vfs: { register(provider: import('./narrative-work.js').ExtensionReadonlyFiles): ExtensionRegistrationHandle }
 
   timeline: {
@@ -1326,7 +1336,8 @@ export type ExtensionActivationContext = {
   logger: ExtensionLogWriter
   logs: ExtensionLogAccess
   permissions: {
-    events: {
+    /** @experimental Internal event bus access may evolve during Beta. */
+  events: {
       subscribe: readonly EventCapabilityCategory[]
     }
     assets: readonly ExtensionAssetCapability[]
@@ -1335,6 +1346,7 @@ export type ExtensionActivationContext = {
     register(name: string, handler: ExtensionRpcHandler): ExtensionRegistrationHandle
     call<T = JsonValue>(method: string, params?: JsonValue, options?: { scope?: 'installation' | 'global' }): Promise<T>
   }
+  /** @experimental Internal event bus access may evolve during Beta. */
   events: {
     define<TPayload extends JsonValue = JsonValue>(definition: ExtensionEventDefinition<TPayload>): ExtensionRegistrationHandle
     emit(name: string, payload: JsonValue): StudioEvent
@@ -1392,19 +1404,20 @@ export type ExtensionActivationContext = {
   agentTools: {
     register(toolId: string, handler: ExtensionAgentToolHandler): ExtensionRegistrationHandle
   }
+  /** @experimental Direct document store access may evolve during Beta. */
   documents: {
     get<T = JsonValue>(id: string): Promise<DocumentRecord<T> | null>
     list(query: ExtensionDocumentListInput): Promise<DocumentRecord[]>
     write(input: ExtensionDocumentWriteInput): Promise<WriteDocumentResult>
-    delete(id: string, options?: { /** @deprecated */ expectedVersion?: number; reason?: string }): Promise<WriteDocumentResult>
+    delete(id: string, options?: { reason?: string }): Promise<WriteDocumentResult>
   }
   portablePayloads: {
     publish(input: { artifactPayloadId?: string; payload: ExtensionPortablePayloadDraft }): Promise<ExtensionPortablePayload>
     listOwn(): Promise<ExtensionPortablePayload[]>
     readOwn(payloadId: string): Promise<ExtensionPortablePayload>
-    updateOwn(input: { payloadId: string; /** @deprecated */ expectedVersion?: number; payload: ExtensionPortablePayloadDraft }): Promise<ExtensionPortablePayload>
-    deleteOwn(input: { payloadId: string; /** @deprecated */ expectedVersion?: number }): Promise<void>
-    replaceOwnCardBindings(input: { cardId: string; /** @deprecated */ expectedVersion?: number; payloadIds: string[] }): Promise<{ cardVersion: number }>
+    updateOwn(input: { payloadId: string; payload: ExtensionPortablePayloadDraft }): Promise<ExtensionPortablePayload>
+    deleteOwn(input: { payloadId: string }): Promise<void>
+    replaceOwnCardBindings(input: { cardId: string; payloadIds: string[] }): Promise<{ cardVersion: number }>
   }
   storage: {
     /** Server-only persistent file directory, scoped by the host to this installation. */
@@ -1416,10 +1429,8 @@ export type ExtensionActivationContext = {
         scope: ExtensionStorageScope
         key: string
         value: JsonValue
-        /** @deprecated */
-        expectedVersion?: number
       }): Promise<ExtensionConfigEntry>
-      delete(input: { scope: ExtensionStorageScope; key: string; /** @deprecated */ expectedVersion?: number }): Promise<void>
+      delete(input: { scope: ExtensionStorageScope; key: string }): Promise<void>
     }
     records: {
       list(input?: {
@@ -1436,14 +1447,12 @@ export type ExtensionActivationContext = {
       }): Promise<ExtensionRecordEntry>
       update(input: {
         recordId: string
-        /** @deprecated */
-        expectedVersion?: number
         scope: ExtensionStorageScope
         recordType: string
         data: JsonValue
         bindings?: ExtensionEntityRef[]
       }): Promise<ExtensionRecordEntry>
-      delete(input: { recordId: string; /** @deprecated */ expectedVersion?: number }): Promise<void>
+      delete(input: { recordId: string }): Promise<void>
     }
   }
   assets: {

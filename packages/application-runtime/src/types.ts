@@ -250,7 +250,7 @@ export type ApplicationRuntime = ReturnType<typeof import('./runtime/resource-au
   deleteLoomScriptMount(input: { mountId: string; expectedVersion?: number }, context?: RuntimeRequestContext): Promise<{ deleted: true; mutation: MutationReceipt }>
   listLoomScriptConfigs(input: import('./scripts/script-config.js').ScriptConfigQuery): Promise<import('@loom-studio/extension-sdk').ScriptConfigEntry[]>
   upsertLoomScriptConfig(input: import('./scripts/script-config.js').ScriptConfigWrite, context?: RuntimeRequestContext): Promise<import('@loom-studio/extension-sdk').ScriptConfigEntry>
-  getLoomScriptSettings(input: { mountId: string }): Promise<{ ruleDefaults: Array<{ id: string; rule: import('@loom-studio/shared/loom-scripts').ScriptTextTransformRule }>; definitions: import('@loom-studio/shared/loom-scripts').LoomScriptSettingDefinition[]; inherited?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; effective?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; saved: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; adopted: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; documentVersion: number; adoptedDocumentVersion?: number; validationError?: string }>
+  getLoomScriptSettings(input: { mountId: string }): Promise<{ ruleDefaults: Array<{ id: string; rule: import('@loom-studio/shared/loom-scripts').ScriptTextTransformRule }>; definitions: import('@loom-studio/shared/loom-scripts').LoomScriptSettingDefinition[]; inherited?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; effective?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; saved: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; adopted: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; documentVersion: number; sourceDigest: string; adoptedSourceDigest?: string; validationError?: string }>
   importLoomScript(input: { owner: LoomScriptOwner; fileName: string; source: string; mount?: { target: LoomScriptMountTarget; orderIndex?: number } }, context?: RuntimeRequestContext): Promise<{ script: LoomScriptEntry; mutation: MutationReceipt }>
   updateLoomScript(input: { scriptDocumentId: string; expectedVersion?: number; fileName: string; source: string }, context?: RuntimeRequestContext): Promise<{ script: LoomScriptEntry; mutation: MutationReceipt }>
   deleteLoomScript(input: { scriptDocumentId: string; expectedVersion?: number }, context?: RuntimeRequestContext): Promise<{ deleted: true; mutation: MutationReceipt }>
@@ -1179,6 +1179,9 @@ export type CreateCardInput = {
   name: string
   userName?: string
   description?: string
+  tags?: string[]
+  authorNote?: string
+  cardVersion?: string
   preset?: CardPresetInput
   opening?: OpeningChatInput | string
 
@@ -1265,6 +1268,9 @@ export type UpdateCardInput = {
   name?: string
   userName?: string
   description?: string
+  tags?: string[]
+  authorNote?: string
+  cardVersion?: string
   preset?: CardPresetInput
   opening?: OpeningChatInput | string
   lore?: LoreInput
@@ -1694,15 +1700,6 @@ export type DeletePromptResourceResult = {
   mutation: MutationReceipt
 }
 
-export type RevertPromptResourceChangesetInput = {
-  changesetId: string
-  expectedVersion?: number
-}
-
-export type RevertPromptResourceChangesetResult = {
-  mutation: MutationReceipt
-}
-
 export type ImportPromptResourceInput = {
   artifact: PromptResourceArtifact
 }
@@ -2036,6 +2033,9 @@ export type CardSourceContent = CardFrameworkFields & {
   name: string
   userName?: string
   description?: string
+  tags?: string[]
+  authorNote?: string
+  cardVersion?: string
   importBundleId?: string
   portableExtensionPayloadIds?: string[]
   extensionPackages?: Array<{ packageId: string; version: string; blobId: string }>

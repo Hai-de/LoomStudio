@@ -167,7 +167,6 @@ export function collectPromptInputs(input: {
             ...(authorEntry ? { localDepth: input.contributions.length }
               : node.capabilities?.localDepth !== undefined ? { localDepth: node.capabilities.localDepth } : {}),
             ...(node.capabilities?.roleHint ? { roleHint: node.capabilities.roleHint } : {}),
-            ...(node.capabilities?.lifecycle ? { lifecycle: node.capabilities.lifecycle } : {}),
           },
         })
       }
@@ -216,7 +215,6 @@ export function applyDefaultPromptProjection(asset: PromptResourceNode, resource
     capabilities: {
       ...asset.capabilities,
       activation: asset.capabilities?.activation ?? { kind: 'always' as const },
-      lifecycle: asset.capabilities?.lifecycle ?? { lifecycle: 'always' },
       targetAnchorId,
       roleHint: 'system',
     },
@@ -545,6 +543,11 @@ function assertCardBundleCard(value: unknown): asserts value is CardBundleArtifa
   parseCardFrameworkFields(value)
   assertOptionalString(value.userName, 'Card bundle card.userName')
   assertOptionalString(value.description, 'Card bundle card.description')
+  if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.some(tag => typeof tag !== 'string'))) {
+    throw new Error('Card bundle card.tags must be an array of strings')
+  }
+  assertOptionalString(value.authorNote, 'Card bundle card.authorNote')
+  assertOptionalString(value.cardVersion, 'Card bundle card.cardVersion')
   if (value.macros !== undefined) validateBundleMacros(value.macros)
   if (value.macroOptions !== undefined) normalizeMacroOptions(value.macroOptions)
   if (value.extensionAdoptions !== undefined) parseCardExtensionAdoptions(value.extensionAdoptions)
@@ -652,24 +655,8 @@ function assertPromptResourceCapabilities(value: JsonValue | undefined, path: st
   if (value.roleHint !== undefined && !['system', 'user', 'assistant'].includes(String(value.roleHint))) throw new Error(`Prompt resource roleHint is invalid: ${path}`)
   if (value.processorId !== undefined) assertNonEmptyString(value.processorId, `Prompt processor ID: ${path}`)
   if (value.activation !== undefined && !isPromptActivation(value.activation)) throw new Error(`Prompt resource activation is invalid: ${path}`)
-  if (value.content !== undefined && (!isObject(value.content) || value.content.kind !== 'text')) throw new Error(`Prompt resource content capability is invalid: ${path}`)
-  if (value.lifecycle !== undefined && (!isObject(value.lifecycle) || typeof value.lifecycle.lifecycle !== 'string')) throw new Error(`Prompt resource lifecycle is invalid: ${path}`)
-  if (value.projection !== undefined) {
-    if (!isObject(value.projection)) throw new Error(`Prompt resource projection is invalid: ${path}`)
-    assertOptionalString(value.projection.targetAnchorId, `Prompt resource projection targetAnchorId: ${path}`)
-    assertOptionalNumber(value.projection.localDepth, `Prompt resource projection localDepth: ${path}`)
-  }
-  if (value.resolution !== undefined) {
-    if (!isObject(value.resolution) || typeof value.resolution.semanticSlotKey !== 'string') throw new Error(`Prompt resource resolution is invalid: ${path}`)
-    if (!['append', 'merge', 'replace', 'single'].includes(String(value.resolution.policy))) throw new Error(`Prompt resource resolution policy is invalid: ${path}`)
-    assertOptionalNumber(value.resolution.priorityHint, `Prompt resource resolution priorityHint: ${path}`)
-  }
-  if (value.render !== undefined) {
-    if (!isObject(value.render)) throw new Error(`Prompt resource render capability is invalid: ${path}`)
-    if (value.render.wrapper !== undefined && !['section', 'message', 'inline'].includes(String(value.render.wrapper))) throw new Error(`Prompt resource render wrapper is invalid: ${path}`)
-    if (value.render.roleHint !== undefined && !['system', 'assistant', 'user'].includes(String(value.render.roleHint))) throw new Error(`Prompt resource render roleHint is invalid: ${path}`)
-    assertOptionalString(value.render.label, `Prompt resource render label: ${path}`)
-  }
+  if (value.targetAnchorId !== undefined) assertOptionalString(value.targetAnchorId, `Prompt resource targetAnchorId: ${path}`)
+  if (value.localDepth !== undefined) assertOptionalNumber(value.localDepth, `Prompt resource localDepth: ${path}`)
 }
 
 function assertNonEmptyString(value: unknown, label: string): asserts value is string {

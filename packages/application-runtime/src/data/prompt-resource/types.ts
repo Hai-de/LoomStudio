@@ -192,11 +192,6 @@ export type ListPresetToolMountsInput = {
   toolId?: string
 }
 
-export type RevertPromptResourceChangesetInput = PromptResourceWriteContext & {
-  changesetId: string
-  expectedVersion?: number
-}
-
 export type PromptResourceMutationResult = {
   resource: PromptResource
   commit: DataCommitFact

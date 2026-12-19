@@ -86,7 +86,7 @@ export function useScriptRuntime(input: {
           ...(latest.current.presetId ? { presetId: latest.current.presetId } : {}),
         })
         if (!runtime.active || request !== runtime.request) return
-        runtime.mounts = result.mounts.filter(mount => mount.target?.kind !== 'workspace' || Boolean(scope.timelineId))
+        runtime.mounts = result.mounts
         runtime.scope = scope
         await reconcile()
         if (!runtime.active || request !== runtime.request) return
@@ -120,12 +120,10 @@ export function useScriptRuntime(input: {
     const pruneContext = () => {
       const scope = input.rendererHost.scopeSnapshot()
       if (JSON.stringify(scope) === JSON.stringify(runtime.scope)) return
-      const previous = runtime.scope
       runtime.scope = scope
       runtime.request++
       runtime.mounts = runtime.mounts.filter(mount => {
         if (mount.target?.kind === 'card') return mount.target.cardId === scope.cardId
-        if (mount.target?.kind === 'workspace') return Boolean(scope.timelineId) && scope.timelineId === previous.timelineId
         return true
       })
       // Removing a scope aborts its old Host before waiting for the next resolver request.

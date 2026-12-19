@@ -161,8 +161,7 @@ export function createWorkerHostBridge(port: MessagePort, context: ClientExtensi
       }
       case 'configs.upsert': {
         const p = record(raw)
-        if (p.expectedVersion !== undefined && (typeof p.expectedVersion !== 'number' || !Number.isInteger(p.expectedVersion) || p.expectedVersion < 0)) throw invalid()
-        return context.configs.upsert({ scope: scope(p.scope), key: string(p.key), value: json(p.value), expectedVersion: p.expectedVersion as number | undefined })
+        return context.configs.upsert({ scope: scope(p.scope), key: string(p.key), value: json(p.value) })
       }
       case 'state.get': return context.state.get(target(raw))
       case 'state.subscribe': {

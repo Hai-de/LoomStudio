@@ -1,6 +1,6 @@
 import { promptAnchorOutput, isPromptMessageSequence } from '@loom-studio/shared'
 import type { ObservationBuild } from '../observability/types.js'
-import { evaluatePromptActivation, type ActivationFacts } from './prompt-activation.js'
+import { DEFAULT_KEYWORD_SCAN_DEPTH, evaluatePromptActivation, type ActivationFacts } from './prompt-activation.js'
 import type {
   CompiledMessage,
   CompiledPrompt,
@@ -38,6 +38,8 @@ export type PromptDataModel = {
   sourceNodes: SourceNode[]
   skeletonRootId?: string
   currentInput?: string
+  /** Global scan depth (number of recent conversation turns/messages) shared by all keyword activations. Defaults to 4. */
+  keywordScanDepth?: number
   activationFacts?: ActivationFacts
 }
 
@@ -52,7 +54,8 @@ export function planPromptBlocks(input: PromptDataModel, observation?: Observati
   const { contributions, sourceNodes, activationFacts } = input
   recordPromptSources(input, observation)
   const sourcesById = new Map(observation?.sources?.map(source => [source.id, source]) ?? [])
-  const lowerCurrentInput = (input.currentInput ?? '').toLocaleLowerCase()
+  const scanInput = buildKeywordScanText(contributions, input.currentInput, input.keywordScanDepth ?? DEFAULT_KEYWORD_SCAN_DEPTH)
+  const lowerCurrentInput = scanInput.toLocaleLowerCase()
   const recordActivation = (id: string, result: { active: boolean; reason: string }) => captureBuildEvidence(() => {
     const source = sourcesById.get(id)
     if (source) Object.assign(source, result)
@@ -62,7 +65,7 @@ export function planPromptBlocks(input: PromptDataModel, observation?: Observati
   const activeContributions = contributions.filter(c => {
     const result = disabledNodeIds.has(c.sourceRef.sourceNodeId)
       ? { active: false, reason: 'author or ancestor disabled' }
-      : evaluatePromptActivation({ activation: c.capabilities.activation, currentInput: input.currentInput, lowerCurrentInput, facts: activationFacts ?? {} })
+      : evaluatePromptActivation({ activation: c.capabilities.activation, currentInput: scanInput, lowerCurrentInput, facts: activationFacts ?? {} })
     recordActivation(c.sourceRef.sourceNodeId, result)
     return result.active
   })
@@ -86,7 +89,7 @@ export function planPromptBlocks(input: PromptDataModel, observation?: Observati
   const isActiveNode = (node: SourceNode) => {
     const result = node.enabled === false
       ? { active: false, reason: node.evidence?.disabledReason ?? 'author or ancestor disabled' }
-      : evaluatePromptActivation({ activation: node.capabilities?.activation, currentInput: input.currentInput, lowerCurrentInput, facts: activationFacts ?? {} })
+      : evaluatePromptActivation({ activation: node.capabilities?.activation, currentInput: scanInput, lowerCurrentInput, facts: activationFacts ?? {} })
     recordActivation(node.id, result)
     return result.active
   }
@@ -280,10 +283,6 @@ export function emitPromptBlocks(blocks: PromptFragment[][]): CompiledPrompt {
   }
   return {
     messages,
-    editorProjection: {
-      sourceRows: [],
-      promptRows: [],
-    },
   }
 }
 
@@ -411,4 +410,27 @@ export function recordMacroReads(observation: ObservationBuild, trace: import('@
     })
     for (const diagnostic of trace.diagnostics) appendBuildEvidence(observation, 'diagnostics', diagnostic)
   })
+}
+
+function buildKeywordScanText(
+  contributions: PromptContribution[],
+  currentInput: string | undefined,
+  scanDepth: number,
+): string {
+  const inputText = currentInput ?? ''
+  const depth = Math.floor(scanDepth)
+  if (depth <= 1) return inputText
+  const historyMessages: string[] = []
+  for (const contribution of contributions) {
+    if (contribution.sourceRef.kind !== 'sessionHistory' || !contribution.messages?.length) continue
+    for (const message of contribution.messages) {
+      if (typeof message.content === 'string' && message.content) {
+        historyMessages.push(message.content)
+      }
+    }
+  }
+  if (historyMessages.length === 0) return inputText
+  const window = historyMessages.slice(-depth)
+  if (inputText && window.at(-1) !== inputText) window.push(inputText)
+  return window.join('\n')
 }

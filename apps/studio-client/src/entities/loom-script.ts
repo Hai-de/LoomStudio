@@ -42,6 +42,6 @@ export type UnavailableLoomScriptMount = {
   enabled: boolean
   available: false
   severity: 'warning'
-  reason: 'script-missing' | 'installation-missing'
+  reason: 'script-missing' | 'installation-missing' | 'adoption-required'
   message: string
 }

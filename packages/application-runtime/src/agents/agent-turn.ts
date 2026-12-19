@@ -184,12 +184,12 @@ export async function composeAgentTurnPrompt(input: {
     const processingSnapshot = input.resumeProcessingSnapshot ?? (processed && contributions.some(entry => entry.capabilities.processorId) ? {
       sourceNodes: processed.model.sourceNodes.map(({ evidence: _evidence, ...node }) => node),
       contributions: processed.model.contributions,
-      projection: { messages: processed.projection.messages, editorProjection: processed.projection.editorProjection },
+      projection: { messages: processed.projection.messages },
     } : undefined)
     const resourceProjection = input.resumeMessages
       ? { messages: input.resumeMessages.map(message => ({
           ...structuredClone(message), content: message.content ?? '', fragmentIds: [] as string[],
-        })), editorProjection: { sourceRows: [], promptRows: [] } }
+        })) }
       : processed?.projection ?? compilePromptDataModel(model, observation)
     if (input.resumeMessages) diagnostics.push({
       severity: 'info', code: 'prompt.checkpoint_reused',

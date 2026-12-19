@@ -409,7 +409,7 @@ export async function exportCardArtifact(input: {
     .sort((left, right) => left.content.orderIndex - right.content.orderIndex || left.id.localeCompare(right.id))
   if (mounts.length > 0 && !input.blobs) throw new Error('Blob Store is required to export Loom Script attachments')
   const scriptAttachments = await Promise.all(mounts.map(async (mount): Promise<LoomScriptAttachmentArtifact> => {
-    const script = await readLoomScriptRevision(input.documents, mount.content.scriptDocumentId, mount.content.pinnedDocumentVersion)
+    const script = await readLoomScript(input.documents, mount.content.scriptDocumentId)
     // A Card adoption exports a portable snapshot; importing it creates a new Card-owned copy.
     // Exporting never changes the active Script's owner or uses Metadata to resolve its identity.
     // ponytail: retaining a package contribution binding after import needs an explicit reference attachment protocol.
@@ -473,13 +473,12 @@ export async function exportCardArtifact(input: {
   }
 }
 
-async function readLoomScriptRevision(
+async function readLoomScript(
   documents: DocumentStore,
   scriptDocumentId: string,
-  version?: number,
 ): Promise<DocumentRecord<LoomScriptContent>> {
   const script = await documents.get(scriptDocumentId)
-  if (!script) throw new Error(`Loom Script revision not found: ${scriptDocumentId}${version === undefined ? '' : `@${version}`}`)
+  if (!script) throw new Error(`Loom Script not found: ${scriptDocumentId}`)
   if (script.type !== applicationDocumentTypes.loomScript) throw new Error(`Unexpected document type for ${scriptDocumentId}: ${script.type}`)
   return script as DocumentRecord<LoomScriptContent>
 }

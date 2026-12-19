@@ -22,6 +22,9 @@ export type CardBundleArtifact = {
     name: string
     userName?: string
     description?: string
+    tags?: string[]
+    authorNote?: string
+    cardVersion?: string
     preset?: CardPresetInput
     opening?: OpeningChatInput | string
     lore?: LoreInput

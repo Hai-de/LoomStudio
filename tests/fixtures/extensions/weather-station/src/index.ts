@@ -87,7 +87,7 @@ export const activate = defineServerExtension({
         id: documentId,
         type: documentType,
         content: { temperatureC: 20, revision: 1 },
-        expectedVersion: 'new',
+        ifNotExists: true,
         reason: 'weather-station.activate',
       })
     }
@@ -123,7 +123,6 @@ export const activate = defineServerExtension({
         id: documentId,
         type: documentType,
         content: next,
-        expectedVersion: current.version,
         reason: 'weather-station.update',
       })
 
