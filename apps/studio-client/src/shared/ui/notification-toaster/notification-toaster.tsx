@@ -20,6 +20,9 @@ function isModalDialog(dialog: HTMLDialogElement): boolean {
 
 export function NotificationToaster(props: { label: string }) {
   const { detail, close } = useNotificationDetails()
+  const lastDetailRef = useRef(detail)
+  if (detail) lastDetailRef.current = detail
+  const renderedDetail = detail ?? lastDetailRef.current
   const [copied, setCopied] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [portalHost] = useState<HTMLDivElement | null>(() => {
@@ -150,10 +153,10 @@ export function NotificationToaster(props: { label: string }) {
   return (
     <>
     {portalHost ? createPortal(toasterNode, portalHost) : toasterNode}
-    {detail && (
+    {renderedDetail && (
       <Dialog
-        open
-        title={detail.title}
+        open={Boolean(detail)}
+        title={renderedDetail.title}
         closeLabel={t('misc.toast.close')}
         onClose={close}
         actions={
@@ -166,7 +169,7 @@ export function NotificationToaster(props: { label: string }) {
           </div>
         }
       >
-        <pre className={styles.detailPre}>{detail.text}</pre>
+        <pre className={styles.detailPre}>{renderedDetail.text}</pre>
       </Dialog>
     )}
     </>

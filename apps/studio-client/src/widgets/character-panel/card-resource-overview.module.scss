@@ -65,7 +65,7 @@
     }
   }
 }
-.directoryList { max-height: 58dvh; overflow: auto; }
+.directoryList { max-height: 58dvh; overflow: auto; scrollbar-gutter: stable; }
 .directoryDetail { min-width: 0; }
 .readOnlyOrigin { color: var(--loom-color-text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .packageDetails { display: grid; gap: 8px; overflow-wrap: anywhere; }

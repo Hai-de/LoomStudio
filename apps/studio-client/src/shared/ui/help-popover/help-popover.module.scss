@@ -76,7 +76,12 @@
   font-size: var(--loom-font-size-2, 12.5px);
   line-height: 1.5;
   box-sizing: border-box;
-  animation: help-popover-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: help-popover-enter 120ms var(--loom-shell-motion-easing, cubic-bezier(0.2, 0, 0.2, 1));
+}
+
+.popover[data-closing='true'] {
+  pointer-events: none;
+  animation: help-popover-exit 180ms var(--loom-shell-motion-easing, cubic-bezier(0.2, 0, 0.2, 1)) forwards;
 }
 
 :global(html[data-loom-glass-panels='true']) .popover {
@@ -133,11 +138,20 @@
 @keyframes help-popover-enter {
   from {
     opacity: 0;
-    transform: translateY(3px) scale(0.98);
+    transform: scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1);
+  }
+}
+
+@keyframes help-popover-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 

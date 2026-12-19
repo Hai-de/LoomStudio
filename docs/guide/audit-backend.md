@@ -27,6 +27,7 @@
 - 包装和映射是否只是无意义往返，还是承担版本转换、序列化、权限或稳定公共接口。
 - Fact、Notification、Stream 和 Lifecycle 事件是否按各自语义发布；提交事实是否在提交后才可见，scope/operation 是否完整。
 - 是否用通用数据变更事件驱动特定业务完成，或者维护一套与实际注册/路由漂移的静态目录。
+- 凡是「预览 diff → 用户确认 → 应用写入」的更新流，成对核对预览对比字段集合、写入落库字段集合与前端展示字段映射（如 `CardPackageEditableField` 与 `contextAssetSettings`），防止出现写入已改但预览误判 `unchanged` 或常规字段升级被阻断。
 
 **避免误改：** 不要求全部类型移入 `shared` 或统一 `z.infer`，不把持久化实体原样作为公共 DTO；读取/写入合同不同也不能强行共用 Schema。`Pick/Omit/Partial` 只有在语义一致时才是复用。
 
@@ -59,6 +60,7 @@
 - 旧任务的晚到结果是否还能写入已切换的 Branch 或过期版本；恢复是否遵守当前预设、工具合同与权限。
 - 剧情摘要、工作摘要、Workspace 记忆的来源范围、采用版本、退休边界和失败行为是否相容。
 - [PromptBuild](../architecture/application/prompt-build/README.md)的来源、锚点、排序、激活、文本规则、历史投影和 Token 口径是否准确；预览与执行是否遵守各自声明的输入，转换有无遗漏或重复。
+- Agent 工具循环是否有高水位安全熔断（`maxSteps` 与连续 `length` 截断上限，且任何非 `length` 分支清零计数）；所有能改 State / Prompt Resource / Narrative 的官方结构化写工具是否都与 VFS 路径一样接入 `scope.approveMutation`，返回的拒绝错误码是否同步收录在 `safeToolCodes`。
 
 **避免误改：** 不把摘要生成与摘要采用视为同一步，不把投递记录、流式缓冲、持久事实和恢复检查点按字段相似合并。不从历史计划硬编码旧 Session/Timeline 关系，不自动补造工具结果或恢复旧兼容路径。
 
@@ -87,7 +89,7 @@
 - 本地部署、远程访问、HTTP/WS 与扩展调用各自采用什么身份和来源检查；对象归属或 capability 是否在实际执行点验证。允许 SVG/HTML 等可执行脚本格式的用户媒体与 Asset 端点，除 `nosniff` 外应附带 `content-security-policy: sandbox; script-src 'none'`。
 - 本地上传与远程来源不要混进同一后置流程（如 `upload://local` 带版本号的包不应无条件进入远程更新追踪校验）。
 - 跨 Secret Store 与 SQLite 的多步凭据轮换（`create` 新密钥 → 写文档 → `delete` 旧密钥），检查同一 `profileId` 是否串行化以防止并发刷新泄漏孤儿 `secretRef`。
-- 输入是否能通过宽泛对象赋值修改未授权字段；输出 DTO、日志、Trace 与错误是否泄露凭据或不该返回的数据。
+- 输入是否能通过宽泛对象赋值修改未授权字段；输出 DTO、日志、Trace 与错误是否泄露凭据或不该返回的数据。对动态键路径写对象，统一检查是否拦截 `__proto__` / `constructor` / `prototype` 并使用 `Object.hasOwn` 与 `Object.defineProperty`；对把 YAML/JSON 字段模板拼进合成注解头的 parser，统一检查所有字段是否禁止 `\r` / `\n`。
 - 外部 JSON、压缩包和脚本是否存在实际可达的大小、深度或执行资源风险，现有边界是否已处理。
 
 **避免误改：** 不把单用户本地应用套成多租户 SaaS，也不因本地部署就忽略外部入口。项目可能需要本地 Provider，不能一律屏蔽内网地址；先确认具体攻击者可控输入和授权能力。复用现有 Secret Store、路径/parser 与 Host 边界，不叠加猜测式 fallback。
@@ -102,6 +104,7 @@
 - 分页、排序、过滤和导出是否各自保持完整消费合同；缩小查询是否会改变上下文相关计算。
 - 独立异步操作是否无必要串行；并行前确认顺序依赖、事务连接、限流、共享状态与失败语义。
 - 大文件、JSON、压缩、哈希或文本处理是否阻塞事件循环或全量缓冲；轮询等待循环是否推进游标（避免固定传 `0` 退化为 O(N²) 拷贝）；长驻内存 `Map`/缓存、队列、日志和流式慢消费者是否有容量上限与实际增长路径。
+- 任何对不可信/社区导入正则执行匹配的路径（包括 Prompt 关键词激活，不止历史文本规则），是否都走了带超时预算的 Worker 隔离，且超时后显式记录 diagnostic 而非静默吞掉。
 - 重试是否重复成本或副作用；缓存失效、容量和实例释放由谁维护。
 
 **避免误改：** 不机械把 `await` 改成 `Promise.all`，不为所有读取加缓存、Repository 或 Stream 包装。重复查询先考虑已有 Store 的批量能力和消费者范围；精简必须减少实际工作，而非仅把重复搬进 helper。

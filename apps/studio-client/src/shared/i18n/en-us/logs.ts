@@ -33,7 +33,7 @@ export const messages = {
   'logs.reportPreview': 'Diagnostic report preview',
   'logs.context': 'Recent failure context',
   'logs.filtered': 'Current filtered results',
-  'logs.reportPrivacy': 'Review before sharing. Extension and older logs may contain private information. This preview is not sent to AI automatically.',
+  'logs.reportPrivacy': 'Review the content before sharing; extensions and older logs may contain private details.',
   'logs.sourceGap': 'Incomplete source records: {{detail}}',
   'logs.searchedRange': '{{since}} to {{until}} · {{count}} records scanned',
   'logs.historyIssue': 'History gap: {{reason}} · {{count}}',

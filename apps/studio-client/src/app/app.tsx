@@ -10,6 +10,7 @@ import { StudioPanelLoading } from '../pages/studio/studio-panel-loading.js'
 import { useRecentCharacters } from '../features/recent-characters/model/use-recent-characters.js'
 import type { RecentCharacter } from '../features/recent-characters/model/recent-characters.js'
 import { Button, Dialog } from '@loom-studio/ui'
+import { ChartNoAxesCombined } from 'lucide-react'
 import { assistantPresetId, completeOnboarding, readOnboardingComplete, resetOnboarding } from '../features/onboarding/model/onboarding-preferences.js'
 import { onboardingCopy } from '../features/onboarding/model/onboarding-copy.js'
 import onboardingStyles from '../features/onboarding/ui/studio-onboarding.module.scss'
@@ -207,6 +208,7 @@ export function App(props: {
   }, [navigation.referenceUri])
   const [dashboardOpen, setDashboardOpen] = useState(false)
   const [dashboardVisited, setDashboardVisited] = useState(false)
+  const [dashboardHeaderHost, setDashboardHeaderHost] = useState<HTMLDivElement | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchVisited, setSearchVisited] = useState(false)
   useEffect(() => {
@@ -1071,7 +1073,7 @@ export function App(props: {
       {state.newStoryExtensionsDialog}
       {referenceVisited || navigation.referenceUri ? <ContentErrorBoundary resetKey={navigation.referenceUri} fallback={error => navigation.referenceUri ? (
         <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => { void navigation.closeReference() }} title={state.t('reference.title')}><p role="alert">{error.message}</p></Dialog>
-      ) : null}><Suspense fallback={navigation.referenceUri ? <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => { void navigation.closeReference() }} title={state.t('reference.title')}><StudioPanelLoading /></Dialog> : null}>
+      ) : null}><Suspense fallback={null}>
       <ResourceReferenceDialog t={state.t} api={state.api} uri={navigation.referenceUri}
         onClose={() => { void navigation.closeReference() }}
         onNavigate={uri => { void navigation.openUri(uri) }}
@@ -1081,29 +1083,29 @@ export function App(props: {
         if (target.panel === 'preset') useStudioLayoutStore.getState().openAssetDetail('preset', contextWorkspaceId, target.nodeId)
       }} />
       </Suspense></ContentErrorBoundary> : null}
-      {dashboardVisited ? <ContentErrorBoundary resetKey={dashboardOpen} fallback={error => dashboardOpen ? (
-        <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => setDashboardOpen(false)} title={state.t('dashboard.open')}><p role="alert">{error.message}</p></Dialog>
-      ) : null}><Suspense fallback={dashboardOpen ? <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => setDashboardOpen(false)} title={state.t('dashboard.open')}><StudioPanelLoading /></Dialog> : null}>
-      <StudioDashboard api={state.api} endpoint={state.endpoint} open={dashboardOpen} rendererHost={rendererHost} t={state.t} onClose={() => setDashboardOpen(false)}
-        onTrashRestored={async entityKind => {
-          if (entityKind === 'card') {
-            await Promise.all([state.refreshCards(), state.refreshAllTimelines(), state.refreshResourceConsumers()])
-            return
-          }
-          if (entityKind === 'preset' || entityKind === 'lore') { await state.refreshResourceConsumers(); return }
-          if (entityKind === 'timeline') { await state.refreshAllTimelines() }
-        }}
-        onAction={action => {
-          setDashboardOpen(false)
-          if (action.kind === 'story') { void navigation.openNarrative(action.id); return }
-          if (action.kind === 'card') { void navigation.openPanel('character', { cardId: action.id }); return }
-          if (action.kind === 'provider') { void navigation.openPanel('model'); return }
-          if (action.kind === 'calls') { void navigation.openPanel('logs'); return }
-          const targets = { character: 'character', cards: 'character', resource: 'resource', preset: 'preset', extensions: 'extensions', scripts: 'extensions', 'text-transform': 'text-transform', extractors: 'text-transform', timelines: 'recent', sessions: 'sessions', logs: 'logs' } as const
-          const target = targets[action.id as keyof typeof targets]
-          if (target) void navigation.openPanel(target)
-        }} />
-      </Suspense></ContentErrorBoundary> : null}
+      {dashboardVisited ? <Dialog closeLabel={defaultDialogT('common.close')} layout="workbench" open={dashboardOpen} onClose={() => setDashboardOpen(false)} title={state.t('dashboard.title')} titleIcon={<ChartNoAxesCombined size={19} />} headerActions={<div ref={setDashboardHeaderHost} style={{ display: 'contents' }} />}>
+        <ContentErrorBoundary resetKey={dashboardOpen} fallback={error => <p role="alert">{error.message}</p>}><Suspense fallback={<StudioPanelLoading />}>
+          <StudioDashboard embedded headerActionsHost={dashboardHeaderHost} api={state.api} endpoint={state.endpoint} open={dashboardOpen} rendererHost={rendererHost} t={state.t} onClose={() => setDashboardOpen(false)}
+            onTrashRestored={async entityKind => {
+              if (entityKind === 'card') {
+                await Promise.all([state.refreshCards(), state.refreshAllTimelines(), state.refreshResourceConsumers()])
+                return
+              }
+              if (entityKind === 'preset' || entityKind === 'lore') { await state.refreshResourceConsumers(); return }
+              if (entityKind === 'timeline') { await state.refreshAllTimelines() }
+            }}
+            onAction={action => {
+              setDashboardOpen(false)
+              if (action.kind === 'story') { void navigation.openNarrative(action.id); return }
+              if (action.kind === 'card') { void navigation.openPanel('character', { cardId: action.id }); return }
+              if (action.kind === 'provider') { void navigation.openPanel('model'); return }
+              if (action.kind === 'calls') { void navigation.openPanel('logs'); return }
+              const targets = { character: 'character', cards: 'character', resource: 'resource', preset: 'preset', extensions: 'extensions', scripts: 'extensions', 'text-transform': 'text-transform', extractors: 'text-transform', timelines: 'recent', sessions: 'sessions', logs: 'logs' } as const
+              const target = targets[action.id as keyof typeof targets]
+              if (target) void navigation.openPanel(target)
+            }} />
+        </Suspense></ContentErrorBoundary>
+      </Dialog> : null}
       {searchVisited || searchOpen ? <Suspense fallback={null}><GlobalSearchOverlay key={state.endpoint} api={state.api} endpoint={state.endpoint} open={searchOpen} t={state.t}
         currentCardId={appearanceCardId} currentPresetId={activePresetId}
         quickSwitch={quickSwitch}

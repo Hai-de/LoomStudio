@@ -77,7 +77,7 @@ export const messages = {
   'sessions.untitledAgentSession': '無題の Agent セッション',
   'sessions.boundTimeline': 'タイムライン',
   'sessions.standalone': 'スタンドアロン',
-  'sessions.agentCurrentOnly': '現在アクティブなセッションのみ表示されています。完全な履歴には Session クエリが必要です。',
+  'sessions.agentCurrentOnly': '今回の起動中にアクティブになったセッションを表示しています。',
   'sessions.filterAll': 'すべて',
   'sessions.filterTimelines': 'ストーリー',
   'sessions.filterSessions': 'セッション',

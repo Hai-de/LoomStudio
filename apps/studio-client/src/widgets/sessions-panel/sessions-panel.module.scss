@@ -272,7 +272,15 @@
   color: var(--loom-color-text-subtle);
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.12s ease, color 0.12s ease;
+  transition: color 0.12s ease;
+
+  svg {
+    transition: transform var(--loom-motion-duration-standard, 180ms) var(--loom-shell-motion-easing, cubic-bezier(0.2, 0, 0.2, 1));
+  }
+
+  svg[data-open='true'] {
+    transform: rotate(90deg);
+  }
 
   &:hover {
     color: var(--loom-color-text);
@@ -923,6 +931,14 @@
     opacity: 1;
     transform: none;
   }
+
+  .expandButton svg {
+    transition: none;
+  }
+}
+
+:global(html[data-loom-motion='reduce']) .expandButton svg {
+  transition: none;
 }
 
 :global(html[data-loom-glass-panels='true']) {

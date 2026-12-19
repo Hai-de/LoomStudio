@@ -31,7 +31,7 @@ export const messages = {
   'logs.reportPreview': '诊断信息预览',
   'logs.context': '最近故障上下文',
   'logs.filtered': '当前筛选结果',
-  'logs.reportPrivacy': '分享前请检查内容。扩展和旧日志可能包含私密信息；此预览不会自动发送给 AI。',
+  'logs.reportPrivacy': '分享前请先检查内容，扩展和旧日志中可能包含隐私信息。',
   'logs.sourceGap': '来源记录不完整：{{detail}}',
   'logs.searchedRange': '{{since}} 至 {{until}} · 已扫描 {{count}} 条',
   'logs.historyIssue': '历史记录缺口：{{reason}} · {{count}}',

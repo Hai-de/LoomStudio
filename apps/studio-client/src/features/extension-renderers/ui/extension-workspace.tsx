@@ -16,7 +16,7 @@ import type { ClientActionPlacement, ClientCommandDeclaration, ExtensionInstalla
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpCircle, Check, Component, ExternalLink, ListFilter, Loader2, MoreHorizontal, Package, PackageMinus, PackageOpen, PackagePlus, Power, RefreshCw, TerminalSquare, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react'
 import type { ResourceUpdateRecord } from '@loom-studio/shared'
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { buildStudioLogPath } from '../../../shared/studio-shell/studio-route.js'
 import { notify } from '../../../shared/notifications/index.js'
 import { normalizeSearchText } from '../../../shared/lib/text.js'
@@ -107,6 +107,9 @@ export function ExtensionWorkspace(props: {
   const [actionError, setActionError] = useState<string>()
   const [busyKey, setBusyKey] = useState<string>()
   const [removal, setRemoval] = useState<{ packageId: string; version: string }>()
+  const lastRemovalRef = useRef(removal)
+  if (removal) lastRemovalRef.current = removal
+  const activeRemoval = removal ?? lastRemovalRef.current
   const [deleteData, setDeleteData] = useState(false)
   const [installOpen, setInstallOpen] = useState(false)
   const requestedView = searchParams.get('extensionView')
@@ -127,9 +130,12 @@ export function ExtensionWorkspace(props: {
     title: string; fromVersion: string; input: Parameters<StudioApi['extensions']['previewPackageResources']>[0]
     apply(fingerprint: string, keepPromptResourceIds: string[]): Promise<unknown>
   }>()
-  const resourceUpdateDialog = resourceUpdate ? <PackageResourceReviewDialog api={props.extensionApi}
-    title={resourceUpdate.title} fromVersion={resourceUpdate.fromVersion} input={resourceUpdate.input}
-    onApply={resourceUpdate.apply} onSaveCopy={props.onSaveResourceCopy} onOpenCopy={props.onOpenResourceCopy} t={props.t}
+  const lastResourceUpdateRef = useRef(resourceUpdate)
+  if (resourceUpdate) lastResourceUpdateRef.current = resourceUpdate
+  const activeResourceUpdate = resourceUpdate ?? lastResourceUpdateRef.current
+  const resourceUpdateDialog = activeResourceUpdate ? <PackageResourceReviewDialog open={Boolean(resourceUpdate)} api={props.extensionApi}
+    title={activeResourceUpdate.title} fromVersion={activeResourceUpdate.fromVersion} input={activeResourceUpdate.input}
+    onApply={activeResourceUpdate.apply} onSaveCopy={props.onSaveResourceCopy} onOpenCopy={props.onOpenResourceCopy} t={props.t}
     onClose={() => setResourceUpdate(undefined)} /> : null
 
   const [pendingEnable, setPendingEnable] = useState<{
@@ -137,15 +143,20 @@ export function ExtensionWorkspace(props: {
     target: ExtensionInstallationTarget
     key: string
   } | null>(null)
-  const enableConfirmationDialog = pendingEnable ? (
+  const lastPendingEnableRef = useRef(pendingEnable)
+  if (pendingEnable) lastPendingEnableRef.current = pendingEnable
+  const activePendingEnable = pendingEnable ?? lastPendingEnableRef.current
+  const enableConfirmationDialog = activePendingEnable ? (
     <ExtensionEnableDialog
-      open
-      extensionPackage={pendingEnable.extensionPackage}
+      open={Boolean(pendingEnable)}
+      extensionPackage={activePendingEnable.extensionPackage}
       t={props.t}
       busy={Boolean(busyKey)}
       onClose={() => setPendingEnable(null)}
       onConfirm={() => {
-        const { extensionPackage, target, key } = pendingEnable
+        const targetPending = pendingEnable
+        if (!targetPending) return
+        const { extensionPackage, target, key } = targetPending
         setPendingEnable(null)
         void executeToggle(extensionPackage, target, key, true)
       }}
@@ -579,15 +590,15 @@ export function ExtensionWorkspace(props: {
       {runtimeAlert}
       {resourceUpdateDialog}
       {enableConfirmationDialog}
-      {view === 'packages' && installOpen ? <RemoteExtensionInstall api={props.extensionApi} downloadsApi={props.resourceDownloadsApi} t={props.t}
-        onClose={() => setInstallOpen(false)} onInstalled={props.onRefreshExtensions} /> : null}
-      {view === 'packages' && removal ? <Dialog closeLabel={defaultDialogT('common.close')} open title={props.t('renderer.uninstall')} dismissible={!busyKey} onClose={() => setRemoval(undefined)}
+      <RemoteExtensionInstall open={view === 'packages' && installOpen} api={props.extensionApi} downloadsApi={props.resourceDownloadsApi} t={props.t}
+        onClose={() => setInstallOpen(false)} onInstalled={props.onRefreshExtensions} />
+      {activeRemoval ? <Dialog closeLabel={defaultDialogT('common.close')} open={Boolean(view === 'packages' && removal)} title={props.t('renderer.uninstall')} dismissible={!busyKey} onClose={() => setRemoval(undefined)}
         actions={<>
           <Button disabled={!!busyKey} onClick={() => setRemoval(undefined)}>{props.t('renderer.remote.cancel')}</Button>
           <Button variant="danger" disabled={!!busyKey} onClick={() => void confirmUninstall()}><Trash2 size={16} aria-hidden="true" />{props.t('renderer.uninstall')}</Button>
         </>}>
         {actionError ? <p role="alert">{actionError}</p> : null}
-        <p>{removal.packageId} · {removal.version}</p>
+        <p>{activeRemoval.packageId} · {activeRemoval.version}</p>
         <label><Checkbox checked={deleteData} disabled={!!busyKey} onChange={event => setDeleteData(event.target.checked)} /> {props.t('renderer.remote.deleteData')}</label>
       </Dialog> : null}
       <MasterDetailWorkbench

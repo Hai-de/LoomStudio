@@ -1030,3 +1030,22 @@
 @container (max-width: 520px) {
   .treeTrailingControl { width: 160px; }
 }
+
+.disclosureChevron {
+  flex-shrink: 0;
+  transition: transform var(--loom-motion-duration-standard, 180ms) var(--loom-shell-motion-easing, cubic-bezier(0.2, 0, 0.2, 1));
+
+  &[data-open='true'] {
+    transform: rotate(90deg);
+  }
+}
+
+:global(html[data-loom-motion='reduce']) .disclosureChevron {
+  transition: none;
+}
+
+@include reduced-motion {
+  :global(html:not([data-loom-motion='full'])) .disclosureChevron {
+    transition: none;
+  }
+}

@@ -89,7 +89,7 @@ export function GlobalSearchDialog({ open, search, recent, quickSwitch, t, onClo
       setPresented(false)
       return
     }
-    const timer = window.setTimeout(() => setPresented(false), 140)
+    const timer = window.setTimeout(() => setPresented(false), 380)
     return () => window.clearTimeout(timer)
   }, [open, motion])
   useEffect(() => { setSelected('') }, [selectionKey])

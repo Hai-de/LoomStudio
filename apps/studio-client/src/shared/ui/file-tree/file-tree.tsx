@@ -1,5 +1,5 @@
 import { t as defaultDialogT } from '../../i18n/index.js'
-import { ChevronDown, ChevronRight, Info, GripVertical, MoreHorizontal, X } from 'lucide-react'
+import { ChevronRight, Info, GripVertical, MoreHorizontal, X } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { measureFileTreeElement, observeFileTreeOffset } from './file-tree-virtual-scroll.js'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type ElementType } from 'react'
@@ -533,7 +533,6 @@ export function FileTree(props: FileTreeProps) {
     <ContextMenu onOpenChange={open => {
       setContextOpen(open)
       lastContextMenuTimeRef.current = Date.now()
-      if (!open) setContextActions([])
     }}>
       <ContextMenuTrigger asChild disabled={!props.getActions && !props.getBatchActions}>
         <div
@@ -686,7 +685,9 @@ function FileTreeRow(props: {
   const expanded = props.node.isSection || (hasChildren && props.expandedIds.has(props.node.id))
   const selected = props.batchSelectedIds?.size ? props.batchSelectedIds.has(props.node.id) : props.node.id === props.selectedId
   const [actionsOpen, setActionsOpen] = useState(false)
-  const actions = actionsOpen ? props.getActions?.(props.node) ?? [] : []
+  const lastActionsRef = useRef<MenuAction[]>([])
+  if (actionsOpen) lastActionsRef.current = props.getActions?.(props.node) ?? []
+  const actions = lastActionsRef.current
   const metaLeading = props.renderMetaLeading?.(props.node)
   const labelSuffixElement = props.renderLabelSuffix?.(props.node)
   const trailingElement = props.renderTrailing?.(props.node)
@@ -796,7 +797,7 @@ function FileTreeRow(props: {
                 props.onToggleExpand(props.node.id)
               }}
             >
-              {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+              <ChevronRight aria-hidden="true" data-open={expanded || undefined} />
             </button>
           ) : <span className={styles.disclosure} aria-hidden="true" />}
           {props.variant !== 'flat' && props.variant !== 'indented' && expanded && hasChildren ? <span className={styles.branchContinuation} aria-hidden="true" /> : null}
@@ -868,11 +869,9 @@ function FileTreeRow(props: {
                   <MoreHorizontal aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
-              {actionsOpen ? (
-                <DropdownMenuContent align="start" side="bottom">
-                  {renderMenuContent(actions, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator)}
-                </DropdownMenuContent>
-              ) : null}
+              <DropdownMenuContent align="start" side="bottom">
+                {renderMenuContent(actions, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator)}
+              </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
         </div>

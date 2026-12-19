@@ -1,7 +1,7 @@
 export const messages = {
   "userProfile.edit": "설정 편집",
   "userProfile.currentStory": "현재 이야기",
-  "userProfile.currentStoryHint": "현재 분기에서 사용하는 이름과 설명을 확인하고 수정합니다. 변경 사항은 템플릿에 반영되지 않습니다.",
+  "userProfile.currentStoryHint": "현재 이야기에서 사용할 이름과 소개를 수정합니다(이 이야기만 적용).",
   "userProfile.openCurrentStory": '이야기 프로필',
   "userProfile.changedElsewhere": "다른 창에서 설정 또는 선택이 변경되었습니다. 저장하지 않은 편집은 유지됩니다. 필요한 내용을 복사한 뒤 새로 고치세요.",
   "userProfile.title": "마이페이지",
@@ -25,7 +25,7 @@ export const messages = {
   "userProfile.emptyBody": "여러 설정을 저장하고 원하는 대로 전환할 수 있습니다.",
   "userProfile.first": "첫 설정 작성",
   "userProfile.switchTitle": "사용자 설정 전환",
-  "userProfile.switchHint": "새로 만들 이야기의 기본 템플릿을 선택합니다. 설정 복사본을 사용하는 새 이야기는 바뀌지 않습니다.",
+  "userProfile.switchHint": "새 이야기에 기본으로 사용할 플레이어 프로필 템플릿을 선택하세요.",
   "userProfile.createUse": "만들고 사용",
   "userProfile.search": "설정 찾기",
   "userProfile.searchLabel": "사용자 설정 검색",
@@ -34,7 +34,7 @@ export const messages = {
   "userProfile.noResults": "이름과 일치하는 설정이 없습니다",
   "userProfile.delete": "이 설정 삭제",
   "userProfile.deleteTitle": "“{{name}}” 설정을 삭제할까요?",
-  "userProfile.deleteHint": "설정 복사본을 사용하는 새 이야기는 바뀌지 않습니다. 현재 템플릿을 삭제하면 새로 만들 이야기와 전역 설정을 따르는 이전 이야기는 User와 빈 설명을 사용합니다. 다른 템플릿은 유지됩니다.",
+  "userProfile.deleteHint": "삭제하면 새 이야기와 전역 설정을 쓰는 기존 이야기는 기본 User로 돌아가며, 별도 복사본을 쓰는 이야기는 유지됩니다.",
   "userProfile.cancel": "취소",
   "userProfile.save": "저장",
   "userProfile.retry": "저장 재시도",
@@ -59,8 +59,8 @@ export const messages = {
   "newStory.loading": "사용자 템플릿과 사용 가능한 확장 기능을 읽는 중…",
   "newStory.playerProfile": "이번 플레이어 설정",
   "newStory.template": "사용자 템플릿에서 복사",
-  "newStory.blankProfile": "빈 설정 (User)",
-  "newStory.profileHint": "템플릿은 이번 초안에만 채워집니다. 시작할 때 이름, 설명, 아바타를 복사합니다. 여기서 편집해도 템플릿은 바뀌지 않습니다.",
+  "newStory.blankProfile": "빈 프로필",
+  "newStory.profileHint": "템플릿으로 초안을 채웁니다. 자유롭게 수정할 수 있으며 이야기를 시작할 때 별도 사본으로 저장됩니다.",
   "newStory.name": "이번 이름",
   "newStory.description": "이번 설명",
   "newStory.descriptionPlaceholder": "이번 이야기에서 사용할 신분, 외모, 성격 등을 적어 주세요.",
@@ -72,5 +72,5 @@ export const messages = {
   "newStory.cardExtension": "캐릭터와 함께 설치됨",
   "newStory.globalExtension": "작업 공간에 설치됨",
   "newStory.noExtensions": "이야기와 함께 실행할 확장 기능이 없습니다. 바로 시작할 수 있습니다.",
-  "newStory.confirmHint": "시작하면 플레이어 설정을 복사하고 선택한 확장 기능 데이터를 초기화합니다. 현재 이야기, 기록, 캐릭터 기본 설정은 바뀌지 않습니다."
+  "newStory.confirmHint": "현재 설정으로 새 이야기를 만들고 선택한 확장 데이터를 초기화합니다."
 } as const

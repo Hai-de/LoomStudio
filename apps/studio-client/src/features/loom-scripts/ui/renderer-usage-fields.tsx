@@ -34,7 +34,7 @@ export function RendererUsageFields({ mountId, renderers, saved, disabled, onSav
 
   return <fieldset className={styles.settings} disabled={disabled}>
     <legend>渲染器配置</legend>
-    <p className={styles.muted}>只影响此采用范围，保存后立即生效，不修改源码。</p>
+    <p className={styles.muted}>仅作用于当前范围，保存后立即生效。</p>
     {configurable.map(renderer => {
       const usage = draft[renderer.id] ?? {}
       const inline = isInlineSurface(renderer.surface)

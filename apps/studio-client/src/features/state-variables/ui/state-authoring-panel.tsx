@@ -1,4 +1,4 @@
-import { Box, Boxes, Braces, ChevronDown, ChevronRight, Component, FileCode2, Folder, FolderOpen, Link2, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
+import { Box, Boxes, Braces, ChevronRight, Component, FileCode2, Folder, FolderOpen, Link2, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { notify } from '../../../shared/notifications/index.js'
 import { Button, Checkbox } from '@loom-studio/ui'
@@ -287,7 +287,7 @@ function AuthoringMaster(props: { config: DraftConfig; selection: Selection; sel
     const base: FileTreeNode[] = [
       {
         id: 'group:simple',
-        label: '初始变量',
+        label: t('stateAuthoring.simpleVariables'),
         kind: 'folder',
         meta: String(simpleNodes.length),
         children: simpleNodes,
@@ -476,8 +476,8 @@ function AuthoringMaster(props: { config: DraftConfig; selection: Selection; sel
         onClick={() => setShowAdvanced(current => !current)}
         style={{ width: '100%', justifyContent: 'flex-start', padding: '6px 10px', marginTop: '6px', gap: '6px' }}
       >
-        {showAdvanced ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
-        <span>高级实体协同</span>
+        <ChevronRight className={styles.disclosureChevron} data-open={showAdvanced || undefined} size={13} aria-hidden="true" />
+        <span>{t('stateAuthoring.advancedEntities')}</span>
       </button>
     </div>
   )

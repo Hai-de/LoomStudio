@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Folder, FolderOpen, RefreshCw, RotateCcw } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, RefreshCw, RotateCcw } from 'lucide-react'
 import { SearchField, Radio } from '@loom-studio/ui'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { canonicalMacroName, macroSelectionMatches, type MacroCandidate, type MacroInspection, type MacroSelection, type MacroSelectionMap } from '@loom-studio/shared'
@@ -118,7 +118,7 @@ export function MacroInspectorPanel(props: MacroInspectorPanelProps) {
                           ? current.filter(status => status !== group.status)
                           : [...current, group.status])}
                       >
-                        {query || !collapsedGroups.includes(group.status) ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />}
+                        <ChevronRight className={styles.disclosureChevron} data-open={Boolean(query || !collapsedGroups.includes(group.status)) || undefined} aria-hidden="true" size={14} />
                         {query || !collapsedGroups.includes(group.status) ? <FolderOpen aria-hidden="true" size={14} /> : <Folder aria-hidden="true" size={14} />}
                         <span>{statusLabel(group.status, props.t)}</span>
                         <small>{group.entries.length}</small>

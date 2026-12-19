@@ -58,20 +58,20 @@ export function confirm(options: ConfirmOptions | string): Promise<boolean> {
 
 export function ConfirmDialogHost() {
   const { active, title, message, confirmText, cancelText, danger, resolve } = useConfirmStore()
-  if (!active || !resolve) return null
+  if (!title && !message) return null
 
   return (
     <Dialog closeLabel={defaultDialogT('common.close')}
-      open
+      open={active}
       title={title}
       dismissible
-      onClose={() => resolve(false)}
+      onClose={() => resolve?.(false)}
       actions={
         <>
-          <Button variant="ghost" onClick={() => resolve(false)}>
+          <Button variant="ghost" onClick={() => resolve?.(false)}>
             {cancelText}
           </Button>
-          <Button variant={danger ? 'danger' : 'default'} onClick={() => resolve(true)}>
+          <Button variant={danger ? 'danger' : 'default'} onClick={() => resolve?.(true)}>
             {confirmText}
           </Button>
         </>

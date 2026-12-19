@@ -20,6 +20,7 @@ export function RemoteExtensionInstall(props: {
   api: StudioApi['extensions']
   downloadsApi?: StudioApi['resourceDownloads']
   t: Translator
+  open?: boolean
   preview?: Preview
   onReprepare?(): Promise<Preview>
   initialMethod?: InstallMethod
@@ -47,9 +48,19 @@ export function RemoteExtensionInstall(props: {
   const [result, setResult] = useState<Awaited<ReturnType<StudioApi['extensions']['commitRemoteInstall']>>>()
   const [refreshError, setRefreshError] = useState('')
   const t = props.t
+  const isOpen = props.open ?? true
   const officialItems = props.officialItems ?? official
   useEffect(() => {
-    if (method !== 'official' || props.officialItems) return
+    if (!isOpen) return
+    setPreview(props.preview)
+    setError('')
+    setRefreshError('')
+    setResult(undefined)
+    setDownloadStatus('')
+    setStagedTask(undefined)
+  }, [isOpen, props.preview])
+  useEffect(() => {
+    if (!isOpen || method !== 'official' || props.officialItems) return
     let active = true
     setOfficialLoading(true)
     void props.api.officialSetup().then(result => {
@@ -60,7 +71,7 @@ export function RemoteExtensionInstall(props: {
       if (active) setOfficialLoading(false)
     })
     return () => { active = false }
-  }, [method, props.api, props.officialItems])
+  }, [isOpen, method, props.api, props.officialItems])
 
   async function handleResolveCandidates() {
     if (!props.downloadsApi || !url.trim()) return
@@ -184,7 +195,7 @@ export function RemoteExtensionInstall(props: {
       notify.failure(t('renderer.flow.installIncomplete'), message)
     } finally { setBusy(false) }
   }
-  return <Dialog closeLabel={defaultDialogT('common.close')} open title={t('renderer.install')} dismissible={!busy} onClose={props.onClose}
+  return <Dialog closeLabel={defaultDialogT('common.close')} open={props.open ?? true} title={t('renderer.install')} dismissible={!busy} onClose={props.onClose}
     actions={<>
       <Button disabled={busy} onClick={props.onClose}>{t(props.firstSetup ? 'renderer.remote.skip' : 'renderer.remote.cancel')}</Button>
       {!props.preview && preview ? <Button disabled={busy} onClick={() => { setPreview(undefined); setError('') }}>{t('renderer.back')}</Button> : null}
@@ -339,6 +350,6 @@ export function ExtensionRemoteControls(props: { api: StudioApi['extensions']; t
         setPrepared({ input, preview: await props.api.previewRemoteChange(input) }); setOpen(true)
       })}><Undo2 size={16} aria-hidden="true" />{props.t('renderer.remote.rollback')}</Button>
     {message ? <p role="status">{message}</p> : null}
-    {open && prepared ? <RemoteExtensionInstall api={props.api} t={props.t} preview={prepared.preview} onReprepare={() => props.api.previewRemoteChange(prepared.input)} onClose={() => setOpen(false)} onInstalled={props.onInstalled} /> : null}
+    {prepared ? <RemoteExtensionInstall open={open} api={props.api} t={props.t} preview={prepared.preview} onReprepare={() => props.api.previewRemoteChange(prepared.input)} onClose={() => setOpen(false)} onInstalled={props.onInstalled} /> : null}
   </div>
 }

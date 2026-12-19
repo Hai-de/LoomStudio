@@ -1,7 +1,7 @@
 .browser { flex: 1; height: 100%; min-height: 0; min-width: 0; overflow: hidden; color: var(--loom-color-text); container-type: inline-size; }
 .explorerHeading { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--loom-font-size-2); font-weight: 600; }
 .actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.explorer { height: 100%; min-height: 0; overflow: auto; padding: 4px 0 16px; }
+.explorer { height: 100%; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 4px 0 16px; }
 .treeHint { margin: 12px 16px; color: var(--loom-color-text-muted); font-size: var(--loom-font-size-2); line-height: 1.6; }
 .detail { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .fileHeader { min-height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--loom-color-divider, var(--loom-color-divider)); }

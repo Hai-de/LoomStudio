@@ -2,7 +2,7 @@ export const messages = {
   "renderer.review.title": "Review resource adoption · {{name}}",
   "renderer.review.reload": "Refresh preview",
   "renderer.review.apply": "Adopt and overwrite",
-  "renderer.review.overwrite": "Package resources will be adopted as listed. Direct edits may be overwritten and removed items deleted. No automatic merging.",
+  "renderer.review.overwrite": "Replaces package resources as listed below. Direct edits will be overwritten and removed items deleted.",
   "renderer.review.unknown": "Without a reliable author baseline, local edits are marked unknown, not absent.",
   "renderer.review.limits": "Preview scope and limits",
   "renderer.review.resource": "Resource",
@@ -23,6 +23,6 @@ export const messages = {
   "renderer.batch.success": "Succeeded",
   "renderer.batch.failed": "Failed",
   "renderer.batch.unchanged": "No change needed",
-  "renderer.batch.accepted": "The server owns accepted batches; leaving this page will not interrupt them. Results are retained only in this server process.",
+  "renderer.batch.accepted": "Batch queued. You can leave this page; results remain available until the service restarts.",
   "renderer.review.versions": "Code {{code}} · Adopted resources {{resources}}"
 } as const

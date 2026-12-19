@@ -9,7 +9,7 @@ export const messages = {
   "renderer.flow.codeCommitted": "Code committed; subsequent steps are incomplete.",
   "renderer.flow.codeNotCommitted": "Code has not been committed.",
   "renderer.flow.commitUnknown": "Code commit status is unknown. Check the installation and recovery record.",
-  "renderer.flow.manualGuide": "Preserve these records and directories. Check package versions, backups and the current installation, then have a maintainer follow the extension recovery instructions. Code and grants are never restored automatically here.",
+  "renderer.flow.manualGuide": "Keep these records and folders, check package versions and backups, then follow the extension recovery guide.",
   "renderer.flow.recoveryTitle": "Extension recovery records requiring manual action",
   "renderer.flow.refresh": "Refresh",
   "renderer.flow.loading": "Loading recovery records…",

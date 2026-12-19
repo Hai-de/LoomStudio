@@ -25,6 +25,49 @@ export type UnderlineTabsProps<T extends string = string> = TabsProps<T>
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect
 
+type IndicatorSnapshot = {
+  activeId: string
+  left: number
+  width: number
+}
+
+// 记住同一组页签（按 ariaLabel）上一次可见实例的指示线位置。
+// 这样无论面板是卸载重挂载（如模型面板），还是在 MobileTabPages 中通过
+// display: none 切换多个同组实例（如宏、日志、扩展面板），都能平滑滑过和滑回。
+const lastIndicatorByLabel = new Map<string, IndicatorSnapshot>()
+
+function isReducedMotion(): boolean {
+  if (typeof document === 'undefined') return false
+  const mode = document.documentElement.dataset.loomMotion
+  if (mode === 'reduce') return true
+  if (mode === 'full') return false
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+function resolveShellEasing(): string {
+  if (typeof document === 'undefined') return 'cubic-bezier(0.2, 0, 0.2, 1)'
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--loom-shell-motion-easing').trim()
+  return value || 'cubic-bezier(0.2, 0, 0.2, 1)'
+}
+
+function readCurrentVisualRect(el: HTMLDivElement, fallback: IndicatorSnapshot | undefined): { left: number; width: number } | undefined {
+  if (typeof getComputedStyle === 'undefined') return fallback
+  const computed = getComputedStyle(el)
+  const width = Number.parseFloat(computed.width)
+  let left = fallback?.left ?? 0
+  if (computed.transform && computed.transform !== 'none') {
+    try {
+      left = new DOMMatrixReadOnly(computed.transform).m41
+    } catch {
+      left = fallback?.left ?? 0
+    }
+  }
+  if (Number.isFinite(width) && width > 0) {
+    return { left, width }
+  }
+  return fallback
+}
+
 export function Tabs<T extends string = string>(props: TabsProps<T>) {
   const {
     items,
@@ -38,61 +81,130 @@ export function Tabs<T extends string = string>(props: TabsProps<T>) {
   } = props
 
   const navRef = React.useRef<HTMLElement | null>(null)
+  const indicatorRef = React.useRef<HTMLDivElement | null>(null)
   const buttonRefs = React.useRef<Map<T, HTMLButtonElement>>(new Map())
-  const [isReady, setIsReady] = React.useState(false)
-  const [indicator, setIndicator] = React.useState<{
-    left: number
-    width: number
-    visible: boolean
-  }>({
-    left: 0,
-    width: 0,
-    visible: false,
-  })
+  const mountedRef = React.useRef(false)
+  const wasHiddenRef = React.useRef(false)
+  const currentTargetRef = React.useRef<IndicatorSnapshot | undefined>(undefined)
+  const animationRef = React.useRef<Animation | undefined>(undefined)
 
-  useIsomorphicLayoutEffect(() => {
+  const syncIndicator = React.useCallback((reason: 'layout' | 'resize') => {
     const nav = navRef.current
+    const indicatorEl = indicatorRef.current
     const button = buttonRefs.current.get(activeId)
-    if (!nav || !button) {
-      setIndicator(prev => (prev.visible ? { ...prev, visible: false } : prev))
+    if (!nav || !indicatorEl || !button) {
+      if (indicatorEl) indicatorEl.style.opacity = '0'
+      return
+    }
+
+    // 隐藏态（如 MobileTabPages 中 display: none 的非活动页）不读取 0 坐标，
+    // 也不覆盖共享位置快照，并标记等待下次可见时参与跨实例滑动。
+    const isVisible = nav.getClientRects().length > 0 && button.offsetWidth > 0
+    if (!isVisible) {
+      wasHiddenRef.current = true
       return
     }
 
     const left = button.offsetLeft
     const width = button.offsetWidth
+    const memoryKey = ariaLabel || undefined
+    const previous = memoryKey ? lastIndicatorByLabel.get(memoryKey) : undefined
+    const isRevealing = !mountedRef.current || wasHiddenRef.current
+    const reduced = isReducedMotion()
 
-    setIndicator({
-      left,
-      width,
-      visible: true,
-    })
+    const prevTarget = currentTargetRef.current
+    const targetUnchanged =
+      prevTarget !== undefined
+      && prevTarget.activeId === activeId
+      && Math.abs(prevTarget.left - left) <= 0.5
+      && Math.abs(prevTarget.width - width) <= 0.5
 
-    if (!isReady) {
-      // 首次就位后开启滑动过渡
-      const timer = requestAnimationFrame(() => {
-        setIsReady(true)
-      })
-      return () => cancelAnimationFrame(timer)
+    // 初次挂载后的 ResizeObserver 回调若目标未变，直接跳过，避免打断刚启动的滑动动画。
+    if (reason === 'resize' && !wasHiddenRef.current && targetUnchanged) {
+      return
     }
-  }, [activeId, isReady])
+
+    let from: { left: number; width: number } | undefined
+    if (!reduced) {
+      if (isRevealing) {
+        if (previous && previous.activeId !== activeId) {
+          from = { left: previous.left, width: previous.width }
+        }
+      } else if (reason === 'layout' && prevTarget && prevTarget.activeId !== activeId) {
+        from = readCurrentVisualRect(indicatorEl, prevTarget)
+      }
+    }
+
+    mountedRef.current = true
+    wasHiddenRef.current = false
+    currentTargetRef.current = { activeId, left, width }
+    if (memoryKey) {
+      lastIndicatorByLabel.set(memoryKey, { activeId, left, width })
+    }
+
+    animationRef.current?.cancel()
+    animationRef.current = undefined
+
+    indicatorEl.style.transform = `translateX(${left}px)`
+    indicatorEl.style.width = `${width}px`
+    indicatorEl.style.opacity = '1'
+
+    if (
+      from
+      && typeof indicatorEl.animate === 'function'
+      && (Math.abs(from.left - left) > 0.5 || Math.abs(from.width - width) > 0.5)
+    ) {
+      const animation = indicatorEl.animate(
+        [
+          { transform: `translateX(${from.left}px)`, width: `${from.width}px` },
+          { transform: `translateX(${left}px)`, width: `${width}px` },
+        ],
+        {
+          duration: 240,
+          easing: resolveShellEasing(),
+        },
+      )
+      animationRef.current = animation
+      animation.onfinish = () => {
+        if (animationRef.current === animation) {
+          animationRef.current = undefined
+        }
+      }
+      animation.oncancel = () => {
+        if (animationRef.current === animation) {
+          animationRef.current = undefined
+        }
+      }
+    }
+  }, [activeId, ariaLabel])
+
+  const syncIndicatorRef = React.useRef(syncIndicator)
+  syncIndicatorRef.current = syncIndicator
+
+  useIsomorphicLayoutEffect(() => {
+    syncIndicator('layout')
+  }, [syncIndicator, items.length])
 
   React.useEffect(() => {
     const nav = navRef.current
     if (!nav || typeof ResizeObserver === 'undefined') return
 
     const observer = new ResizeObserver(() => {
-      const button = buttonRefs.current.get(activeId)
-      if (!button) return
-      setIndicator({
-        left: button.offsetLeft,
-        width: button.offsetWidth,
-        visible: true,
-      })
+      syncIndicatorRef.current('resize')
     })
 
     observer.observe(nav)
-    return () => observer.disconnect()
-  }, [activeId])
+    return () => {
+      observer.disconnect()
+    }
+  }, [])
+
+  React.useEffect(() => {
+    return () => {
+      animationRef.current?.cancel()
+      animationRef.current = undefined
+    }
+  }, [])
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -123,15 +235,6 @@ export function Tabs<T extends string = string>(props: TabsProps<T>) {
     const targetButton = buttonRefs.current.get(targetItem.id)
     targetButton?.focus()
     targetButton?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
-  }
-
-  const indicatorStyle: React.CSSProperties = {
-    transform: `translateX(${indicator.left}px)`,
-    width: `${indicator.width}px`,
-    opacity: indicator.visible ? 1 : 0,
-    transition: isReady
-      ? 'transform 240ms cubic-bezier(0.2, 0, 0, 1), width 240ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms ease'
-      : 'opacity 140ms ease',
   }
 
   const containerClasses = [
@@ -185,9 +288,10 @@ export function Tabs<T extends string = string>(props: TabsProps<T>) {
         )
       })}
       <div
+        ref={indicatorRef}
         aria-hidden="true"
         data-loom-ui-tabs-indicator=""
-        style={indicatorStyle}
+        style={{ opacity: 0, transition: 'opacity 140ms ease' }}
       />
     </nav>
   )

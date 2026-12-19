@@ -10,7 +10,9 @@
 .empty { margin:auto; padding:32px; max-width:560px; text-align:center; font-size:var(--loom-font-size-2); line-height:1.8; color:var(--loom-color-text-muted); }
 
 .pageTabs { display:flex; gap:4px; margin-top:8px; }
-.pageTabs button { display:grid; place-items:center; width:36px; height:34px; border:0; border-radius:8px; background:transparent; color:var(--loom-color-text-muted); cursor:pointer; }
+.pageTabs button { display:grid; place-items:center; width:36px; height:34px; border:0; border-radius:8px; background:transparent; color:var(--loom-color-text-muted); cursor:pointer; transition: color var(--loom-motion-duration-fast, 120ms) ease, background-color var(--loom-motion-duration-standard, 180ms) ease; }
 .pageTabs button[aria-selected=true] { background:var(--loom-color-accent-soft); color:var(--loom-color-accent); }
 .pageTabs button:focus-visible { outline:2px solid var(--loom-color-accent); }
+:global(html[data-loom-motion='reduce']) .pageTabs button { transition: none; }
+@include reduced-motion { :global(html:not([data-loom-motion='full'])) .pageTabs button { transition: none; } }
 @include respond-below('narrow') { .owner { min-height:220px; } .ownerLabels { max-width:60%; } }

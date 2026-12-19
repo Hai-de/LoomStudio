@@ -11,4 +11,20 @@
   color: var(--loom-color-text);
   font-size: var(--loom-font-size-3);
   user-select: none;
+  animation: selection-toolbar-enter var(--loom-motion-duration-fast, 120ms) var(--loom-shell-motion-easing, cubic-bezier(0.2, 0, 0.2, 1));
+}
+
+@keyframes selection-toolbar-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:global(html[data-loom-motion='reduce']) .toolbar {
+  animation: none;
+}
+
+@include reduced-motion {
+  :global(html:not([data-loom-motion='full'])) .toolbar {
+    animation: none;
+  }
 }

@@ -2,7 +2,7 @@ export const messages = {
   "renderer.review.title": "リソース採用の確認 · {{name}}",
   "renderer.review.reload": "再プレビュー",
   "renderer.review.apply": "採用して上書き",
-  "renderer.review.overwrite": "一覧のパッケージリソースを採用します。直接編集は上書きされ、削除項目は削除されます。自動マージはしません。",
+  "renderer.review.overwrite": "下表の内容で新しいパッケージリソースに置き換えます。直接編集した箇所は上書きされ、削除項目は取り除かれます。",
   "renderer.review.unknown": "作者の基準が不明な場合、ローカル編集は「不明」です。編集なしを意味しません。",
   "renderer.review.limits": "確認範囲と制限",
   "renderer.review.resource": "リソース",
@@ -23,6 +23,6 @@ export const messages = {
   "renderer.batch.success": "成功",
   "renderer.batch.failed": "失敗",
   "renderer.batch.unchanged": "変更不要",
-  "renderer.batch.accepted": "受理後はサーバーが実行し、ページを離れても中断されません。結果は現在のサーバープロセス内に保持されます。",
+  "renderer.batch.accepted": "一括処理を受け付けました。ページを離れても継続され、結果はサービス再起動まで保持されます。",
   "renderer.review.versions": "コード {{code}} · 採用リソース {{resources}}"
 } as const

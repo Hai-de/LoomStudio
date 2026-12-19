@@ -191,52 +191,6 @@
   gap: 14px;
 }
 
-.viewToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  flex-shrink: 0;
-}
-
-.viewToggleBtn {
-  position: relative;
-  border: 0;
-  background: transparent;
-  padding: 4px 2px 6px;
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-  color: var(--loom-color-text-subtle);
-  cursor: pointer;
-  user-select: none;
-  transition: color 120ms ease;
-
-  &:hover {
-    color: var(--loom-color-text);
-  }
-
-  &::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    border-radius: 1px;
-    background: transparent;
-    transition: background 120ms ease;
-  }
-
-  &[data-active='true'] {
-    color: var(--loom-color-text);
-    font-weight: 500;
-
-    &::after {
-      background: var(--loom-color-accent, #e6c188);
-    }
-  }
-}
-
 .panel select.cleanSelect,
 select.cleanSelect {
   -webkit-appearance: none;

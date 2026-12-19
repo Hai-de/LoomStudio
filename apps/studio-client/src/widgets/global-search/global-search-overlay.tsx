@@ -104,7 +104,7 @@ export function GlobalSearchOverlay(props: GlobalSearchInput & {
   const lastQuickViewRef = useRef<QuickSwitchDialogState | undefined>(undefined)
   useEffect(() => {
     if (props.open) return
-    const timer = window.setTimeout(() => { lastQuickViewRef.current = undefined }, 180)
+    const timer = window.setTimeout(() => { lastQuickViewRef.current = undefined }, 400)
     return () => window.clearTimeout(timer)
   }, [props.open])
 

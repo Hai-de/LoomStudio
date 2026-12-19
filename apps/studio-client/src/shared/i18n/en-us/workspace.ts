@@ -29,7 +29,7 @@ export const messages = {
   'sessionMemory.noBuffer': 'No buffered messages were retained in this handoff',
   'sessionMemory.newAfterHandoff': 'Added after handoff',
   'sessionMemory.newAfterHandoffText': 'Messages #{{from}}–#{{to}} continue to retain source text.',
-  'sessionMemory.sequenceHint': 'These are message numbers in the current session, not narrative Timeline floors; tool records are handled with their work segment.',
+  'sessionMemory.sequenceHint': "Numbers follow this session's message order; tool records are grouped with their segment.",
   'sessionMemory.summaryLabel': 'Session summary',
   'sessionMemory.preview': 'Preview',
   'sessionMemory.editSummary': 'Edit summary',

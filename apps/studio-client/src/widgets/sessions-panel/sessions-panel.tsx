@@ -22,7 +22,6 @@ import {
   ArrowRight,
   Bot,
   CheckSquare,
-  ChevronDown,
   ChevronRight,
   ChevronsDown,
   ChevronsUp,
@@ -722,7 +721,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
                                     type="button"
                                     onClick={e => toggleExpandTimeline(timeline.id, e)}
                                   >
-                                    {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                    <ChevronRight size={14} data-open={isExpanded || undefined} aria-hidden="true" />
                                   </button>
                                 ) : (
                                   <div className={styles.expandPlaceholder} />
@@ -778,7 +777,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
                                   type="button"
                                   onClick={e => toggleExpandTimeline(timeline.id, e)}
                                 >
-                                  {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                  <ChevronRight size={14} data-open={isExpanded || undefined} aria-hidden="true" />
                                 </button>
                               ) : null}
 
