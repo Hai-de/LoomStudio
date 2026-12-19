@@ -1,6 +1,6 @@
 import type { PortableExtensionPayloadArtifact, PortableExtensionPayloadContent } from '../extensions/portable-payload-types.js'
 import type { PromptResourceContent, PromptResourceNode } from '../prompt/prompt-resource-types.js'
-import { resolveTextTransformContributionRule, resolveLoomScriptSettings } from '@loom-studio/shared/loom-scripts'
+import { pruneLoomScriptSettings, resolveTextTransformContributionRule, resolveLoomScriptSettings } from '@loom-studio/shared/loom-scripts'
 import { parseCardFrameworkFields, withCardFramework } from './card-framework.js'
 import { loomScriptMediaType } from '@loom-studio/shared/loom-scripts'
 import type { DocumentRecord, DocumentStore, DocumentTransaction, SqliteDocumentStore } from '@loom-studio/kernel/document-store'
@@ -428,7 +428,7 @@ export async function exportCardArtifact(input: {
       ...(mount.content.rendererUsage ? { rendererUsage: mount.content.rendererUsage } : {}),
       ...(script.content.loreNodeReferences ? { loreNodeReferences: script.content.loreNodeReferences } : {}),
       loreResourceReferences: Object.fromEntries(script.content.contributions.flatMap(contribution => contribution.kind === 'text-transform'
-        ? resolveTextTransformContributionRule(contribution, resolveLoomScriptSettings(script.content.settings ?? [], mount.content.adoptedSettings ?? {})).loreRefs?.map(ref => {
+        ? resolveTextTransformContributionRule(contribution, resolveLoomScriptSettings(script.content.settings ?? [], pruneLoomScriptSettings(script.content.settings ?? [], mount.content.adoptedSettings ?? {}))).loreRefs?.map(ref => {
           const current = script.content.loreResourceReferences?.[ref.resourceId] ?? ref.resourceId
           return [ref.resourceId, resources.find(resource => resource.id === current)?.rootNode.id ?? current]
         }) ?? [] : [])),

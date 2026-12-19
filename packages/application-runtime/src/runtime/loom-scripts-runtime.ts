@@ -128,64 +128,42 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
           const mounts = (await listDocuments<LoomScriptMountContent>(documents, applicationDocumentTypes.loomScriptMount))
             .filter(mount => mount.content.scriptDocumentId === document.id)
             .sort((left, right) => (left.content.target.kind === 'user' ? 0 : 1) - (right.content.target.kind === 'user' ? 0 : 1))
-          if (document.content.runtime === 'declarative') {
-            for (const mount of mounts) {
-              const prunedSettings = pruneLoomScriptSettings(document.content.settings ?? [], mount.content.settings ?? {})
-              const adoptedSettings = await adoptSettings(documents, mount.content, document.content, prunedSettings)
-              const prunedUsages = pruneLoomScriptMountUsages(
-                document.content,
-                adoptedSettings,
-                mount.content.ruleUsage,
-                mount.content.rendererUsage,
-              )
-              const settingsChanged = JSON.stringify(prunedSettings) !== JSON.stringify(mount.content.settings ?? {})
-              const usageChanged = JSON.stringify(prunedUsages.ruleUsage ?? {}) !== JSON.stringify(mount.content.ruleUsage ?? {})
-                || JSON.stringify(prunedUsages.rendererUsage ?? {}) !== JSON.stringify(mount.content.rendererUsage ?? {})
-              if (!mount.content.enabled && !settingsChanged && !usageChanged) continue
-              const nextContent: LoomScriptMountContent = {
-                ...mount.content,
-                settings: prunedSettings,
-                ...(prunedUsages.ruleUsage ? { ruleUsage: prunedUsages.ruleUsage } : {}),
-                ...(prunedUsages.rendererUsage ? { rendererUsage: prunedUsages.rendererUsage } : {}),
-                ...(mount.content.enabled ? {
-                  adoptedSourceDigest: document.content.sourceDigest,
-                  adoptedSettings,
-                  runtimeRevision: mount.content.runtimeRevision + 1,
-                } : {}),
-                updatedAt: timestamp,
-              }
-              if (!prunedUsages.ruleUsage) delete nextContent.ruleUsage
-              if (!prunedUsages.rendererUsage) delete nextContent.rendererUsage
-              await writeDocument<LoomScriptMountContent>(documents, {
-                id: mount.id,
-                type: applicationDocumentTypes.loomScriptMount,
-                content: nextContent,
-              })
-            }
-          } else {
-            // Direct author save auto-adopts only when runtime trust and requested capabilities remain covered by existing grants.
-            for (const mount of mounts.filter(item => item.content.enabled)) {
-              const allGranted = document.content.requestedCapabilities.every(cap => mount.content.grantedCapabilities.includes(cap))
-              if (!allGranted) continue
-              try {
-                assertRuntimeTrust(document.content, mount.content.grantedCapabilities)
-              } catch {
-                continue
-              }
-              const prunedSettings = pruneLoomScriptSettings(document.content.settings ?? [], mount.content.settings ?? {})
-              const nextContent: LoomScriptMountContent = {
-                ...mount.content,
-                settings: prunedSettings,
+          for (const mount of mounts) {
+            const shouldAdopt = mount.content.enabled && (
+              document.content.runtime === 'declarative'
+              || canAutoAdoptRuntimeScript(document.content, mount.content.grantedCapabilities)
+            )
+            const prunedSettings = pruneLoomScriptSettings(document.content.settings ?? [], mount.content.settings ?? {})
+            const previewSettings = await adoptSettings(documents, mount.content, document.content, prunedSettings)
+            const prunedUsages = pruneLoomScriptMountUsages(
+              document.content,
+              previewSettings,
+              mount.content.ruleUsage,
+              mount.content.rendererUsage,
+            )
+            const settingsChanged = JSON.stringify(prunedSettings) !== JSON.stringify(mount.content.settings ?? {})
+            const usageChanged = JSON.stringify(prunedUsages.ruleUsage ?? {}) !== JSON.stringify(mount.content.ruleUsage ?? {})
+              || JSON.stringify(prunedUsages.rendererUsage ?? {}) !== JSON.stringify(mount.content.rendererUsage ?? {})
+            if (!shouldAdopt && !settingsChanged && !usageChanged) continue
+            const nextContent: LoomScriptMountContent = {
+              ...mount.content,
+              settings: prunedSettings,
+              ...(prunedUsages.ruleUsage ? { ruleUsage: prunedUsages.ruleUsage } : {}),
+              ...(prunedUsages.rendererUsage ? { rendererUsage: prunedUsages.rendererUsage } : {}),
+              ...(shouldAdopt ? {
                 adoptedSourceDigest: document.content.sourceDigest,
+                adoptedSettings: previewSettings,
                 runtimeRevision: mount.content.runtimeRevision + 1,
-                updatedAt: timestamp,
-              }
-              await writeDocument<LoomScriptMountContent>(documents, {
-                id: mount.id,
-                type: applicationDocumentTypes.loomScriptMount,
-                content: nextContent,
-              })
+              } : {}),
+              updatedAt: timestamp,
             }
+            if (!prunedUsages.ruleUsage) delete nextContent.ruleUsage
+            if (!prunedUsages.rendererUsage) delete nextContent.rendererUsage
+            await writeDocument<LoomScriptMountContent>(documents, {
+              id: mount.id,
+              type: applicationDocumentTypes.loomScriptMount,
+              content: nextContent,
+            })
           }
           return toVersioned(document)
         },
@@ -318,7 +296,7 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
         if (input.settings !== undefined) resolveLoomScriptSettings(adopted.content.settings ?? [], input.settings)
         if (input.ruleUsage !== undefined) {
           textRuleUsagesSchema.parse(input.ruleUsage)
-          const defaults = existing.content.enabled ? existing.content.adoptedSettings! : resolveLoomScriptSettings(adopted.content.settings ?? [], {})
+          const defaults = resolveScriptRuleSettings(adopted.content, existing.content)
           for (const [id, usage] of Object.entries(input.ruleUsage)) {
             const contribution = adopted.content.contributions.find(item => item.kind === 'text-transform' && item.id === id)
             if (!contribution || contribution.kind !== 'text-transform') throw new Error(`Unknown text rule: ${id}`)
@@ -427,8 +405,9 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
       const script = await readLoomScript(ctx.documents, mount.content.scriptDocumentId)
       if (!script) throw new Error(`Loom Script unavailable: ${mount.content.scriptDocumentId}`)
       const adopted = script
+      const ruleSettings = resolveScriptRuleSettings(adopted.content, mount.content)
       const ruleDefaults = adopted.content.contributions.flatMap(contribution => contribution.kind === 'text-transform'
-        ? [{ id: contribution.id, rule: resolveTextTransformContributionRule(contribution, mount.content.enabled ? mount.content.adoptedSettings! : resolveLoomScriptSettings(adopted.content.settings ?? [], {})) }] : [])
+        ? [{ id: contribution.id, rule: resolveTextTransformContributionRule(contribution, ruleSettings) }] : [])
       const saved = structuredClone(mount.content.settings ?? {})
       let effective: LoomScriptSettings | undefined
       let validationError: string | undefined
@@ -479,6 +458,27 @@ export function assertRuntimeTrust(script: LoomScriptContent, grants: readonly s
   if (script.runtime !== 'declarative' && script.runtime !== 'client-sandbox' && !independentDeclarations && !grants.includes(`runtime.${script.runtime}`)) {
     throw new Error(`Explicit trust is required for ${script.runtime} ${script.runtime === 'client-worker' ? 'browser worker' : 'in-process'} code`)
   }
+}
+
+function canAutoAdoptRuntimeScript(script: LoomScriptContent, grants: readonly string[]): boolean {
+  // Direct author save auto-adopts only when runtime trust and requested capabilities remain covered by existing grants.
+  if (!script.requestedCapabilities.every(capability => grants.includes(capability))) return false
+  try {
+    assertRuntimeTrust(script, grants)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function resolveScriptRuleSettings(script: LoomScriptContent, mount: LoomScriptMountContent): LoomScriptSettings {
+  if (mount.enabled && mount.adoptedSettings !== undefined && mount.adoptedSourceDigest === script.sourceDigest) {
+    return mount.adoptedSettings
+  }
+  const preserved = mount.enabled && mount.adoptedSettings
+    ? pruneLoomScriptSettings(script.settings ?? [], mount.adoptedSettings)
+    : {}
+  return resolveLoomScriptSettings(script.settings ?? [], preserved)
 }
 
 function sameOwner(left: LoomScriptOwner | LoomScriptMountTarget, right: LoomScriptOwner | LoomScriptMountTarget): boolean {

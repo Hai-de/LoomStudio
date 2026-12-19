@@ -189,10 +189,13 @@ export function createResourceAuthoringRuntimeMethods(ctx: Context): {
             if (assetInstallation.content.packageId !== icon.packageId
               || extensionInstallationId(icon.packageId, assetInstallation.content.target) !== assetInstallation.id) throw new Error('Icon installation identity mismatch')
             resolved = { icon: { ...icon, target }, packageVersion: assetInstallation.content.packageVersion,
-              checks: [{ id: assetInstallation.id, version: assetInstallation.version }], sameInstallation: false }
+              checks: [{ id: assetInstallation.id, version: assetInstallation.version }], sameInstallation: false,
+              optional: false, available: true }
           }
           if (!ctx.validatePackageAsset) throw new Error('Package asset validation is unavailable')
-          await ctx.validatePackageAsset({ packageId: resolved.icon.packageId, packageVersion: resolved.packageVersion, target: resolved.icon.target, path: resolved.icon.path })
+          if (resolved.available && resolved.packageVersion) {
+            await ctx.validatePackageAsset({ packageId: resolved.icon.packageId, packageVersion: resolved.packageVersion, target: resolved.icon.target, path: resolved.icon.path })
+          }
           metadata.icon = resolved.icon
           iconChecks.push(...resolved.checks)
         }

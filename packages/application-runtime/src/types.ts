@@ -2021,7 +2021,7 @@ export type RemoveExtensionPackageResourcesResult = {
 }
 
 export type CardFrameworkFields = {
-  extensionDependencies?: Array<{ id: string; version: string; target: 'global' }>
+  extensionDependencies?: Array<{ id: string; version: string; target: 'global'; optional?: boolean }>
   defaultPreset?: { packageId: string; contributionId: string; target: 'global' }
   catalogSource?: { packageId: string; characterId: string; version: string; digest: string }
 }

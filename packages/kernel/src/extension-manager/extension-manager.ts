@@ -296,12 +296,22 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
           const installed = catalog.get(item.id)
           const version = known?.manifest.version ?? installed?.manifest.version
           if (version) {
-            if (installed && !installed.available) throw new Error(`Dependency is unavailable: ${item.id}`)
-            if (!satisfiesExtensionVersion(version, item.version)) throw new Error(`Dependency version conflict: ${item.id}@${item.version}`)
+            if (installed && !installed.available) {
+              if (item.optional) continue
+              throw new Error(`Dependency is unavailable: ${item.id}`)
+            }
+            if (!satisfiesExtensionVersion(version, item.version)) {
+              if (item.optional) continue
+              throw new Error(`Dependency version conflict: ${item.id}@${item.version}`)
+            }
             const origin = known ?? (installed ? await readDownloadMetadata(installed.directory) : undefined)
-            if (origin?.source && item.source && origin.source.url !== parseDownloadSource(item.source).url) throw new Error(`Dependency source conflict: ${item.id}`)
+            if (origin?.source && item.source && origin.source.url !== parseDownloadSource(item.source).url) {
+              if (item.optional) continue
+              throw new Error(`Dependency source conflict: ${item.id}`)
+            }
             continue
           }
+          if (item.optional) continue
           if (!item.source) throw new Error(`Missing dependency ${item.id}; no download source declared`)
           await visit(item.source, item, depth + 1)
         }
@@ -319,7 +329,10 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
         active.add(id)
         for (const dependency of manifest.dependencies ?? []) {
           const resolved = candidates.get(dependency.id)?.manifest ?? catalog.get(dependency.id)?.manifest
-          if (!resolved || !satisfiesExtensionVersion(resolved.version, dependency.version)) throw new Error(`Dependency version conflict: ${dependency.id}@${dependency.version}`)
+          if (!resolved || !satisfiesExtensionVersion(resolved.version, dependency.version)) {
+            if (dependency.optional) continue
+            throw new Error(`Dependency version conflict: ${dependency.id}@${dependency.version}`)
+          }
           checkGraph(dependency.id)
         }
         active.delete(id)
@@ -375,7 +388,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
     } else if (catalog.has(id)) throw new Error(`Extension already exists: ${id}`)
     for (const [dependentId, dependent] of catalog) {
       const dependency = dependent.manifest.dependencies?.find(item => item.id === id)
-      if (dependentId !== id && dependency && !satisfiesExtensionVersion(candidate.manifest.version, dependency.version)) throw new Error(`Update conflicts with dependency required by ${dependentId}: ${id}@${dependency.version}`)
+      if (dependentId !== id && dependency && !dependency.optional && !satisfiesExtensionVersion(candidate.manifest.version, dependency.version)) throw new Error(`Update conflicts with dependency required by ${dependentId}: ${id}@${dependency.version}`)
     }
     await options.assertDependencyConsumers?.(id, { kind: 'global' }, candidate.manifest.version)
     const candidateRoot = join(options.installedDirectory, '.staging', randomUUID())
@@ -590,6 +603,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
     for (const dependency of manifest.dependencies ?? []) {
       if (explicitOnly && !dependency.target) continue
       if (dependency.target === 'card' && target.kind !== 'card') throw new Error('Global extension cannot depend on a Card installation')
+      if (dependency.optional) continue
       const selected = dependency.target === 'card' ? target : { kind: 'global' as const }
       const record = selected.kind === 'global' ? catalog.get(dependency.id) : cardCatalog.get(extensionInstallationId(dependency.id, selected))?.record
       if (!record?.available || !satisfiesExtensionVersion(record.manifest.version, dependency.version)) {
@@ -1278,7 +1292,7 @@ export function createServerExtensionManager(options: ServerExtensionManagerOpti
       const record = requirePackage(catalog, packageId)
       if (deleteData && !options.deleteData) throw new Error('Extension data deletion is unavailable')
       await options.assertDependencyConsumers?.(packageId, { kind: 'global' })
-      const dependents = [...catalog].filter(([id, entry]) => id !== packageId && entry.manifest.dependencies?.some(item => item.id === packageId)).map(([id]) => id)
+      const dependents = [...catalog].filter(([id, entry]) => id !== packageId && entry.manifest.dependencies?.some(item => item.id === packageId && !item.optional)).map(([id]) => id)
       if (dependents.length) throw new Error(`Extension is required by: ${dependents.join(', ')}. Uninstall dependent extensions first.`)
       if (version !== undefined && version !== record.manifest.version) {
         throw new Error(`Installed Extension Package version does not match: ${packageId}@${version}`)
@@ -1582,6 +1596,7 @@ function toManagedPackage(
       backgrounds: record.manifest.contributes?.backgrounds ?? [],
       themes: record.manifest.contributes?.themes ?? [],
       styles: record.manifest.contributes?.styles ?? [],
+      iconPacks: record.manifest.contributes?.iconPacks ?? [],
     },
   }
 }
@@ -1678,7 +1693,7 @@ function assertCardDependentsCompatible(
   installations: ListExtensionInstallationsResult['installations'], packageId: string, cardId: string, nextVersion?: string,
 ): void {
   const blocked = installations.filter(item => item.packageId !== packageId && item.target.kind === 'card' && item.target.cardId === cardId
-    && item.dependencies?.some(dependency => dependency.id === packageId && dependency.target !== 'global'
+    && item.dependencies?.some(dependency => dependency.id === packageId && !dependency.optional && dependency.target !== 'global'
       && (nextVersion === undefined || !satisfiesExtensionVersion(nextVersion, dependency.version))))
   if (blocked.length) throw new Error(`Extension is required by incompatible Card dependents: ${blocked.map(item => item.packageId).join(', ')}`)
 }

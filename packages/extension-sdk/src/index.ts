@@ -1027,6 +1027,7 @@ export type ExtensionDependency = {
   target?: 'global' | 'card'
   id: string
   version: string
+  optional?: boolean
   source?: ExtensionDownloadSource
 }
 

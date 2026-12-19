@@ -1,4 +1,4 @@
-import type { ExtensionBackgroundContribution, ExtensionStyleContribution } from '@loom-studio/extension-sdk'
+import type { ExtensionBackgroundContribution, ExtensionIconPackContribution, ExtensionStyleContribution } from '@loom-studio/extension-sdk'
 import type { ExtensionTextTransformRuleContribution, ExtensionTextExtractorContribution, ExtensionPromptResourceContribution, ExtensionAgentToolContribution, ExtensionSettingContribution } from '@loom-studio/extension-sdk'
 import type { DiagnosticsRegistry } from './diagnostics/index.js'
 import type {
@@ -125,6 +125,7 @@ export type ManagedExtensionPackage = {
     backgrounds?: ExtensionBackgroundContribution[]
     themes?: ExtensionStyleContribution[]
     styles?: ExtensionStyleContribution[]
+    iconPacks?: ExtensionIconPackContribution[]
     transformRules?: ExtensionTextTransformRuleContribution[]
     textExtractors?: ExtensionTextExtractorContribution[]
     promptResources?: ExtensionPromptResourceContribution[]

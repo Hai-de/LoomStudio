@@ -34,6 +34,17 @@ export async function resolveScriptTextContributions(ctx: Pick<ApplicationRuntim
     }
     const content = script.content
     if (content.owner.kind === 'extension' && !isExtensionResourceAvailable({ kind: 'extension-package', packageId: content.owner.packageId, installationId: content.owner.installationId }, installations)) continue
+    if (
+      content.runtime !== 'declarative'
+      && mount.content.adoptedSourceDigest !== undefined
+      && mount.content.adoptedSourceDigest !== content.sourceDigest
+    ) {
+      diagnostics.push({
+        code: 'script.adoption_required',
+        message: `Loom Script source changed since adoption and requires re-adoption: ${script.id}`,
+      })
+      continue
+    }
     const settings = mount.content.adoptedSettings!
     for (const contribution of content.contributions) {
       if (contribution.kind === 'renderer') continue
