@@ -4,7 +4,6 @@
 // @name         Character Status
 // @version      1.0.0
 // @runtime      client-sandbox
-// @capability   state.read
 // @contribution {"kind":"text-transform","id":"character-status","rule":{"name":"Character Status Marker","enabled":true,"orderIndex":100,"matcher":{"kind":"regex","pattern":"<CharacterStatus>(?<body>[\\s\\S]*?)</CharacterStatus>","flags":"g"},"effect":{"kind":"mark","markerType":"character-status"},"targets":["narrative"],"phases":["display"],"roles":["assistant"]}}
 // @contribution {"kind":"renderer","id":"status-panel","name":"Character Status Panel","surface":"narrative.entry.inline","scope":"node","inputs":["match:character-status"]}
 // ==/LoomScript==

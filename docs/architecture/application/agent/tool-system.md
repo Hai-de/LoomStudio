@@ -102,7 +102,7 @@ Content Tool Description 作为外部 Runtime Source 进入 PromptBuild。Anchor
 | `official/codeact` / `codeact` | Content，freeform | 原始 JavaScript，metadata 必须为 `{}` |
 | `official/codeact_json` / `codeact_json` | Native Function，structured | `{ "code": "JavaScript source" }` |
 
-两个入口使用同一执行器和 `ctx`，沿用 Registry、Approval、Invocation、ToolResult 与当前 Run 工具回放。不会自动迁移已有预设或开启工具。新建预设会挂载可用工具但默认关闭；已有预设须显式添加并启用所选入口，通常只选一个。
+两个入口使用同一执行器和 `ctx`，沿用 Registry、Approval、Invocation、ToolResult 与当前 Run 工具回放。不会自动迁移已有预设或开启工具。新建预设会挂载可用工具，其中仅 `official/declare_narrative` 默认启用，其余工具（含 CodeAct）默认关闭；已有预设须显式添加并启用所选入口，通常只选一个。
 
 Content 调用：
 
@@ -140,7 +140,7 @@ Guest 执行预算为 10 秒，宿主 ctx 操作（包括 API 与审批）等待
 
 写入支持宿主 `approveMutation(preview, signal)` 回调：预览提供前后文本，State 使用 YAML 并附带目标与 Pointer；只返回 allow 或 deny/reason。审批期间取消不再写入，通过后仍由领域 CAS 拒绝过期版本。 Agent Preset 的 `approvalPolicy` 按共享工作区写入、设定资源写入、State 写入、剧情正文修改、历史读取及作者模式分别选择 `ask / allow / deny`，缺省为询问。策略只处理已有审批点，不扩大挂载或读取范围，也不替代工具挂载与 Registry 权限；不经过这些审批点的操作（如剧情追加）不因此新增审批。策略随后续 Run 读取的 Preset 生效。Agent Run 已将预览转为等待事件，Studio Agent Panel 提供允许/拒绝弹窗并回传决定；关闭弹窗只隐藏预览，可从当前 Session 的“查看审批”重新打开。订阅每轮返回待审批快照，刷新后重新观察存活 Run 可以恢复预览；直接 Runtime 调用即使没有 Run 审批回调，只要配置了 `approvalPolicy`，仍按策略决策：`allow` 放行、`deny` 拒绝、`ask`（包括未配置该项的默认值）因缺少 handler 而拒绝。只有策略与回调都未提供的旧路径才跳过此写入审批；其他挂载、访问和 CAS 限制继续生效。
 
-Narrative 追加复用 `ToolExecutionScope.narrative.appendNode`，与官方 `append_narrative` 共用当前 Run 的宿主目标绑定和 Head CAS。官方结构化写工具（`update_state`、`update_prompt_resource`、`edit_narrative`、`append_narrative`）均在 `scope.approveMutation` 存在时执行写入审批（与 Preset `approvalPolicy` 保持一致），拒绝时返回 `status: 'denied'` 与 `code: 'tool.approval_denied'`。`/resources/.../@body.md` 是世界书节点正文，不是剧情；`/state` 是结构化状态，不能通过 `ctx.write` 代替剧情追加。
+Narrative 追加复用 `ToolExecutionScope.narrative.appendNode`，与官方 `append_narrative` 共用当前 Run 的宿主目标绑定和 Head CAS；两者默认均免于写入审批（不经过 `approvalPolicy.narrativeWrite`）。其余官方结构化修改工具（`update_state`、`update_prompt_resource`、`edit_narrative`）在 `scope.approveMutation` 存在时执行写入审批（与 Preset `approvalPolicy` 保持一致，并在预览中尽量附带改前内容基线），拒绝时返回 `status: 'denied'` 与 `code: 'tool.approval_denied'`。`/resources/.../@body.md` 是世界书节点正文，不是剧情；`/state` 是结构化状态，不能通过 `ctx.write` 代替剧情追加。
 
 VFS 的权威来源与投影视图分开：
 

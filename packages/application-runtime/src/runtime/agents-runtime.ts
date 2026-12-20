@@ -1450,7 +1450,13 @@ async function prepareAgentTurnContent(
       currentInput: userInput,
       activationFacts: input.activationFacts,
     })
-    const runtimeInputs = createContentToolPromptRuntimeInputs(compiledToolSet)
+    const runtimeInputs = createContentToolPromptRuntimeInputs(compiledToolSet, {
+      codeActCapabilities: {
+        hasNarrative: Boolean(narrativePage),
+        hasWorkspace: Boolean(narrativePage),
+        hasState: !isolated,
+      },
+    })
     if (session.kind === 'timeline' && !narrativeInput) {
       const id = 'runtime.timeline.output-contract'
       runtimeInputs.sourceNodes.push({ id, sourceId: session.id, parentId: null,

@@ -84,7 +84,7 @@ describe('official Agent context tools', () => {
     }
     const read = await registry.execute({
       id: 'inv-read-state', toolId: officialReadStateTool.id,
-      arguments: { target: { scope: 'global' }, paths: ['/gold'] }, transport: 'native-function',
+      arguments: { target: { scope: 'global' }, properties: ['/gold'] }, transport: 'native-function',
     }, signal, stateScope)
     const update = await registry.execute({
       id: 'inv-update', toolId: officialUpdateStateTool.id,
@@ -95,7 +95,7 @@ describe('official Agent context tools', () => {
     }, signal, stateScope)
 
     expect(read).toMatchObject({ content: [{ value: { revisionId: 'revision-1', value: { '/gold': 10 } } }] })
-    expect(update).toMatchObject({ content: [{ value: { revisionId: 'revision-2', modifiedPaths: ['/gold'] } }] })
+    expect(update).toMatchObject({ content: [{ value: { revisionId: 'revision-2', modifiedProperties: ['gold'] } }] })
     const denied = await registry.execute({
       id: 'inv-denied', toolId: officialReadStateTool.id,
       arguments: { target: { scope: 'timeline', timelineId: 'other', branchId: 'other' } }, transport: 'native-function',
@@ -228,7 +228,7 @@ describe('official Agent context tools', () => {
       value: {
         target: { scope: 'timeline', timelineId: 'tl-active', branchId: 'br-active' },
         revisionId: 'rev-timeline-1',
-        properties: {
+        value: {
           'player.hp': 100,
           gold: 50,
         },
@@ -294,7 +294,7 @@ describe('official Agent context tools', () => {
     }])
   })
 
-  it('enforces scope.approveMutation on official write tools for both deny and allow decisions', async () => {
+  it('enforces scope.approveMutation on official edit tools with before previews while keeping append_narrative exempt', async () => {
     const registry = createOfficialAgentToolRegistry()
     const stateUpdate = vi.fn().mockResolvedValue({ revisionId: 'rev-1' })
     const mutatePromptResource = vi.fn().mockResolvedValue({ id: 'r1', version: 2, changesetId: 'cs-1' })
@@ -309,28 +309,27 @@ describe('official Agent context tools', () => {
       state: {
         defaultTarget: { scope: 'timeline' as const, timelineId: 'tl-1', branchId: 'br-1' },
         canAccess: () => true,
-        read: async () => ({ revisionId: 'rev-0', value: {} }),
+        read: async () => ({ revisionId: 'rev-0', value: { hp: 20 } }),
         update: stateUpdate,
       },
       narrative: {
         timelineId: 'tl-1',
         branchId: 'br-1',
-        sample: vi.fn(),
+        sample: vi.fn().mockResolvedValue({ timelineId: 'tl-1', branchId: 'br-1', nodes: [{ floor: 1, text: 'old text' }], text: 'old text', complete: true }),
         editNode: narrativeEdit,
         appendNode: narrativeAppend,
         declareNext: vi.fn(),
       },
     })
 
-    const cases: Array<{ toolId: string; arguments: JsonObject }> = [
+    const guardedCases: Array<{ toolId: string; arguments: JsonObject }> = [
       { toolId: officialUpdateStateTool.id, arguments: { set: { hp: 10 } } },
-      { toolId: officialUpdatePromptResourceTool.id, arguments: { resourceId: 'r1', mutations: [{ op: 'update-node', nodeId: 'n1', body: 'x' }] } },
+      { toolId: officialUpdatePromptResourceTool.id, arguments: { resourceId: 'r1', mutations: [{ kind: 'node.update', nodeId: 'n1', patch: { body: 'x' } }] } },
       { toolId: officialEditNarrativeTool.id, arguments: { floor: 1, content: 'next' } },
-      { toolId: officialAppendNarrativeTool.id, arguments: { content: 'next' } },
     ]
 
     const denyScope = makeScope('deny')
-    for (const item of cases) {
+    for (const item of guardedCases) {
       const result = await registry.execute({
         id: 'inv-deny',
         toolId: item.toolId,
@@ -340,14 +339,26 @@ describe('official Agent context tools', () => {
       expect(result.status).toBe('denied')
       expect(result.error?.code).toBe('tool.approval_denied')
     }
-    expect(denyScope.approveMutation).toHaveBeenCalledTimes(4)
+    expect(denyScope.approveMutation).toHaveBeenCalledTimes(3)
+    expect(denyScope.approveMutation.mock.calls[0]?.[0]?.before).toContain('20')
+    expect(denyScope.approveMutation.mock.calls[2]?.[0]?.before).toBe('old text')
     expect(stateUpdate).not.toHaveBeenCalled()
     expect(mutatePromptResource).not.toHaveBeenCalled()
     expect(narrativeEdit).not.toHaveBeenCalled()
-    expect(narrativeAppend).not.toHaveBeenCalled()
+
+    // append_narrative is exempt from approval by default
+    const appendResult = await registry.execute({
+      id: 'inv-append-exempt',
+      toolId: officialAppendNarrativeTool.id,
+      arguments: { content: 'next' },
+      transport: 'native-function',
+    }, signal, denyScope)
+    expect(appendResult.status).toBe('completed')
+    expect(denyScope.approveMutation).toHaveBeenCalledTimes(3)
+    expect(narrativeAppend).toHaveBeenCalledTimes(1)
 
     const allowScope = makeScope('allow')
-    for (const item of cases) {
+    for (const item of guardedCases) {
       const result = await registry.execute({
         id: 'inv-allow',
         toolId: item.toolId,
@@ -356,10 +367,30 @@ describe('official Agent context tools', () => {
       }, signal, allowScope)
       expect(result.status).toBe('completed')
     }
-    expect(allowScope.approveMutation).toHaveBeenCalledTimes(4)
+    expect(allowScope.approveMutation).toHaveBeenCalledTimes(3)
     expect(stateUpdate).toHaveBeenCalledTimes(1)
     expect(mutatePromptResource).toHaveBeenCalledTimes(1)
     expect(narrativeEdit).toHaveBeenCalledTimes(1)
-    expect(narrativeAppend).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects whitespace-only search_context query and missing read_context identifiers', async () => {
+    const registry = createOfficialAgentToolRegistry()
+    const blankSearch = await registry.execute({
+      id: 'inv-blank-search',
+      toolId: officialSearchContextTool.id,
+      arguments: { query: '   ' },
+      transport: 'native-function',
+    }, signal, scope)
+    expect(blankSearch.status).toBe('failed')
+    expect(blankSearch.error?.message).toContain('empty')
+
+    const emptyRead = await registry.execute({
+      id: 'inv-empty-read',
+      toolId: officialReadContextTool.id,
+      arguments: {},
+      transport: 'native-function',
+    }, signal, scope)
+    expect(emptyRead.status).toBe('failed')
+    expect(emptyRead.error?.message).toContain('path or id')
   })
 })
