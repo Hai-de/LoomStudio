@@ -224,7 +224,12 @@ export const Slider = React.forwardRef<HTMLDivElement, SliderProps>((props, forw
     return () => observer.disconnect()
   }, [label, icon, displayValue])
 
-  const shouldReduceMotion = React.useMemo(() => {
+  const shouldReduceMotion = React.useCallback(() => {
+    if (typeof document !== 'undefined') {
+      const attr = document.documentElement.dataset.loomMotion
+      if (attr === 'reduce') return true
+      if (attr === 'full') return false
+    }
     if (typeof window === 'undefined' || !window.matchMedia) return false
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches
   }, [])
@@ -301,7 +306,7 @@ export const Slider = React.forwardRef<HTMLDivElement, SliderProps>((props, forw
       animRef.current?.()
       animRef.current = null
 
-      if (shouldReduceMotion) {
+      if (shouldReduceMotion()) {
         visualPercentRef.current = targetPercent
         updateVisualDOM(targetPercent)
         return
@@ -379,7 +384,7 @@ export const Slider = React.forwardRef<HTMLDivElement, SliderProps>((props, forw
 
     // 拖拽超出边界时，计算 32px 死区平滑阻尼橡皮筋
     const rect = wrapperRectRef.current
-    if (rect && !shouldReduceMotion) {
+    if (rect && !shouldReduceMotion()) {
       if (e.clientX < rect.left) {
         const stretch = computeRubberStretch(e.clientX, -1)
         rubberAnimRef.current?.()
@@ -425,7 +430,7 @@ export const Slider = React.forwardRef<HTMLDivElement, SliderProps>((props, forw
     }
 
     // 橡皮筋带弹性弹回 0
-    if (!shouldReduceMotion && currentRubberStretchRef.current !== 0) {
+    if (!shouldReduceMotion() && currentRubberStretchRef.current !== 0) {
       rubberAnimRef.current?.()
       rubberAnimRef.current = runSpring(
         currentRubberStretchRef.current,

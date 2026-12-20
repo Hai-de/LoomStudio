@@ -990,7 +990,7 @@ export function createContext(
           if (existing) assertDocumentAccess(record, existing, 'write')
           return tx.write({
             ...write,
-            ifNotExists: write.ifNotExists ?? (write.expectedVersion === 'new' || !existing),
+            ifNotExists: write.ifNotExists ?? !existing,
           })
         })
         return result.value

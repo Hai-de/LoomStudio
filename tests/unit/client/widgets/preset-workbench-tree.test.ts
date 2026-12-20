@@ -177,8 +177,8 @@ describe('PresetWorkbench tree and rename ID mapping', () => {
       selectedResourceId: first.id, onSelectResource, onSaveModel, t: createTranslator('zh-CN') } as unknown as ComponentProps<typeof PresetWorkbench>
     const render = () => { hooks.cursor = 0; return PresetWorkbench(props) }
     const initial = render()
-    const catalog = child(initial, 'PresetLibraryCatalog')
-    ;(catalog.props.onConfigure as (id: string) => void)('two')
+    const arrangement = child(initial, 'PresetArrangementWorkbench')
+    ;(arrangement.props.onConfigure as (id: string) => void)('two')
     expect(onSelectResource).not.toHaveBeenCalled()
     const overlay = child(render(), 'PresetConfigurationDialog')
     expect(overlay.props.open).toBe(true)
@@ -193,11 +193,9 @@ describe('PresetWorkbench tree and rename ID mapping', () => {
     expect(child(render(), 'PresetConfigurationDialog').props.open).toBe(false)
     expect(props.selectedResourceId).toBe('one')
     expect(onSelectResource).not.toHaveBeenCalled()
-    ;(child(render(), 'PresetLibraryCatalog').props.onOpen as (id: string) => void)('two')
-    expect(onSelectResource).toHaveBeenCalledExactlyOnceWith('two')
   })
 
-  it('restores editing workbench from persisted selectedId in zustand and resets selectedId on return to library', () => {
+  it('restores editing workbench directly from persisted selectedId in zustand', () => {
     const persistedPreset: PromptResource = {
       id: 'preset-persisted',
       version: 1,
@@ -211,8 +209,7 @@ describe('PresetWorkbench tree and rename ID mapping', () => {
       createdAt: '',
       updatedAt: '',
     }
-    const onReturnToLibrary = vi.fn()
-    const setAssetSelectedIdSpy = vi.spyOn(useStudioLayoutStore.getState(), 'setAssetSelectedId')
+    const onOpenQuickSwitch = vi.fn()
 
     const props = {
       active: true,
@@ -223,7 +220,7 @@ describe('PresetWorkbench tree and rename ID mapping', () => {
       draftResourceIds: [],
       workspaceId: 'test-ws',
       t: createTranslator('zh-CN'),
-      onReturnToLibrary,
+      onOpenQuickSwitch,
     } as unknown as ComponentProps<typeof PresetWorkbench>
 
     hooks.cursor = 0
@@ -231,11 +228,7 @@ describe('PresetWorkbench tree and rename ID mapping', () => {
     const arrangement = child(tree, 'PresetArrangementWorkbench')
     expect(arrangement).toBeDefined()
     expect(arrangement.props.selectedResourceId).toBe('preset-persisted')
-
-    // Returning to library should clear persisted selectedId in layout store
-    ;(arrangement.props.onReturnToLibrary as () => void)()
-    expect(setAssetSelectedIdSpy).toHaveBeenCalledWith('preset', 'test-ws', undefined)
-    expect(onReturnToLibrary).toHaveBeenCalled()
+    expect(arrangement.props.onOpenQuickSwitch).toBe(onOpenQuickSwitch)
   })
 
 })

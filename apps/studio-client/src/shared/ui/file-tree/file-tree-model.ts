@@ -5,6 +5,7 @@ export type FileTreeNode = {
   meta?: string
   isSection?: boolean
   kind?: string
+  category?: string
   container?: boolean
   capabilities?: Record<string, unknown>
 }

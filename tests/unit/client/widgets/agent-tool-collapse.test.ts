@@ -21,7 +21,12 @@ vi.mock('react', async importOriginal => ({
   useRef: (current: unknown) => ({ current }),
   useEffect: () => undefined,
   useLayoutEffect: () => undefined,
+  useCallback: <T,>(callback: T) => callback,
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useMemo: (factory: () => unknown) => factory(),
+}))
+vi.mock('../../../../apps/studio-client/src/features/narrative-runtime/model/composer-draft-store.js', () => ({
+  useComposerDraftStore: (select: (state: { narrativeInput: string; agentInput: string }) => unknown) => select({ narrativeInput: '', agentInput: '' }),
 }))
 vi.mock('../../../../apps/studio-client/src/shared/ui/conversation-viewport/use-conversation-viewport.js', () => ({
   useConversationViewport: ({ items }: { items: { id: string }[] }) => ({

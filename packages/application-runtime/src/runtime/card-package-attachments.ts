@@ -72,7 +72,6 @@ export async function captureCardAttachments(documents: DocumentTransaction, car
       || !isDeepStrictEqual(oldEntry?.attachment.loreResourceReferences, entry.attachment.loreResourceReferences)
       || !isDeepStrictEqual(oldEntry?.attachment.textResourceReferences, entry.attachment.textResourceReferences)
     if (!changed) continue
-    if (local?.mount.content.pinnedDocumentVersion !== undefined) blocking.push(`${id}: pinned Script revision cannot be changed by a package update`)
     const baseline = local?.adopted?.content ?? local?.script.content
     const addedCapabilities = entry.metadata.requestedCapabilities.filter(capability => !baseline?.requestedCapabilities.includes(capability))
     const addedRequirements = (entry.metadata.requires ?? []).filter(requirement => !baseline?.requires?.includes(requirement))
@@ -82,7 +81,6 @@ export async function captureCardAttachments(documents: DocumentTransaction, car
       requiresAdoption: !local || addedCapabilities.length > 0 || addedContributions.length > 0 || addedRequirements.length > 0 || baseline?.runtime !== entry.metadata.runtime })
   }
   for (const [id, local] of scriptMap) if (!incoming.some(item => item.metadata.metadataId === id) && previous.find(item => item.metadata.metadataId === id)?.attachment.resourceOrigin !== 'external') {
-    if (local.mount.content.pinnedDocumentVersion !== undefined) blocking.push(`${id}: pinned Script cannot be removed by a package update`)
     changes.push({ kind: 'script', id, name: local.script.content.name, action: 'remove' })
   }
   const payloadMap = new Map<string, DocumentRecord<PortableExtensionPayloadContent>>()
@@ -167,11 +165,11 @@ export async function applyCardAttachments(ctx: Context, documents: DocumentTran
         grantedCapabilities: [], settings: item.attachment.settings ?? {}, ...(item.attachment.ruleUsage ? { ruleUsage: item.attachment.ruleUsage } : {}), ...(item.attachment.rendererUsage ? { rendererUsage: item.attachment.rendererUsage } : {}),
         origin: { kind: 'card-bundle-import', artifactId: candidate.artifactId, orderOverride: true }, createdAt: ctx.now(), updatedAt: ctx.now() } })
       documentIds.add(mount.id)
-    } else if (local.mount.content.enabled && !change.requiresAdoption) {
+    } else if (local.mount.content.enabled && !change.requiresAdoption && script.content.runtime === 'declarative') {
       assertRuntimeTrust(script.content, local.mount.content.grantedCapabilities)
       const adoptedSettings = await adoptSettings(documents, local.mount.content, script.content, local.mount.content.settings ?? {})
       await writeDocument<LoomScriptMountContent>(documents, { id: local.mount.id, type: types.loomScriptMount,
-        content: { ...local.mount.content, adoptedDocumentVersion: script.version, adoptedSettings, runtimeRevision: local.mount.content.runtimeRevision + 1, updatedAt: ctx.now() } })
+        content: { ...local.mount.content, adoptedSourceDigest: script.content.sourceDigest, adoptedSettings, runtimeRevision: local.mount.content.runtimeRevision + 1, updatedAt: ctx.now() } })
     }
   }
   return { documentIds: [...documentIds], payloadIds: [...payloadIds] }

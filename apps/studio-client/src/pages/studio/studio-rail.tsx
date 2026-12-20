@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useWorkbenchView } from '../../shared/studio-shell/use-workbench-view.js'
-import { ChartNoAxesCombined, ChevronDown, ChevronRight } from 'lucide-react'
+import { ChartNoAxesCombined, ChevronRight } from 'lucide-react'
 import type { Translator } from '../../shared/i18n/index.js'
 import type { StudioPanelId } from '../../shared/studio-shell/studio-layout-store.js'
 import { useProviderConnectionStatus } from '../../shared/notifications/provider-connection-store.js'
@@ -77,7 +77,7 @@ export function StudioRail(props: StudioRailProps) {
             <RailTab activePanel={props.activePanel} panel="recent" preloadPanel={props.preloadPanel} t={props.t} togglePanel={props.togglePanel} />
             {props.recentSessions && !props.compact ? (
               <button className={styles.railPlayToggle} type="button" aria-expanded={recentOpen} aria-label={props.t('recentCharacters.title')} onClick={() => setRecentView(value => value === 'expanded' ? 'collapsed' : 'expanded')}>
-                {recentOpen ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                <ChevronRight className={styles.railDisclosureChevron} data-open={recentOpen || undefined} aria-hidden="true" />
               </button>
             ) : null}
           </div>
@@ -104,7 +104,7 @@ export function StudioRail(props: StudioRailProps) {
           >
             <span className={styles.railGroupToggleText}>{advancedLabel}</span>
             <span className={styles.railGroupToggleIcon} aria-hidden="true">
-              {advancedOpen ? <ChevronDown /> : <ChevronRight />}
+              <ChevronRight className={styles.railDisclosureChevron} data-open={advancedOpen || undefined} />
             </span>
           </button>
           <div

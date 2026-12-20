@@ -14,7 +14,7 @@
   font-size: var(--loom-font-size-2);
   select { min-width: 0; width: 100%; }
 }
-.tree { min-height: 0; flex: 1; overflow: auto; }
+.tree { min-height: 0; flex: 1; overflow: auto; scrollbar-gutter: stable; }
 .detail { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .heading { flex: 0 0 auto; justify-content: space-between; padding: var(--loom-divider-space) var(--loom-page-header-padding) calc(var(--loom-page-header-padding) * 1.5); }
 .title { min-width: 0; flex: 1; }

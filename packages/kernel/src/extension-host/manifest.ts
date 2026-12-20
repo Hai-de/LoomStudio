@@ -104,6 +104,7 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
       ids.add(dependency.id)
       if (dependency.target !== undefined && dependency.target !== 'global' && dependency.target !== 'card') throw new Error('Manifest dependency target must be global or card')
       if (typeof dependency.version !== 'string' || !dependency.version.trim()) throw new Error('Manifest dependency version is required')
+      if (dependency.optional !== undefined && typeof dependency.optional !== 'boolean') throw new Error('Manifest dependency optional flag must be a boolean')
       if (dependency.source !== undefined) {
         const source = dependency.source
         if (!isRecord(source) || !['git', 'zip'].includes(String(source.kind)) || typeof source.url !== 'string') throw new Error('Manifest dependency source is invalid')
@@ -213,6 +214,7 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
   validateConnectionContributions(manifest.contributes?.connections)
   validateStyleContributions(manifest)
   validateBackgroundContributions(manifest)
+  validateIconPackContributions(manifest)
   const scripts = new Set<string>()
   for (const script of manifest.contributes?.loomScripts ?? []) {
     if (!script.id || !extensionStorageTokenPattern.test(script.id) || scripts.has(script.id)) throw new Error(`Manifest Loom Script id is invalid or duplicated: ${script.id}`)
@@ -278,7 +280,7 @@ function validateManifest(manifest: Partial<ExtensionManifest>): void {
       const parsed = extensionToolMountSchema.parse(mount)
       const reference = parsed.reference ?? { kind: 'package' as const, contributionId: parsed.toolId! }
       if (reference.kind === 'package' && !agentTools.has(reference.contributionId)) throw new Error(`Manifest Preset references an undeclared Agent Tool: ${reference.contributionId}`)
-      if (reference.kind === 'external' && !manifest.dependencies?.some(dependency => dependency.id === reference.packageId)) throw new Error(`External Agent Tool requires a declared dependency: ${reference.packageId}`)
+      if (reference.kind === 'external' && !manifest.dependencies?.some(dependency => dependency.id === reference.packageId && !dependency.optional)) throw new Error(`External Agent Tool requires a declared dependency: ${reference.packageId}`)
       const key = JSON.stringify(reference)
       if (toolMounts.has(key)) throw new Error(`Manifest Preset Tool mount must be unique: ${key}`)
       toolMounts.add(key)
@@ -447,6 +449,44 @@ function validateBackgroundContributions(manifest: Partial<ExtensionManifest>): 
       || /[\\:%?#\x00-\x1f]/.test(image) || !/\.(png|jpe?g|webp|gif|svg|avif)$/i.test(image)
       || image.replace(/^\.\//, '').split('/').some(part => part === '..' || part === '.' || part === '')) {
       throw new Error('Manifest background image must be a package-relative image file without traversal, query or hash')
+    }
+  }
+}
+
+function validateIconPackContributions(manifest: Partial<ExtensionManifest>): void {
+  const iconPacks = manifest.contributes?.iconPacks
+  if (iconPacks === undefined) return
+  if (!Array.isArray(iconPacks) || iconPacks.length > 32) throw new Error('Manifest iconPacks must be a bounded array')
+  if (iconPacks.length && manifest.participation === 'timeline') throw new Error('Timeline packages cannot contribute file tree icon packs')
+  const ids = new Set<string>()
+  for (const pack of iconPacks) {
+    if (!isRecord(pack) || typeof pack.id !== 'string'
+      || !extensionStorageTokenPattern.test(pack.id) || ids.has(pack.id)) {
+      throw new Error('Manifest iconPack id is invalid or duplicated')
+    }
+    ids.add(pack.id)
+    if (typeof pack.label !== 'string') throw new Error('Manifest iconPack label is required')
+    assertOptionalManifestText(pack.label, 'iconPack label', 255)
+    assertOptionalManifestText(pack.description, 'iconPack description', 2_048)
+    const source = pack.source
+    if (typeof source !== 'string' || source !== source.trim() || !source.toLowerCase().endsWith('.json') || isAbsolute(source)
+      // eslint-disable-next-line no-control-regex -- Control characters are intentionally rejected or encoded in paths and CSS values.
+      || /[\\:%?#\x00-\x1f]/.test(source)
+      || source.replace(/^\.\//, '').split('/').some(part => part === '..' || part === '.' || part === '')) {
+      throw new Error('Manifest iconPack source must be a package-relative JSON file without traversal, query or hash')
+    }
+    if (pack.previewIcons !== undefined) {
+      if (!Array.isArray(pack.previewIcons) || pack.previewIcons.length > 4) {
+        throw new Error('Manifest iconPack previewIcons must contain at most 4 image files')
+      }
+      for (const preview of pack.previewIcons) {
+        if (typeof preview !== 'string' || preview !== preview.trim() || isAbsolute(preview)
+          // eslint-disable-next-line no-control-regex -- Control characters are intentionally rejected or encoded in paths and CSS values.
+          || /[\\:%?#\x00-\x1f]/.test(preview) || !/\.(png|jpe?g|webp|gif|svg|avif)$/i.test(preview)
+          || preview.replace(/^\.\//, '').split('/').some(part => part === '..' || part === '.' || part === '')) {
+          throw new Error('Manifest iconPack previewIcons must use package-relative image files without traversal, query or hash')
+        }
+      }
     }
   }
 }

@@ -148,9 +148,9 @@ Server 扩展运行在服务端进程中，**不是安全沙箱**。安装前请
 ### 环境准备
 
 - **Node.js**: 开发工具链固定 `24.22.0`（`.node-version` / `.nvmrc`）
-- **pnpm**: 开发工具链固定 `9.15.0`（`package.json` 的 `packageManager`）
+- **pnpm**: 开发工具链固定 `12.29.0`（`package.json` 的 `packageManager`）
 
-根 `package.json` 的最低运行要求为 Node `>=24.22.0`、pnpm `>=9.0.0`；开发环境按上述固定版本对齐。
+根 `package.json` 的最低运行要求为 Node `>=24.22.0`、pnpm `>=12.0.0`；开发环境按上述固定版本对齐。
 
 ### 1. 安装依赖
 

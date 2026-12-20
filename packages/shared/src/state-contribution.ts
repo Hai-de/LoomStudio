@@ -1,4 +1,4 @@
-import type { JsonObject } from './index.js'
+import type { JsonObject, JsonValue } from './index.js'
 
 export type StateEntityType = {
   id: string
@@ -15,7 +15,7 @@ export type StateComponentTemplate = {
   id: string
   templateVersion: number
   schema: JsonObject
-  initial: JsonObject
+  initial: JsonValue
   componentKey?: string
   targetEntityTypeIds?: string[]
   label?: string
@@ -35,7 +35,7 @@ export type TimelineStateBinding = {
   path: string
   templateId: string
   templateVersion: number
-  initial?: JsonObject
+  initial?: JsonValue
 }
 
 export type StateEntityRefAnnotation = {

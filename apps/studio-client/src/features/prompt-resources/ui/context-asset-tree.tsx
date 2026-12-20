@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { isPromptMessageSequence } from '@loom-studio/shared'
 import { Anchor, ArrowRightLeft, Book, Bot, Code2, Cog, Copy, Cpu, FileText, Folder, FolderOpen, FolderPlus, MessageSquare, MessagesSquare, Pencil, Plus, Trash2, UserRound, Wrench } from 'lucide-react'
 import type { ContextAssetNode } from '../../../entities/index.js'
@@ -26,7 +27,7 @@ type ContextAssetTreeActionsInput = {
 export type ContextAssetActivationTone = 'always' | 'conditional' | 'manual'
 
 // Both authoring nodes and historical snapshots can supply these display-only facts.
-type ContextAssetAppearance = Pick<ContextAssetNode, 'id' | 'kind' | 'category' | 'enabled'> & {
+type ContextAssetAppearance = Pick<ContextAssetNode, 'id' | 'kind' | 'category' | 'enabled' | 'avatarUrl'> & {
   projection?: { lifecycle?: string }
   capabilities?: {
     targetAnchorId?: string
@@ -83,12 +84,32 @@ export function readContextAssetBadgeInfo(
   return { tone, label: t('context.activation.badgeAiSearch') }
 }
 
+function LoreRootAvatar({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(false) }, [src])
+  if (failed) return <Book aria-hidden="true" />
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      draggable={false}
+      onError={() => setFailed(true)}
+      style={{ width: 16, height: 16, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+    />
+  )
+}
+
 export function renderContextAssetTreeIcon(node: ContextAssetAppearance, expanded: boolean, t: Translator = defaultT) {
   if (node.kind === 'slot') return null
   if (node.id.endsWith(':tools')) return <Wrench aria-hidden="true" />
   if (node.id.endsWith(':model')) return <Cpu aria-hidden="true" />
   if (node.category === 'preset-root') return <Bot aria-hidden="true" />
-  if (node.kind === 'module') return <Book />
+  if (node.category === 'lore-root') {
+    return node.avatarUrl ? <LoreRootAvatar src={node.avatarUrl} /> : <Book aria-hidden="true" />
+  }
+  if (node.kind === 'module') return <Book aria-hidden="true" />
   if (node.kind === 'folder') return expanded ? <FolderOpen /> : <Folder />
   if (isPromptMessageSequence(node)) return <MessagesSquare aria-hidden="true" />
   if (node.kind === 'virtual') return <Anchor />

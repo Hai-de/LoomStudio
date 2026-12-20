@@ -7,7 +7,7 @@ import type { PromptActivation } from './prompt-activation.js'
 import type { LoomScriptAttachmentArtifact } from '../scripts/loom-script-contracts.js'
 import type { TextTransformRuleDraft } from '../transforms/history-text.js'
 
-export type PromptResourceKind = 'preset' | 'lore' | 'logic' | 'runtime' | 'history' | 'prompt' | (string & {})
+export type PromptResourceKind = 'preset' | 'lore' | (string & {})
 
 export type PromptResourceContent = {
   /** Author-to-local identity mapping for standalone package updates, not review history. */
@@ -33,6 +33,7 @@ export type PromptResourceContent = {
   sourceArtifactRef?: CardBundleSourceArtifactRef
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
   createdAt: string
   updatedAt: string
 }
@@ -45,24 +46,23 @@ export type PromptResourceArtifact = {
   rootNode: PromptResourceNode
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
   useCardLore?: boolean
   useCardText?: boolean
   useGlobalLore?: boolean
   useGlobalText?: boolean
   defaultToolsEnabled?: boolean
-  textUses?: PromptResourceContent['textUses']
-  loreMounts?: Array<NonNullable<import('@loom-studio/shared').LoreMount['reference']>>
   textTransformRules?: Array<Omit<TextTransformRuleDraft, 'owner'>>
   scriptAttachments?: LoomScriptAttachmentArtifact[]
 }
 
 export type PromptResourceNode = {
   body?: string
-  category?: 'preset' | 'lore' | 'logic' | 'runtime' | 'history' | (string & {})
+  category?: 'preset' | 'lore' | (string & {})
   children?: PromptResourceNode[]
   enabled?: boolean
   id: string
-  kind: 'module' | 'folder' | 'entry' | 'script' | 'virtual' | 'slot' | 'message' | (string & {})
+  kind: 'module' | 'folder' | 'entry' | 'virtual' | 'message' | (string & {})
   label: string
   meta?: string
   capabilities?: PromptResourceCompositionCapabilities
@@ -72,15 +72,4 @@ export type PromptResourceNode = {
 export type PromptResourceCompositionCapabilities = Omit<PromptCompositionCapabilities, 'roleHint'> & {
   roleHint?: 'system' | 'user' | 'assistant'
   activation?: PromptActivation
-  lifecycle?: { lifecycle: 'always' | 'conditional' | 'fresh' | string }
-  projection?: {
-    entryOrderHint?: number
-    bindingId?: string
-    zoneId: string
-    order?: string
-    reason?: string
-    slotKey?: string
-    slotOrderHint?: number
-    sourceKind?: 'actual' | 'virtual'
-  }
 }

@@ -1,6 +1,6 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useEffect, useRef, useState } from 'react'
-import { Button, Dialog } from '@loom-studio/ui'
+import { Button, Dialog, Checkbox } from '@loom-studio/ui'
 import type { JsonValue } from '@loom-studio/shared'
 import type { PromptResourceArtifact } from '../../../entities/workspace.js'
 import { ResourceUpdateReview, type Resolution, type ResourceCopyResult, type ReviewItem } from './resource-update-review.js'
@@ -49,7 +49,10 @@ function getCardFieldName(field: string, t: Translator): string {
     opening: t('character.update.fieldOpening'),
     openings: t('character.update.fieldOpening'),
     tags: t('character.update.fieldTags'),
+    authorNote: t('character.update.fieldCreatorNotes'),
     creatorNotes: t('character.update.fieldCreatorNotes'),
+    cardVersion: t('character.update.fieldCardVersion'),
+    macroDefaultLabels: t('character.update.fieldMacroDefaultLabels'),
   }
   return map[field] ?? field
 }
@@ -138,7 +141,7 @@ export function CardPackageUpdateDialog(props: {
       {warning && <p className={styles.error} role="status">{warning}</p>}
       {!!preview?.blockingChanges.length && <div className={styles.error} role="alert"><div><strong>{t('character.update.blockingTitle')}</strong><ul>{preview.blockingChanges.map((change, index) => <li key={index}>{change}</li>)}</ul><p>{t('character.update.blockingDesc')}</p></div></div>}
       {!preview && !error && <p role="status">{t('character.update.comparing')}</p>}
-      {preview && !applied && <div className={styles.summary}><label><input type="checkbox" checked={keepMedia} disabled={busy || copyBusy} onChange={event => setKeepMedia(event.currentTarget.checked)} />{t('character.update.keepMedia')}</label><p>{t('character.update.keepMediaHint')}</p></div>}
+      {preview && !applied && <div className={styles.summary}><label><Checkbox checked={keepMedia} disabled={busy || copyBusy} onChange={event => setKeepMedia(event.currentTarget.checked)} />{t('character.update.keepMedia')}</label><p>{t('character.update.keepMediaHint')}</p></div>}
       {!!preview?.attachmentChanges?.length && <details className={styles.summary}>
         <summary>{t('character.update.attachmentSummary', { count: preview.attachmentChanges.length })}</summary>
         <ul>{preview.attachmentChanges.map(change => <li key={`${change.kind}/${change.id}`}>

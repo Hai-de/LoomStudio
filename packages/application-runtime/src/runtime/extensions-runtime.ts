@@ -255,7 +255,15 @@ export function createExtensionsRuntimeMethods(ctx: ExtensionsRuntimeContext) {
     },
 
     upsertExtensionConfig: async (
-      input: { packageId: string; target?: ExtensionInstallationTarget; scope: ExtensionStorageScope; key: string; value: JsonValue; expectedVersion?: number },
+      input: {
+        packageId: string
+        target?: ExtensionInstallationTarget
+        scope: ExtensionStorageScope
+        key: string
+        value: JsonValue
+        /** @deprecated Optimistic-lock version checks are retired and ignored. */
+        expectedVersion?: number
+      },
       requestContext?: RuntimeRequestContext,
     ): Promise<{ config: ExtensionConfigEntry; mutation: MutationReceipt }> => {
       if (!extensionStorageTokenPattern.test(input.key)) throw new Error(`Extension Config key must be a stable token: ${input.key}`)
@@ -737,8 +745,18 @@ async function importExtensionPackageResourcesInternal(
       const resolved = await resolvePackageIcon({ icon: artifact.metadata.icon, consumerPackageId: input.packageId,
         consumerTarget: target, dependencies: input.dependencies, documents: ctx.documents, importingVersion: input.packageVersion })
       if (!resolved.sameInstallation) {
-        if (!ctx.validatePackageAsset) throw new Error('Package asset validation is unavailable')
-        await ctx.validatePackageAsset({ packageId: resolved.icon.packageId, packageVersion: resolved.packageVersion, target: resolved.icon.target, path: resolved.icon.path })
+        if (resolved.optional) {
+          if (resolved.available && resolved.packageVersion && ctx.validatePackageAsset) {
+            try {
+              await ctx.validatePackageAsset({ packageId: resolved.icon.packageId, packageVersion: resolved.packageVersion, target: resolved.icon.target, path: resolved.icon.path })
+            } catch {
+              // Optional icon dependency assets degrade gracefully if absent or updated.
+            }
+          }
+        } else {
+          if (!ctx.validatePackageAsset) throw new Error('Package asset validation is unavailable')
+          await ctx.validatePackageAsset({ packageId: resolved.icon.packageId, packageVersion: resolved.packageVersion!, target: resolved.icon.target, path: resolved.icon.path })
+        }
       }
       artifact.metadata.icon = resolved.icon
       iconChecks.push(...resolved.checks)
@@ -1263,7 +1281,7 @@ async function importExtensionPackageResourcesInternal(
               ...(existing && !existing.meta.tombstone ? {
                 runtimeRevision: existing.content.runtimeRevision,
                 settings: existing.content.settings,
-                adoptedDocumentVersion: existing.content.adoptedDocumentVersion,
+                adoptedSourceDigest: existing.content.adoptedSourceDigest,
                 adoptedSettings: existing.content.adoptedSettings,
               } : { runtimeRevision: 0 }),
               orderIndex: mount.orderIndex ?? orderIndex,

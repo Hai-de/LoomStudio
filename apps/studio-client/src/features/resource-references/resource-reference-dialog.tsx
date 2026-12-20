@@ -40,12 +40,23 @@ export function ResourceReferenceDialog(props: {
   }, [uri, props.api])
 
   const current = result?.uri === uri ? result : undefined
-  const view = current?.view
+  const lastDisplayRef = useRef<{ uri?: string; result?: typeof result; title?: string }>({})
+  if (uri && (current || lastDisplayRef.current.uri !== uri)) {
+    lastDisplayRef.current = {
+      uri,
+      result: current,
+      title: current?.entity?.title ?? current?.view?.title,
+    }
+  }
+  const activeResult = uri ? current : lastDisplayRef.current.result
+  const view = activeResult?.view
   useEffect(() => { selected.current?.scrollIntoView({ block: 'center' }) }, [view])
 
-  if (!uri) return null
+  const open = Boolean(uri)
+  const dialogTitle = activeResult?.entity?.title ?? view?.title ?? lastDisplayRef.current.title ?? props.t('reference.title')
+
   return (
-    <Dialog closeLabel={defaultDialogT('common.close')} showCloseButton={false} open onClose={props.onClose} className={styles.dialog} title={current?.entity?.title ?? view?.title ?? props.t('reference.title')}
+    <Dialog closeLabel={defaultDialogT('common.close')} showCloseButton={false} open={open} onClose={props.onClose} className={styles.dialog} title={dialogTitle}
       headerActions={<>
         {view?.editor ? <IconButton title={props.t('reference.openEditor')} aria-label={props.t('reference.openEditor')} onClick={() => props.onOpenEditor(view.editor!)}><ExternalLink size={16} /></IconButton> : null}
         <IconButton title={props.t('agent.close')} aria-label={props.t('agent.close')} onClick={props.onClose}><X size={18} /></IconButton>
@@ -56,11 +67,11 @@ export function ResourceReferenceDialog(props: {
             ? props.t('reference.versionChanged')
             : view.range ? props.t('reference.exactLines', { start: view.range.startLine, end: view.range.endLine })
               : props.t('reference.invalidRange')}</div> : null}
-        {!current ? <p role="status">{props.t('reference.loading')}</p> : current.error ? <p role="alert">{current.error}</p> : null}
-        {current?.entity && <div className={styles.entity}>
-          {current.entity.avatarUrl && <img src={current.entity.avatarUrl} alt="" />}
-          <div><strong>{current.entity.title}</strong>{current.entity.note && <p>{current.entity.note}</p>}</div>
-          {current.entity.uri && <button type="button" onClick={() => props.onNavigate(current.entity!.uri!)}><ExternalLink size={16} />{props.t('reference.open')}</button>}
+        {!activeResult ? <p role="status">{props.t('reference.loading')}</p> : activeResult.error ? <p role="alert">{activeResult.error}</p> : null}
+        {activeResult?.entity && <div className={styles.entity}>
+          {activeResult.entity.avatarUrl && <img src={activeResult.entity.avatarUrl} alt="" />}
+          <div><strong>{activeResult.entity.title}</strong>{activeResult.entity.note && <p>{activeResult.entity.note}</p>}</div>
+          {activeResult.entity.uri && <button type="button" onClick={() => props.onNavigate(activeResult.entity!.uri!)}><ExternalLink size={16} />{props.t('reference.open')}</button>}
         </div>}
         {view ? <div className={styles.body} tabIndex={0}>
           {view.body.split('\n').map((line, index) => <span

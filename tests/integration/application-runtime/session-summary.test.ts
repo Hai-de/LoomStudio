@@ -51,7 +51,9 @@ async function fixture(standalone = false) {
   await runtime.initialize()
   const preset = (await runtime.createPromptResource({ resourceKind: 'preset', name: 'Writer' })).resource
   const provider = (await runtime.createProviderProfile({ providerExtensionId: 'official.openai-compatible', displayName: 'Test', config: {}, enabledModelIds: ['test'] })).providerProfile
-  await runtime.replacePresetToolMounts({ expectedMountIds: (await runtime.listPresetToolMounts({ presetId: preset.id })).mounts.map(mount => mount.id), presetId: preset.id, mounts: standalone ? [] : [{ toolId: tool.id, orderIndex: 0, defaultEnabled: true }] })
+  if (!standalone) {
+    await runtime.replacePresetToolMounts({ expectedMountIds: (await runtime.listPresetToolMounts({ presetId: preset.id })).mounts.map(mount => mount.id), presetId: preset.id, mounts: [{ toolId: tool.id, orderIndex: 0, defaultEnabled: true }] })
+  }
   await runtime.updateAgentPreset({ agentPresetId: preset.id, expectedVersion: (await runtime.getPromptResource({ resourceId: preset.id })).resource.version, model: { providerProfileId: provider.id, modelId: 'test' } })
   const card = (await runtime.createCard({ name: 'Story', opening: '' })).card
   const created = standalone ? undefined : await runtime.createNarrativeTimeline({ cardId: card.id, openingContent: '' })

@@ -111,11 +111,13 @@
 }
 
 .packageTreeHeader {
+  box-sizing: border-box;
   flex-shrink: 0;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
+  min-height: 42px;
   padding: 8px 16px 0;
   margin-bottom: 4px;
 }
@@ -158,6 +160,7 @@
   button,
   .headerActionBtn {
     @include elevate-specificity {
+      position: relative;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -172,15 +175,78 @@
       cursor: pointer;
       transition: color 120ms ease, background-color 120ms ease;
 
-      &:hover {
+      &:hover:not(:disabled) {
         color: var(--loom-color-accent);
-        background: var(--loom-color-surface-hover);
+        background: var(--loom-color-surface-emphasis);
+      }
+
+      &:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
       }
 
       svg {
         width: 14px;
         height: 14px;
       }
+    }
+  }
+}
+
+.headerActionDot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--loom-color-accent, #d8ad6e);
+  pointer-events: none;
+}
+
+.packageListToolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 12px 6px;
+}
+
+.packageSearchField {
+  flex: 1;
+  min-width: 0;
+}
+
+.packageToolbarBtn {
+  @include elevate-specificity {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--loom-radius-control);
+    background: transparent;
+    color: var(--loom-color-text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 120ms ease, background-color 120ms ease;
+
+    &:hover:not(:disabled) {
+      color: var(--loom-color-text);
+      background: var(--loom-color-surface-emphasis);
+    }
+
+    &[data-active='true'] {
+      color: var(--loom-color-accent);
+    }
+
+    svg {
+      width: 14px;
+      height: 14px;
     }
   }
 }
@@ -208,7 +274,7 @@
   padding: 10px 14px;
   border-radius: var(--loom-radius-surface);
   background: var(--loom-color-accent-soft, rgba(216, 173, 110, 0.1));
-  border: 1px solid var(--loom-color-accent-border, rgba(216, 173, 110, 0.28));
+  border: 1px solid var(--loom-color-accent, rgba(216, 173, 110, 0.28));
 }
 
 .updateBannerContent {
@@ -221,7 +287,7 @@
     display: block;
     font-size: 13px;
     font-weight: 600;
-    color: var(--loom-color-text-primary);
+    color: var(--loom-color-text);
   }
 
   small {
@@ -650,12 +716,6 @@
   }
 }
 
-.actionBtnDanger {
-  &:hover:not(:disabled) {
-    color: var(--loom-color-danger);
-  }
-}
-
 .contributionMain {
   min-width: 0;
   display: grid;
@@ -670,7 +730,7 @@
 
 .contribution p {
   margin: 3px 0 0;
-  color: var(--loom-color-danger-text, var(--loom-color-text-muted));
+  color: var(--loom-color-danger, var(--loom-color-text-muted));
   font-size: var(--loom-font-size-2);
 }
 
@@ -765,4 +825,14 @@
   gap: 8px;
   color: var(--loom-color-text-subtle);
   font-size: var(--loom-font-size-1);
+}
+
+:global(html[data-loom-glass-panels='true']),
+:global(html[data-loom-preview-background]) {
+  .characterSummary,
+  .packageItemRow:hover,
+  .packageItemRow[data-selected='true'],
+  .contribution {
+    background: color-mix(in srgb, var(--loom-color-surface) var(--loom-preview-opacity, 62%), transparent);
+  }
 }

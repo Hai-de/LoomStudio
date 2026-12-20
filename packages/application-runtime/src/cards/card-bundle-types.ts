@@ -1,4 +1,4 @@
-import type { JsonObject, StateArtifact, TimelineStateBinding } from '@loom-studio/shared'
+import type { JsonObject, JsonValue, StateArtifact, TimelineStateBinding } from '@loom-studio/shared'
 import type {
   CardPresetInput,
   CardMediaRefs,
@@ -22,26 +22,30 @@ export type CardBundleArtifact = {
     name: string
     userName?: string
     description?: string
+    tags?: string[]
+    authorNote?: string
+    cardVersion?: string
     preset?: CardPresetInput
     opening?: OpeningChatInput | string
     lore?: LoreInput
     media?: CardMediaRefs
     macros?: Record<string, string>
     macroOptions?: import("@loom-studio/shared").MacroOptions
+    macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
     stateContributionIds?: string[]
     extensionAdoptions?: CardExtensionAdoption[]
   }
   contextAssets: PromptResourceNode[]
   /** Portable resource settings keyed by the corresponding context asset root ID. */
   contextAssetSettings?: Record<string, Pick<PromptResourceContent,
-    'metadata' | 'macros' | 'macroOptions' | 'useCardLore' | 'useGlobalLore' | 'useCardText' | 'useGlobalText' | 'historyPolicy' | 'textUses'>>
+    'metadata' | 'macros' | 'macroOptions' | 'macroDefaultLabels' | 'useCardLore' | 'useGlobalLore' | 'useCardText' | 'useGlobalText' | 'historyPolicy' | 'textUses'>>
   externalContextAssetIds?: string[]
   state?: StateArtifact
   stateTemplates?: Array<{
     id: string
     templateVersion: number
     schema: JsonObject
-    initial: JsonObject
+    initial: JsonValue
     componentKey?: string
     targetEntityTypeIds?: string[]
     label?: string

@@ -2,11 +2,10 @@ import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useWorkbenchView } from '../../../shared/studio-shell/use-workbench-view.js'
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Dialog, IconButton } from '@loom-studio/ui'
-import { BookOpen, Braces, Code, ExternalLink, Info, Image, ListOrdered, Palette, Regex, WandSparkles, Wrench } from 'lucide-react'
+import { Button, Dialog, IconButton, Tabs } from '@loom-studio/ui'
+import { BookOpen, Braces, Code, ExternalLink, FolderTree, Info, Image, ListOrdered, Palette, Regex, WandSparkles, Wrench } from 'lucide-react'
 import type { ManagedExtensionPackage, PromptResource } from '../../../entities/index.js'
 import type { Translator } from '../../../shared/i18n/index.js'
-import { PanelTabs } from '../../../shared/ui/panel-tabs/index.js'
 import { packageResourceEntries, packageResourceUrl, previewPackageResource, readPackageResource, readPackageResourceSummary, type PackageResourceEntry, type PackageResourceKind } from '../model/package-resource-preview.js'
 import styles from './extension-package-resources.module.scss'
 
@@ -14,7 +13,7 @@ export function ExtensionPackageTabs(props: { overview: ReactNode; resources: Re
   const [selectedTab, setTab] = useWorkbenchView<'overview' | 'resources' | 'settings'>('extension.details', 'overview', ['overview', 'resources', 'settings'])
   const tab = selectedTab === 'settings' && !props.settings ? 'overview' : selectedTab
   return <section data-loom-mobile-tab-scope="" className={styles.tabs}>
-    <PanelTabs activeId={tab} onChange={setTab} ariaLabel={props.t('renderer.packageDetails')}
+    <Tabs activeId={tab} onChange={setTab} ariaLabel={props.t('renderer.packageDetails')}
       items={[{ id: 'overview', label: props.t('renderer.overview') }, { id: 'resources', label: props.t('renderer.resources') },
         ...(props.settings ? [{ id: 'settings' as const, label: props.t('renderer.settings') }] : [])]} />
     <div role="tabpanel" aria-label={props.t(tab === 'overview' ? 'renderer.overview' : tab === 'resources' ? 'renderer.resources' : 'renderer.settings')}>
@@ -34,6 +33,7 @@ const categories = [
   { kind: 'theme', key: 'renderer.resourceTheme', Icon: Palette },
   { kind: 'style', key: 'renderer.resourceStyle', Icon: WandSparkles },
   { kind: 'background', key: 'renderer.resourceBackground', Icon: Image },
+  { kind: 'icon-pack', key: 'renderer.resourceIconPack', Icon: FolderTree },
 ] as const
 
 export function ExtensionPackageResources(props: {
@@ -69,7 +69,7 @@ function ResourceCard(props: Parameters<typeof ExtensionPackageResources>[0] & {
   const [infoOpen, setInfoOpen] = useState(false)
   const [opening, setOpening] = useState(false)
   const [navigationError, setNavigationError] = useState<string>()
-  const summaryKind = entry.kind === 'background' ? undefined : entry.kind
+  const summaryKind = entry.kind === 'background' || entry.kind === 'icon-pack' ? undefined : entry.kind
   const query = useQuery({
     queryKey: ['extension-resource-summary', pkg.packageId, pkg.target, pkg.fileRevision ?? pkg.version, pkg.archiveDigest, entry.kind, entry.id, entry.source],
     enabled: summaryKind !== undefined,
@@ -85,9 +85,14 @@ function ResourceCard(props: Parameters<typeof ExtensionPackageResources>[0] & {
     catch (cause) { setNavigationError(cause instanceof Error ? cause.message : String(cause)) }
     finally { setOpening(false) }
   }
-  const loading = query.isPending && entry.kind !== 'background' ? <p role="status">{t('renderer.resourceLoading')}</p> : null
+  const loading = query.isPending && summaryKind !== undefined ? <p role="status">{t('renderer.resourceLoading')}</p> : null
   const failure = query.error ? <div role="alert"><p>{t('renderer.resourceLoadFailed')}: {query.error.message}</p>
     <Button size="small" onClick={() => void query.refetch()}>{t('renderer.resourceRetry')}</Button></div> : null
+  const previewIconRow = entry.kind === 'icon-pack' && entry.previewIcons?.length ? (
+    <div className={styles.previewIcons}>
+      {entry.previewIcons.map(iconPath => <img key={iconPath} src={packageResourceUrl(pkg, iconPath)} alt="" loading="lazy" />)}
+    </div>
+  ) : null
   return <article className={styles.resource}>
     <header>
       <h4>{title}</h4>
@@ -99,6 +104,7 @@ function ResourceCard(props: Parameters<typeof ExtensionPackageResources>[0] & {
     </header>
     {description ? <p>{description}</p> : null}
     {query.data?.swatches?.length ? <div className={styles.swatches}>{query.data.swatches.map(color => <span key={color}><i style={{ backgroundColor: color }} aria-hidden="true" /><code>{color}</code></span>)}</div> : null}
+    {previewIconRow}
     {entry.kind === 'background' ? <img className={styles.background} src={packageResourceUrl(pkg, entry.source)} alt={title} loading="lazy" /> : null}
     {loading}{failure}
     {navigationError ? <p role="alert">{navigationError}</p> : null}
@@ -108,6 +114,7 @@ function ResourceCard(props: Parameters<typeof ExtensionPackageResources>[0] & {
         <dl><dt>{t('renderer.owner')}</dt><dd>{pkg.packageId}@{pkg.version}</dd><dt>ID</dt><dd>{entry.id}</dd><dt>{t('renderer.source')}</dt><dd>{entry.source}</dd>
           {entry.parameters?.map((parameter, index) => <div className={styles.fact} key={index}><dt>{parameter.label}</dt><dd>{String(parameter.default)}</dd></div>)}
         </dl>
+        {previewIconRow}
         {loading}{failure}
         {entry.kind !== 'background' && <ResourceDetails pkg={pkg} entry={entry} t={t} />}
         {entry.kind === 'background' ? <img className={styles.background} src={packageResourceUrl(pkg, entry.source)} alt={title} /> : null}

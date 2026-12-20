@@ -19,7 +19,7 @@
 
   p {
     margin: 0;
-    color: var(--loom-color-text-secondary, #cbd5e1);
+    color: var(--loom-color-text-muted, #cbd5e1);
 
     strong {
       color: var(--loom-color-text, #f8fafc);
@@ -61,7 +61,7 @@
   padding: 10px 12px;
   border-radius: var(--loom-radius-control, 6px);
   background: var(--loom-color-surface-subtle, rgba(255, 255, 255, 0.03));
-  border: 1px solid var(--loom-color-border-subtle, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--loom-color-divider, rgba(255, 255, 255, 0.08));
 }
 
 .moduleHeader {
@@ -85,9 +85,9 @@
   font-family: monospace;
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--loom-color-surface-hover, rgba(255, 255, 255, 0.08));
-  color: var(--loom-color-text-secondary, #cbd5e1);
-  border: 1px solid var(--loom-color-border-subtle, rgba(255, 255, 255, 0.1));
+  background: var(--loom-color-surface-emphasis, rgba(255, 255, 255, 0.08));
+  color: var(--loom-color-text-muted, #cbd5e1);
+  border: 1px solid var(--loom-color-divider, rgba(255, 255, 255, 0.1));
 }
 
 .capabilitiesList {

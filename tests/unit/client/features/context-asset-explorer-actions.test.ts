@@ -20,6 +20,7 @@ vi.mock('react', async importOriginal => ({
     if (!(index in hooks.values)) hooks.values[index] = { current: initial }
     return hooks.values[index]
   },
+  useMemo: (factory: () => unknown) => factory(),
   useEffect: (effect: () => (() => void) | void) => {
     const cleanup = effect()
     if (cleanup) hooks.cleanups.push(cleanup)

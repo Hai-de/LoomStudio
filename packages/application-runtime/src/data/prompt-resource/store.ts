@@ -58,6 +58,7 @@ export function createPromptResourceStore(options: PromptResourceStoreOptions): 
 
   function transaction(tx: SqliteDataTransaction): PromptResourceTransaction {
     return {
+      getResource: (id, readOptions) => readResource(database, id, readOptions?.includeTombstone ?? false),
       listResources: input => listResources(database, input),
       listLoreMounts: input => listMounts(database, input),
       listPresetToolMounts: input => listPresetToolMounts(database, input),

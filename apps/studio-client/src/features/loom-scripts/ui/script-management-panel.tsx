@@ -5,7 +5,7 @@ import { RelatedLore } from '../../prompt-resources/ui/related-lore/related-lore
 import { RuleUsageFields } from './rule-usage-fields.js'
 import { InfoDialog } from '../../../shared/ui/info-dialog/info-dialog.js'
 import { useWorkbenchView } from '../../../shared/studio-shell/use-workbench-view.js'
-import { Button, IconButton, Tabs, SearchField, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@loom-studio/ui'
+import { Button, IconButton, Tabs, SearchField, DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, Checkbox } from '@loom-studio/ui'
 import { ScanSearch, ChevronDown, Code2, Download, Folder, Plus, Power, ToggleLeft, ToggleRight, RefreshCw, SquareArrowRightEnter, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
@@ -47,7 +47,8 @@ type ScriptSettingsSnapshot = {
   inherited?: LoomScriptSettings
   adopted?: LoomScriptSettings
   documentVersion: number
-  adoptedDocumentVersion?: number
+  sourceDigest: string
+  adoptedSourceDigest?: string
   validationError?: string
 }
 
@@ -245,7 +246,7 @@ export function ScriptManagementPanel(props: {
   type MountPatch = Partial<Pick<LoomScriptMount, 'enabled' | 'grantedCapabilities' | 'ruleUsage' | 'rendererUsage' | 'settings'>>
   async function changeMount(mount: LoomScriptMount, patch: MountPatch) {
     await run(async () => {
-      await props.api.updateMount({ mountId: mount.id, enabled: mount.enabled, orderIndex: mount.orderIndex, pinnedDocumentVersion: mount.pinnedDocumentVersion, grantedCapabilities: mount.grantedCapabilities, ...patch })
+      await props.api.updateMount({ mountId: mount.id, enabled: mount.enabled, orderIndex: mount.orderIndex, grantedCapabilities: mount.grantedCapabilities, ...patch })
       await load()
       props.onScriptsChanged()
     })
@@ -262,7 +263,6 @@ export function ScriptManagementPanel(props: {
         mountId: mount.id,
         enabled: mount.enabled,
         orderIndex: mount.orderIndex,
-        pinnedDocumentVersion: mount.pinnedDocumentVersion,
         grantedCapabilities: mount.grantedCapabilities,
         ...patch,
       })
@@ -284,7 +284,7 @@ export function ScriptManagementPanel(props: {
     await run(async () => {
       resolveLoomScriptSettings(settingsSnapshots[mount.id]?.definitions ?? draft.script!.settings ?? [], settings)
       await props.api.updateMount({ mountId: mount.id, enabled: mount.enabled,
-        orderIndex: mount.orderIndex, pinnedDocumentVersion: mount.pinnedDocumentVersion, grantedCapabilities: mount.grantedCapabilities, settings })
+        orderIndex: mount.orderIndex, grantedCapabilities: mount.grantedCapabilities, settings })
       setSettingsDrafts(current => { const next = { ...current }; delete next[mount.id]; return next })
       await load()
       props.onScriptsChanged()
@@ -320,7 +320,7 @@ export function ScriptManagementPanel(props: {
       const enabled = mounts.filter(mount => mount.scriptDocumentId === scriptId && mount.enabled)
       const results = await Promise.allSettled(enabled.map(mount => props.api.updateMount({
         mountId: mount.id, enabled: false, orderIndex: mount.orderIndex,
-        pinnedDocumentVersion: mount.pinnedDocumentVersion, grantedCapabilities: mount.grantedCapabilities,
+        grantedCapabilities: mount.grantedCapabilities,
       })))
       props.onScriptsChanged()
       await load()
@@ -545,7 +545,7 @@ export function ScriptManagementPanel(props: {
         <header className={styles.heading}>
           <div className={styles.title}><h3>{draft.script?.name ?? props.t('scripts.newScript')}</h3><small>{ownerLabel(draft.owner)} · {draft.script ? `v${draft.script.version}` : props.t('scripts.unsaved')}{dirty && draft.script ? ` · ${props.t('scripts.unsavedChanges')}` : ''}</small></div>
           <div className={styles.actions}>
-            {draft.script && !draftIsRule && headerMount?.enabled && headerMount.adoptedDocumentVersion !== undefined && headerMount.adoptedDocumentVersion !== draft.script.version && (
+            {draft.script && !draftIsRule && headerMount?.enabled && headerMount.adoptedSourceDigest !== undefined && headerMount.adoptedSourceDigest !== draft.script.sourceDigest && (
               <Button size="small" variant="secondary" disabled={busy} onClick={() => void refreshMount(headerMount)}>应用新版</Button>
             )}
             {draft.script && (
@@ -601,7 +601,7 @@ export function ScriptManagementPanel(props: {
             const ruleDefaults = settings?.ruleDefaults ?? fallbackRuleDefaults
             return <section className={styles.mount} key={mount.id} aria-label={props.t('scripts.mountConfigAria', { name: label })}>
               <div className={styles.mountHeading}>
-                <div><strong>{label}</strong><div className={styles.muted}>{props.t(mount.enabled ? 'scripts.status.enabled' : 'scripts.status.disabled')}{!draftIsRule && mount.adoptedDocumentVersion !== undefined ? props.t('scripts.adoptedVersion', { version: mount.adoptedDocumentVersion }) : ''}</div></div>
+                <div><strong>{label}</strong><div className={styles.muted}>{props.t(mount.enabled ? 'scripts.status.enabled' : 'scripts.status.disabled')}{!draftIsRule && mount.adoptedSourceDigest ? ` · ${mount.adoptedSourceDigest.slice(0, 8)}` : ''}</div></div>
                 <div className={styles.actions}>
                   {!draftIsRule && <IconButton size="small" disabled={busy || !mount.enabled} aria-label={props.t('scripts.refreshMountNamed', { name: label })} onClick={() => void refreshMount(mount)}><RefreshCw size={15} aria-hidden="true" /></IconButton>}
                   <button type="button" className={styles.treeToggle} aria-pressed={mount.enabled} disabled={busy || (!mount.enabled && missing.length > 0 && !independentRules)} aria-label={props.t('scripts.enableScriptNamed', { name: label })} onClick={() => void changeMount(mount, { enabled: !mount.enabled })}>
@@ -610,9 +610,9 @@ export function ScriptManagementPanel(props: {
                 </div>
               </div>
               {missing.length > 0 && <p className={styles.muted}>{independentRules ? props.t('scripts.independentRuleHint') : props.t('scripts.missingPermissions', { count: missing.length })}</p>}
-              {!draftIsRule && mount.enabled && mount.adoptedDocumentVersion !== undefined && mount.adoptedDocumentVersion !== draft.script!.version && <p className={styles.muted}>{props.t('scripts.savedNewVersion')}</p>}
+              {!draftIsRule && mount.enabled && mount.adoptedSourceDigest !== undefined && mount.adoptedSourceDigest !== draft.script!.sourceDigest && <p className={styles.muted}>{props.t('scripts.savedNewVersion')}</p>}
               {settings?.validationError && <p role="alert" className={styles.error}>{settings.validationError}</p>}
-              {!draftIsRule && settings?.definitions.length ? <p className={styles.muted}>{props.t('scripts.settingsVersion', { version: settings.documentVersion })}{settings.documentVersion !== settings.adoptedDocumentVersion && mount.enabled ? props.t('scripts.settingsVersionPending') : ''}</p> : null}
+              {!draftIsRule && settings?.definitions.length ? <p className={styles.muted}>{props.t('scripts.settingsVersion', { version: settings.documentVersion })}{settings.sourceDigest !== settings.adoptedSourceDigest && mount.enabled ? props.t('scripts.settingsVersionPending') : ''}</p> : null}
               {props.promptResourceApi && props.onNavigate && settings?.ruleDefaults && <RelatedLore
                 t={props.t}
                 references={settings.ruleDefaults.flatMap(item => item.rule.loreRefs ?? [])} api={props.promptResourceApi}
@@ -629,11 +629,11 @@ export function ScriptManagementPanel(props: {
                 onDiscard={() => setSettingsDrafts(current => { const next = { ...current }; delete next[mount.id]; return next })} />
               {(!draftIsRule || draft.script!.requestedCapabilities.length > 0) && <details className={styles.permissions}><summary>{props.t('scripts.permissionSummary', { status: missing.length ? props.t('scripts.permissionPending', { count: missing.length }) : props.t('scripts.permissionsConfirmed') })}</summary>
                 <fieldset disabled={busy || mount.enabled}><legend className={styles.muted}>{props.t(mount.enabled ? 'scripts.permissionsLocked' : 'scripts.permissionsPrompt')}</legend>{draft.script!.requestedCapabilities.length ? draft.script!.requestedCapabilities.map(capability => <label key={capability} className={styles.grant}>
-                  <input type="checkbox" checked={mount.grantedCapabilities.includes(capability)} onChange={event => void changeMount(mount, { grantedCapabilities: event.target.checked ? [...mount.grantedCapabilities, capability] : mount.grantedCapabilities.filter(value => value !== capability) })} /> {scriptCapabilityLabel(capability)}
+                  <Checkbox checked={mount.grantedCapabilities.includes(capability)} onChange={event => void changeMount(mount, { grantedCapabilities: event.target.checked ? [...mount.grantedCapabilities, capability] : mount.grantedCapabilities.filter(value => value !== capability) })} /> {scriptCapabilityLabel(capability)}
                 </label>) : <p className={styles.muted}>{props.t('scripts.noExtraCapabilities')}</p>}</fieldset>
               </details>}
               {import.meta.env.DEV && draft.script?.metadataId === sceneScriptMetadataId && <details className={styles.permissions}><summary>{props.t('scripts.devIntegration')}</summary><label className={styles.grant}>
-                <input type="checkbox" checked={sceneScriptDevelopment.enabled(mount.id)} onChange={event => sceneScriptDevelopment.setEnabled(mount.id, event.target.checked)} />{props.t('scripts.sceneHotReload')}
+                <Checkbox checked={sceneScriptDevelopment.enabled(mount.id)} onChange={event => sceneScriptDevelopment.setEnabled(mount.id, event.target.checked)} />{props.t('scripts.sceneHotReload')}
               </label></details>}
               {props.api.removeMount && <div className={styles.removeScope}><Button size="small" variant="ghost" disabled={busy} onClick={() => void removeMount(mount)}>{props.t(mount.target.kind === 'card' ? 'scripts.removeCardOverride' : 'scripts.removeRange')}</Button><small className={styles.muted}>{props.t('scripts.removeRangeHint')}</small></div>}
             </section>
@@ -686,7 +686,6 @@ export function ScriptManagementPanel(props: {
 function mountTargetLabel(target: LoomScriptMountTarget, cardId: string | undefined, t: Translator): string {
   if (target.kind === 'user') return t('scripts.target.global')
   if (target.kind === 'card') return target.cardId === cardId ? t('scripts.target.currentCard') : t('scripts.target.otherCard', { id: target.cardId })
-  if (target.kind === 'workspace') return t('scripts.target.workspace', { id: target.workspaceId })
   return t('scripts.target.preset', { id: target.presetId })
 }
 
@@ -701,7 +700,6 @@ function scriptOwnerLabel(owner: LoomScriptOwner, t: Translator): string {
   if (owner.kind === 'user') return t('scripts.ownerLabel.user')
   if (owner.kind === 'card') return t('scripts.ownerLabel.card', { id: owner.cardId })
   if (owner.kind === 'extension') return t('scripts.ownerLabel.extension', { id: owner.packageId })
-  if (owner.kind === 'workspace') return t('scripts.ownerLabel.workspace', { id: owner.workspaceId })
   return t('scripts.ownerLabel.preset', { id: owner.presetId })
 }
 

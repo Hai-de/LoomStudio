@@ -1,6 +1,13 @@
 import { promptAnchorOutput, isPromptMessageSequence } from '@loom-studio/shared'
 import type { ObservationBuild } from '../observability/types.js'
-import { evaluatePromptActivation, type ActivationFacts } from './prompt-activation.js'
+import {
+  DEFAULT_KEYWORD_SCAN_DEPTH,
+  collectKeywordRegexPatterns,
+  evaluatePromptActivation,
+  type ActivationFacts,
+  type KeywordRegexSpec,
+  type PromptActivation,
+} from './prompt-activation.js'
 import type {
   CompiledMessage,
   CompiledPrompt,
@@ -38,7 +45,25 @@ export type PromptDataModel = {
   sourceNodes: SourceNode[]
   skeletonRootId?: string
   currentInput?: string
+  /** Global scan depth (number of recent conversation turns/messages) shared by all keyword activations. Defaults to 4. */
+  keywordScanDepth?: number
   activationFacts?: ActivationFacts
+  /** Pre-evaluated keyword regex results from the isolated Worker. */
+  regexCache?: ReadonlyMap<string, boolean>
+}
+
+function hasKeywordActivation(activation?: PromptActivation): boolean {
+  if (!activation) return false
+  if (activation.kind === 'keyword') return true
+  if (activation.kind === 'all') return activation.activations.some(hasKeywordActivation)
+  return false
+}
+
+export function collectPromptKeywordRegexPatterns(input: PromptDataModel): KeywordRegexSpec[] {
+  const activations: Array<PromptActivation | undefined> = []
+  for (const contribution of input.contributions) activations.push(contribution.capabilities.activation)
+  for (const node of input.sourceNodes) activations.push(node.capabilities?.activation)
+  return collectKeywordRegexPatterns(activations)
 }
 
 export function compilePromptDataModel(input: PromptDataModel, observation?: ObservationBuild): CompiledPrompt {
@@ -49,10 +74,15 @@ export function compilePromptDataModel(input: PromptDataModel, observation?: Obs
 
 /** Planning is synchronous; async language processors run over these ordered fragments. */
 export function planPromptBlocks(input: PromptDataModel, observation?: ObservationBuild): PromptFragment[][] {
-  const { contributions, sourceNodes, activationFacts } = input
+  const { contributions, sourceNodes, activationFacts, regexCache } = input
   recordPromptSources(input, observation)
   const sourcesById = new Map(observation?.sources?.map(source => [source.id, source]) ?? [])
-  const lowerCurrentInput = (input.currentInput ?? '').toLocaleLowerCase()
+  const needsKeywordScan = contributions.some(c => hasKeywordActivation(c.capabilities.activation))
+    || sourceNodes.some(node => hasKeywordActivation(node.capabilities?.activation))
+  const scanInput = needsKeywordScan
+    ? buildKeywordScanText(contributions, input.currentInput, input.keywordScanDepth ?? DEFAULT_KEYWORD_SCAN_DEPTH)
+    : ''
+  const lowerCurrentInput = needsKeywordScan ? scanInput.toLocaleLowerCase() : ''
   const recordActivation = (id: string, result: { active: boolean; reason: string }) => captureBuildEvidence(() => {
     const source = sourcesById.get(id)
     if (source) Object.assign(source, result)
@@ -62,7 +92,7 @@ export function planPromptBlocks(input: PromptDataModel, observation?: Observati
   const activeContributions = contributions.filter(c => {
     const result = disabledNodeIds.has(c.sourceRef.sourceNodeId)
       ? { active: false, reason: 'author or ancestor disabled' }
-      : evaluatePromptActivation({ activation: c.capabilities.activation, currentInput: input.currentInput, lowerCurrentInput, facts: activationFacts ?? {} })
+      : evaluatePromptActivation({ activation: c.capabilities.activation, currentInput: scanInput, lowerCurrentInput, facts: activationFacts ?? {}, regexCache })
     recordActivation(c.sourceRef.sourceNodeId, result)
     return result.active
   })
@@ -86,19 +116,10 @@ export function planPromptBlocks(input: PromptDataModel, observation?: Observati
   const isActiveNode = (node: SourceNode) => {
     const result = node.enabled === false
       ? { active: false, reason: node.evidence?.disabledReason ?? 'author or ancestor disabled' }
-      : evaluatePromptActivation({ activation: node.capabilities?.activation, currentInput: input.currentInput, lowerCurrentInput, facts: activationFacts ?? {} })
+      : evaluatePromptActivation({ activation: node.capabilities?.activation, currentInput: scanInput, lowerCurrentInput, facts: activationFacts ?? {}, regexCache })
     recordActivation(node.id, result)
     return result.active
   }
-  const skeletonNodes: SourceNode[] = []
-  function collectSkeleton(parentId: string | null) {
-    for (const node of childrenByParent.get(parentId) ?? []) {
-      skeletonNodes.push(node)
-      collectSkeleton(node.id)
-    }
-  }
-  collectSkeleton(null)
-  const hasMessageNodes = skeletonNodes.some(node => node.kind === 'message')
   const inlineContributions = new Map<string, PromptContribution>()
   const contributionsByAnchor = new Map<string, PromptContribution[]>()
   for (const c of activeContributions) {
@@ -149,93 +170,69 @@ export function planPromptBlocks(input: PromptDataModel, observation?: Observati
     return fragments
   }
 
-  if (hasMessageNodes) {
-    const blocks: PromptFragment[][] = []
+  function readMessageRole(node: SourceNode): PromptProviderRole {
+    const hint = node.capabilities?.roleHint
+    if (hint === 'system' || hint === 'user' || hint === 'assistant') {
+      return hint
+    }
+    return 'system'
+  }
 
-    function readMessageRole(node: SourceNode): 'system' | 'user' | 'assistant' {
-      const hint = node.capabilities?.roleHint
-      if (hint === 'system' || hint === 'user' || hint === 'assistant') {
-        return hint
-      }
-      const meta = node.meta
-      if (meta?.includes('user')) return 'user'
-      if (meta?.includes('assistant')) return 'assistant'
-      return 'system'
+  function collectFragments(
+    node: SourceNode,
+    inheritedRole: PromptProviderRole,
+  ): PromptFragment[] {
+    if (node.kind === 'message') throw new Error('Message blocks cannot be nested')
+    if (!isActiveNode(node)) return []
+    const fragments: PromptFragment[] = []
+    if (node.kind === 'entry') {
+      const fragment = createEntryFragment(node, inheritedRole, inlineContributions.get(node.id))
+      if (fragment) fragments.push(fragment)
+    } else if (node.kind === 'virtual') {
+      fragments.push(...collectVirtualFragments(node, inheritedRole))
     }
 
-    function collectFragments(
-      node: SourceNode,
-      inheritedRole: 'system' | 'user' | 'assistant',
-    ): PromptFragment[] {
-      if (node.kind === 'message') throw new Error('Message blocks cannot be nested')
-      if (!isActiveNode(node)) return []
-      const fragments: PromptFragment[] = []
-      if (node.kind === 'entry') {
-        const fragment = createEntryFragment(node, inheritedRole, inlineContributions.get(node.id))
-        if (fragment) fragments.push(fragment)
-      } else if (node.kind === 'virtual') {
-        fragments.push(...collectVirtualFragments(node, inheritedRole))
-      }
-
-      const children = childrenByParent.get(node.id) ?? []
-      for (const child of children) {
-        fragments.push(...collectFragments(child, inheritedRole))
-      }
-      return fragments
+    const children = childrenByParent.get(node.id) ?? []
+    for (const child of children) {
+      fragments.push(...collectFragments(child, inheritedRole))
     }
+    return fragments
+  }
 
-    function traverse(nodeId: string | null) {
-      const children = childrenByParent.get(nodeId) ?? []
-      for (const child of children) {
-        if (!isActiveNode(child)) continue
-        if (child.kind === 'message') {
-          const role = readMessageRole(child)
-          const messageChildren = childrenByParent.get(child.id) ?? []
-          const frags: PromptFragment[] = []
-          for (const item of messageChildren) {
-            frags.push(...collectFragments(item, role))
-          }
-          if (frags.length > 0) {
-            blocks.push(frags)
-          }
-        } else if (child.kind === 'folder' || child.kind === 'module') {
-          traverse(child.id)
-        } else {
-          const frags = child.kind === 'virtual'
-            ? collectVirtualFragments(child)
-            : collectFragments(child, child.capabilities?.roleHint ?? 'system')
-          if (frags.length > 0) {
-            blocks.push(frags)
-          }
+  let hasMessageNodes = false
+  const blocks: PromptFragment[][] = []
+
+  function traverse(nodeId: string | null) {
+    const children = childrenByParent.get(nodeId) ?? []
+    for (const child of children) {
+      if (child.kind === 'message') hasMessageNodes = true
+      if (!isActiveNode(child)) continue
+      if (child.kind === 'message') {
+        const role = readMessageRole(child)
+        const messageChildren = childrenByParent.get(child.id) ?? []
+        const frags: PromptFragment[] = []
+        for (const item of messageChildren) {
+          frags.push(...collectFragments(item, role))
+        }
+        if (frags.length > 0) {
+          blocks.push(frags)
+        }
+      } else if (child.kind === 'folder' || child.kind === 'module') {
+        traverse(child.id)
+      } else {
+        const frags = child.kind === 'virtual'
+          ? collectVirtualFragments(child)
+          : collectFragments(child, child.capabilities?.roleHint ?? 'system')
+        if (frags.length > 0) {
+          blocks.push(frags)
         }
       }
     }
-
-    traverse(null)
-
-    return blocks
   }
 
-  const fragments: PromptFragment[] = []
-  
-  function dfs(nodeId: string | null) {
-    const children = childrenByParent.get(nodeId) ?? []
-    for (const child of children) {
-      if (!isActiveNode(child)) continue
-      if (child.kind === 'folder' || child.kind === 'module') {
-        dfs(child.id)
-      } else if (child.kind === 'entry') {
-        const fragment = createEntryFragment(child, child.capabilities?.roleHint ?? 'system', inlineContributions.get(child.id))
-        if (fragment) fragments.push(fragment)
-      } else if (child.kind === 'virtual') {
-        fragments.push(...collectVirtualFragments(child))
-      }
-    }
-  }
-  
-  dfs(null)
-  
-  return [fragments]
+  traverse(null)
+
+  return hasMessageNodes ? blocks : [blocks.flat()]
 }
 
 /** Both traversals read inline text from the skeleton; callers retain role inheritance. */
@@ -251,7 +248,7 @@ function createEntryFragment(node: SourceNode, role: PromptProviderRole, contrib
   }
 }
 
-export function emitPromptBlocks(blocks: PromptFragment[][]): CompiledPrompt {
+function emitPromptBlocks(blocks: PromptFragment[][]): CompiledPrompt {
   const messages: CompiledMessage[] = []
   for (const fragments of blocks) {
     const block: CompiledMessage[] = []
@@ -280,10 +277,6 @@ export function emitPromptBlocks(blocks: PromptFragment[][]): CompiledPrompt {
   }
   return {
     messages,
-    editorProjection: {
-      sourceRows: [],
-      promptRows: [],
-    },
   }
 }
 
@@ -389,7 +382,7 @@ export function emitObservedPromptBlocks(blocks: PromptFragment[][], model: Prom
       if (evidence?.kind === 'emission' && evidence.fragmentId === fragment.id) {
         source.original = evidence.original; source.rendered = evidence.rendered; source.placement = evidence.placement
       }
-      if ((source.fragmentIds?.length ?? 0) < 128) source.fragmentIds = [...(source.fragmentIds ?? []), fragment.id]
+      if ((source.fragmentIds?.length ?? 0) < 128) (source.fragmentIds ??= []).push(fragment.id)
       else appendBuildEvidence(observation, 'diagnostics', { code: 'observation.fragment_limit', hostId: source.id })
     }
     for (const source of observation.sources ?? []) {
@@ -411,4 +404,27 @@ export function recordMacroReads(observation: ObservationBuild, trace: import('@
     })
     for (const diagnostic of trace.diagnostics) appendBuildEvidence(observation, 'diagnostics', diagnostic)
   })
+}
+
+export function buildKeywordScanText(
+  contributions: PromptContribution[],
+  currentInput: string | undefined,
+  scanDepth: number,
+): string {
+  const inputText = currentInput ?? ''
+  const depth = Math.floor(scanDepth)
+  if (depth <= 1) return inputText
+  const historyMessages: string[] = []
+  for (const contribution of contributions) {
+    if (contribution.sourceRef.kind !== 'sessionHistory' || !contribution.messages?.length) continue
+    for (const message of contribution.messages) {
+      if (typeof message.content === 'string' && message.content) {
+        historyMessages.push(message.content)
+      }
+    }
+  }
+  if (historyMessages.length === 0) return inputText
+  const window = historyMessages.slice(-depth)
+  if (inputText && window.at(-1) !== inputText) window.push(inputText)
+  return window.join('\n')
 }

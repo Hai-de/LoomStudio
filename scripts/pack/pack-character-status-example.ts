@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { encodeCardBundleZip } from '../../apps/studio-server/src/codecs/card-bundle-zip.js'
 import { defaultCardPng } from '../../apps/studio-server/src/codecs/card-png.js'
+import { encodeUnifiedCardPackageZip } from '../../apps/studio-server/src/codecs/unified-package-v3.js'
 import type { CardBundleArtifact } from '../../packages/application-runtime/src/index.js'
 
 export async function buildCharacterStatusCardBundle(root = resolve('official/cards/character-status')) {
@@ -16,7 +16,7 @@ export async function buildCharacterStatusCardBundle(root = resolve('official/ca
       source,
     },
   }]
-  return encodeCardBundleZip({
+  return encodeUnifiedCardPackageZip({
     artifact,
     avatar: { bytes: defaultCardPng, mediaType: 'image/png' },
   })

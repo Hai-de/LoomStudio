@@ -11,6 +11,18 @@
   color: var(--loom-color-text); background: var(--loom-color-surface); font-size: var(--loom-font-size-4);
   font-variant-numeric: tabular-nums; container-type: inline-size;
 }
+:global(html[data-loom-glass-panels='true']) .panel,
+:global(html[data-loom-preview-background]) .panel {
+  background: transparent;
+}
+:global(html[data-loom-glass-panels='true']) .section,
+:global(html[data-loom-preview-background]) .section {
+  background: color-mix(in srgb, var(--loom-color-background) 28%, transparent);
+}
+:global(html[data-loom-glass-panels='true']) .panel select,
+:global(html[data-loom-preview-background]) .panel select {
+  background: transparent;
+}
 .panel button:focus-visible, .panel select:focus-visible { outline: 2px solid var(--loom-color-accent); outline-offset: 3px; }
 .panel select { min-width: 0; max-width: 100%; padding: 5px 22px 5px 7px; border: 0; border-bottom: 1px solid var(--loom-color-border); border-radius: 0; color: var(--loom-color-text); background: var(--loom-color-surface); font: inherit; font-size: var(--loom-font-size-3); cursor: pointer; }
 .navigation { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 24px 0; }
@@ -177,52 +189,6 @@
   display: flex;
   align-items: center;
   gap: 14px;
-}
-
-.viewToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  flex-shrink: 0;
-}
-
-.viewToggleBtn {
-  position: relative;
-  border: 0;
-  background: transparent;
-  padding: 4px 2px 6px;
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-  color: var(--loom-color-text-subtle);
-  cursor: pointer;
-  user-select: none;
-  transition: color 120ms ease;
-
-  &:hover {
-    color: var(--loom-color-text);
-  }
-
-  &::after {
-    content: '';
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    border-radius: 1px;
-    background: transparent;
-    transition: background 120ms ease;
-  }
-
-  &[data-active='true'] {
-    color: var(--loom-color-text);
-    font-weight: 500;
-
-    &::after {
-      background: var(--loom-color-accent, #e6c188);
-    }
-  }
 }
 
 .panel select.cleanSelect,

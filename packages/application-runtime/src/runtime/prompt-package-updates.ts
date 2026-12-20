@@ -15,7 +15,7 @@ function canonical(value: unknown): unknown {
 }
 function digest(value: unknown): string { return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex') }
 export function promptPackageAttachmentsDigest(artifact: PromptResourceArtifact): string {
-  return digest({ scripts: artifact.scriptAttachments ?? [], rules: artifact.textTransformRules ?? [], lore: artifact.loreMounts ?? [], text: artifact.textUses ?? [] })
+  return digest({ scripts: artifact.scriptAttachments ?? [], rules: artifact.textTransformRules ?? [] })
 }
 export function promptPackageNodeIds(original: PromptResourceNode, cloned: PromptResourceNode): Record<string, string> {
   const from = walk(original)

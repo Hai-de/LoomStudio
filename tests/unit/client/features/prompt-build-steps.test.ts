@@ -3,21 +3,17 @@ import { buildPromptBuildSteps } from '../../../../apps/studio-client/src/featur
 import { describe, expect, it } from 'vitest'
 
 describe('prompt build steps model', () => {
-  it('derives setting activation counts outside widget code', () => {
+  it('derives lore activation counts from trace sources outside widget code', () => {
     const steps = buildPromptBuildSteps({
       input: 'rain at the counter',
       nodes: [],
-      session: {
-        cardSnapshot: {
-          id: 'card', artifactId: 'fixture-artifact', version: 1, opening: { id: 'root-opening', content: '' }, createdAt: '', updatedAt: '',
-          name: 'Rain Card',
-          lore: {
-            entries: [
-              { id: 'always', content: 'Always on.' },
-              { id: 'rain', content: 'Rain entry.', activation: { kind: 'keyword', keywords: ['rain'] } },
-              { id: 'manual', content: 'Manual only.', activation: { kind: 'manual' } },
-            ],
-          },
+      promptBuildTrace: {
+        observation: {
+          sources: [
+            { id: 'always', title: 'Always', nodeKind: 'entry', resourceId: 'lore-1', active: true },
+            { id: 'rain', title: 'Rain', nodeKind: 'entry', activationKind: 'keyword', active: true },
+            { id: 'manual', title: 'Manual', nodeKind: 'entry', activationKind: 'condition', active: false, reason: 'conditions not matched' },
+          ],
         },
       },
     }, createTranslator('en-US'))
@@ -25,10 +21,10 @@ describe('prompt build steps model', () => {
     const activationStep = steps.find(step => step.title === '2. Activation Pass')
 
     expect(activationStep?.rows.find(row => row.label === 'Lore')?.value).toBe('2 active / 1 inactive')
-    expect(activationStep?.rows.find(row => row.label === 'Active Entries')?.value).toBe('always, rain')
+    expect(activationStep?.rows.find(row => row.label === 'Active Entries')?.value).toBe('Always, Rain')
   })
 
-  it('summarizes runtime facts and inactive activation reasons from projection rows', () => {
+  it('summarizes runtime facts and inactive activation reasons from trace sources', () => {
     const steps = buildPromptBuildSteps({
       input: 'finalize',
       nodes: [],
@@ -36,23 +32,17 @@ describe('prompt build steps model', () => {
         'agent.mode': 'finalize',
         tags: ['scene:combat'],
       },
-      projection: {
-        zones: [],
-        messages: [],
-        editorProjection: {
-          sourceRows: [
-            {
-              active: false,
-              activationReason: 'activation: conditions not matched',
-              fragmentId: 'setting.draft',
-              sourceNodeId: 'node.setting.draft',
-              sourcePath: '/Lore/Draft',
-              zoneId: 'lore.stable',
-              slotKey: 'lore:test@lore.stable',
-            },
-          ],
-          promptRows: [],
-        },
+      promptBuildTrace: {
+        sources: [
+          {
+            id: 'setting.draft',
+            path: '/Lore/Draft',
+            nodeKind: 'entry',
+            resourceId: 'lore-1',
+            active: false,
+            reason: 'activation: conditions not matched',
+          },
+        ],
       },
     }, createTranslator('en-US'))
 
@@ -62,15 +52,15 @@ describe('prompt build steps model', () => {
     expect(activationStep?.rows.find(row => row.label === 'Inactive Reasons')?.value).toBe('/Lore/Draft: activation: conditions not matched')
   })
 
-  it('surfaces real core trace status and pass order in the final payload step', () => {
+  it('surfaces real core trace status and trace row count in the final payload step', () => {
     const steps = buildPromptBuildSteps({
       input: 'hello',
       nodes: [],
       promptBuildTrace: {
         status: 'ok',
-        executions: [
-          { passName: 'prompt.source.prepared' },
-          { passName: 'prompt.compile' },
+        sources: [
+          { id: 's1', nodeKind: 'entry', resourceId: 'lore-1', active: true },
+          { id: 's2', nodeKind: 'virtual', active: true },
         ],
       },
     }, createTranslator('en-US'))
@@ -78,6 +68,6 @@ describe('prompt build steps model', () => {
     const finalStep = steps.find(step => step.title === '4. Final Payload')
 
     expect(finalStep?.rows.find(row => row.label === 'Core status')?.value).toBe('ok')
-    expect(finalStep?.rows.find(row => row.label === 'Core passes')?.value).toBe('prompt.source.prepared -> prompt.compile')
+    expect(finalStep?.rows.find(row => row.label === 'Trace rows')?.value).toBe('2')
   })
 })

@@ -1,4 +1,4 @@
-import { sameChatAttachments } from '@loom-studio/shared'
+import { extractReferencedMacroNames, isRecord as isRecordObject, sameChatAttachments } from '@loom-studio/shared'
 import { branchTranscriptEntries, pendingInterjections, withInterjectionLock } from '../agents/interjections.js'
 import { validateMessageAttachments, mountMessageAttachments } from '../agents/message-attachments.js'
 import { observationOrigin } from '../observability/origin.js'
@@ -42,7 +42,7 @@ import { isPromptActivation, type ActivationFacts } from '../prompt/prompt-activ
 import { readTimelineRuntimeContext } from '../narrative/timeline-runtime-context.js'
 import { createNarrativeSampler } from '../narrative/sampling.js'
 import { readNarrativeContext } from '../narrative/context-provider.js'
-import { readTimelinePresetConfig } from '../prompt/timeline-preset-config.js'
+import { readEffectiveTimelineMacroSelections } from '../prompt/timeline-preset-config.js'
 import { isRecord, normalizeMacroSelections } from '@loom-studio/shared'
 import { resolveEffectiveTextPipeline } from './transforms-runtime.js'
 import { isExtensionResourceAvailable, readAvailableExtensionInstallations } from './extension-resource-access.js'
@@ -99,6 +99,7 @@ import {
 import { readAgentTurnVariables } from '../prompt/agent-turn-variables.js'
 import { getAgentSessionExecutions, isAgentSessionExecuting } from '../agents/session-execution.js'
 import { listAgentToolEntries, refreshAgentToolRegistry, toAgentToolContent, toAgentToolEntry } from '../agents/tool-catalog.js'
+import { readTimelineExtensionParticipation } from '../extensions/timeline-participation.js'
 import { hasPlayerProfile } from '../profiles/player-state.js'
 import {
   assertNarrativeExecutionSource,
@@ -342,7 +343,7 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
       }, async dataTx => {
         const resources = ctx.promptResources.transaction(dataTx)
         const resource = resources.createResource(toStoredResourceInput({ content }))
-        for (const [orderIndex, definition] of ctx.agentTools.list().entries()) {
+        for (const [orderIndex, definition] of ctx.agentTools.list().filter(tool => tool.id.startsWith('official/')).entries()) {
           resources.addPresetToolMount({
             presetResourceId: resource.id,
             toolId: definition.id,
@@ -1308,6 +1309,39 @@ async function prepareAgentTurnContent(
   if (session.kind === 'timeline') {
     toolMounts = toolMounts.filter(mount => mount.toolId !== 'official/append_narrative')
   }
+  const activeTimelineId = (boundTimeline ?? narrativePage?.timeline)?.id
+  if (activeTimelineId && availableInstallations.size > 0) {
+    const participation = await readTimelineExtensionParticipation(ctx.documents, activeTimelineId)
+    const adoptedInstallationIds = new Set(
+      participation.entries.filter(entry => entry.enabled !== false).map(entry => entry.installationId),
+    )
+    if (adoptedInstallationIds.size > 0) {
+      const mountedToolIds = new Set(toolMounts.map(mount => mount.toolId))
+      const registeredTools = await listAgentToolEntries(ctx)
+      let nextOrderIndex = toolMounts.reduce((max, mount) => Math.max(max, mount.orderIndex), -1) + 1
+      for (const tool of registeredTools) {
+        if (mountedToolIds.has(tool.id)) continue
+        if (tool.origin?.kind !== 'extension-package' || !tool.origin.installationId || !adoptedInstallationIds.has(tool.origin.installationId)) continue
+        if (!isExtensionResourceAvailable(tool.origin, availableInstallations)) continue
+        toolMounts = [
+          ...toolMounts,
+          {
+            id: `adopted-tool:${tool.id}`,
+            presetResourceId: preset.id,
+            toolId: tool.id,
+            orderIndex: nextOrderIndex++,
+            defaultEnabled: true,
+            ...(tool.prompt?.activation ? { activation: structuredClone(tool.prompt.activation) } : {}),
+            ...(tool.prompt?.provider ? { provider: { ...tool.prompt.provider } } : {}),
+            ...(tool.input.kind !== 'structured' && tool.prompt?.content ? { content: { ...tool.prompt.content } } : {}),
+            origin: {},
+            createdAt: tool.createdAt,
+          },
+        ]
+        mountedToolIds.add(tool.id)
+      }
+    }
+  }
   const startedAt = performance.now()
   const references = {
     buildId,
@@ -1353,7 +1387,16 @@ async function prepareAgentTurnContent(
   )
   const macroSelections = input.macroSelections !== undefined
     ? normalizeMacroSelections(input.macroSelections)
-    : narrativePage ? (await readTimelinePresetConfig(ctx.documents, narrativePage.timeline.id, preset.id)).macroSelections : undefined
+    : narrativePage ? await readEffectiveTimelineMacroSelections(ctx.documents, narrativePage.timeline.id, preset.id) : undefined
+  const referencedNames = ctx.macroProviders.hasProviders()
+    ? await collectReferencedTurnMacros(ctx, {
+        preset,
+        card,
+        toolMounts,
+        promptAddition: input.promptAddition,
+        availableInstallations,
+      })
+    : undefined
   const macroInspection = await inspectPreparedMacros({
     ...(narrativePage ? { timelineTarget: { timelineId: narrativePage.timeline.id, branchId: narrativePage.branch.id } } : {}),
     ctx,
@@ -1367,7 +1410,10 @@ async function prepareAgentTurnContent(
     presetMacros: preset.macros,
     cardMacroOptions: card?.macroOptions,
     presetMacroOptions: preset.macroOptions,
+    cardMacroDefaultLabels: card?.macroDefaultLabels,
+    presetMacroDefaultLabels: preset.macroDefaultLabels,
     macroSelections,
+    ...(referencedNames ? { referencedNames } : {}),
   })
   if (mode === 'runtime') {
     const unavailable = macroInspection.entries.find(entry =>
@@ -1414,6 +1460,28 @@ async function prepareAgentTurnContent(
         capabilities: { targetAnchorId: '@tools.dynamic', localDepth: 0, roleHint: 'system' },
       })
     }
+    const contextResourceIds = preset.useCardLore === false ? [] : card?.promptResourceIds ?? []
+    const existingLoreIds = new Set<string>([
+      ...contextResourceIds,
+      ...(input.promptAddition?.loreResourceIds ?? []),
+    ])
+    const toolLoreResourceIds: string[] = []
+    for (const tool of compiledToolSet.tools) {
+      for (const ref of tool.definition.prompt?.loreRefs ?? []) {
+        if (!ref.resourceId || existingLoreIds.has(ref.resourceId)) continue
+        const loreResource = await ctx.promptResources.getResource(ref.resourceId)
+        if (!loreResource || loreResource.tombstoned || loreResource.resourceKind !== 'lore') continue
+        if (!isExtensionResourceAvailable(loreResource.metadata.origin, availableInstallations)) continue
+        existingLoreIds.add(ref.resourceId)
+        toolLoreResourceIds.push(ref.resourceId)
+      }
+    }
+    const effectivePromptAddition = toolLoreResourceIds.length > 0
+      ? {
+          ...input.promptAddition,
+          loreResourceIds: [...(input.promptAddition?.loreResourceIds ?? []), ...toolLoreResourceIds],
+        }
+      : input.promptAddition
     const workspace = narrativePage ? await ctx.workspaces.get(narrativePage.branch.workspaceHeadRevisionId) : undefined
     const sharedMemory = workspace?.entries.find(entry => !entry.parentId && entry.name === 'MEMORY.md')
     prompt = await composeAgentTurnPrompt({
@@ -1425,7 +1493,7 @@ async function prepareAgentTurnContent(
       variables: inspectedVariables,
       agentMessages: promptEntries,
       promptResources: ctx.promptResources,
-      contextResourceIds: preset.useCardLore === false ? [] : card?.promptResourceIds ?? [],
+      contextResourceIds,
       narrative: narrativePage ? {
         nodes: narrativeNodes,
         unified: session.kind === 'timeline',
@@ -1444,7 +1512,7 @@ async function prepareAgentTurnContent(
         narrative: narrativeTextPipeline?.rules ?? [],
       },
       externalRuntime: runtimeInputs,
-      promptAddition: input.promptAddition,
+      promptAddition: effectivePromptAddition,
       processing: {
         registry: ctx.promptProcessors,
         context: {
@@ -1549,6 +1617,81 @@ async function prepareAgentTurnContent(
   }
   if (narrativeSource) await assertNarrativeExecutionSource(ctx, narrativeSource)
   return prepared
+}
+
+async function collectReferencedTurnMacros(
+  ctx: Pick<AgentsRuntimeContext, 'promptResources' | 'agentTools'>,
+  input: {
+    preset: PromptResourceContent & { id: string }
+    card?: CardSourceContent
+    toolMounts: Array<{ toolId: string; defaultEnabled?: boolean }>
+    promptAddition?: { content?: Array<{ content?: string }>; loreResourceIds?: string[] }
+    availableInstallations: ReadonlyMap<string, string>
+  },
+): Promise<Set<string> | undefined> {
+  const texts: string[] = []
+  let hasDynamicProcessor = false
+  const visitNode = (node: { enabled?: boolean; body?: string; capabilities?: unknown; children?: unknown[] }) => {
+    if (node.enabled === false) return
+    if (isRecordObject(node.capabilities) && typeof node.capabilities.processorId === 'string' && node.capabilities.processorId.length > 0) {
+      hasDynamicProcessor = true
+      return
+    }
+    if (typeof node.body === 'string' && node.body.length > 0) texts.push(node.body)
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        if (isRecordObject(child)) visitNode(child as typeof node)
+      }
+    }
+  }
+  visitNode(input.preset.rootNode)
+  if (hasDynamicProcessor) return undefined
+
+  if (input.card) {
+    if (typeof input.card.description === 'string') texts.push(input.card.description)
+    if (typeof input.card.opening?.content === 'string') texts.push(input.card.opening.content)
+    for (const entry of input.card.lore?.entries ?? []) {
+      if (typeof entry.content === 'string') texts.push(entry.content)
+    }
+  }
+  for (const item of input.promptAddition?.content ?? []) {
+    if (typeof item.content === 'string') texts.push(item.content)
+  }
+
+  const resourceIds = new Set<string>(input.promptAddition?.loreResourceIds ?? [])
+  if (input.preset.useCardLore !== false) {
+    for (const id of input.card?.promptResourceIds ?? []) resourceIds.add(id)
+  }
+  const presetLoreMounts = await ctx.promptResources.listLoreMounts({ source: { kind: 'preset', id: input.preset.id } })
+  for (const mount of presetLoreMounts) {
+    resourceIds.add(mount.resolvedLoreResourceId ?? mount.loreResourceId)
+  }
+  if (input.preset.useGlobalLore !== false) {
+    const globalLoreMounts = await ctx.promptResources.listLoreMounts({ source: { kind: 'manual', id: 'global' } })
+    for (const mount of globalLoreMounts) {
+      resourceIds.add(mount.resolvedLoreResourceId ?? mount.loreResourceId)
+    }
+  }
+  for (const mount of input.toolMounts) {
+    if (mount.defaultEnabled === false) continue
+    const definition = ctx.agentTools.list().find(tool => tool.id === mount.toolId)
+    if (definition?.description) texts.push(definition.description)
+    if (definition?.prompt?.guidance) texts.push(definition.prompt.guidance)
+    if (definition?.prompt?.parameterDescriptions) {
+      for (const desc of Object.values(definition.prompt.parameterDescriptions)) {
+        if (typeof desc === 'string') texts.push(desc)
+      }
+    }
+    for (const ref of definition?.prompt?.loreRefs ?? []) resourceIds.add(ref.resourceId)
+  }
+
+  for (const id of resourceIds) {
+    const resource = await ctx.promptResources.getResource(id)
+    if (!resource || resource.tombstoned || !isExtensionResourceAvailable(resource.metadata.origin, input.availableInstallations)) continue
+    visitNode(resource.rootNode)
+    if (hasDynamicProcessor) return undefined
+  }
+  return extractReferencedMacroNames(texts)
 }
 
 async function buildProviderPayloadPreview(input: {

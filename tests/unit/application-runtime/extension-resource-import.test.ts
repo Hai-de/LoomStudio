@@ -244,7 +244,7 @@ describe('Extension prompt resource import', () => {
         code: 'prompt.lore_reference_unresolved', message: expect.stringContaining('missing-elsewhere'),
       }))
       const exported = await runtime.exportPromptResource({ resourceId: presetId })
-      expect(exported.artifact.loreMounts).toBeUndefined()
+      expect('loreMounts' in exported.artifact).toBe(false)
       const copied = await runtime.importPromptResource({ artifact: exported.artifact })
       expect((await runtime.listLoreMounts({ source: { kind: 'preset', id: copied.resource.id } })).mounts).toEqual([])
       await runtime.deletePromptResource({ resourceId: extra.resource.id })
@@ -337,7 +337,7 @@ describe('Extension prompt resource import', () => {
       expect(pipeline.rules.map(rule => rule.id)).toEqual([installed.transformRules[0]!.ruleId])
       expect(pipeline.diagnostics).toContainEqual(expect.objectContaining({ code: 'text.use_unresolved', message: expect.stringContaining('other-device-user-resource') }))
       const exported = await runtime.exportPromptResource({ resourceId: presetId })
-      expect(exported.artifact.textUses).toBeUndefined()
+      expect('textUses' in exported.artifact).toBe(false)
       const copied = await runtime.importPromptResource({ artifact: exported.artifact })
       expect(copied.resource.textUses).toBeUndefined()
       const copiedSession = await runtime.createAgentSession({ agentPresetId: copied.resource.id })

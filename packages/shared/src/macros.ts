@@ -6,6 +6,7 @@ export type MacroCandidate = {
   sourceId: string
   optionId?: string
   optionLabel?: string
+  defaultLabel?: string
   sourceKind: MacroSourceKind
   sourceLabel: string
   value?: string
@@ -18,6 +19,7 @@ export type MacroInspectionEntry = {
   selectedSourceId?: string
   selectedOptionId?: string
   defaultSelection?: MacroSelection
+  defaultLabel?: string
   value?: string
   status: 'resolved' | 'conflict' | 'error'
 }
@@ -107,8 +109,51 @@ export function createVariableRenderContext(input?: {
   }
 }
 
+const macroTokenPattern = /\{\{\s*([\p{L}\p{N}_$]+(?:\.[\p{L}\p{N}_$]+)*)(?:\s*\?\?\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^"'}\s][^}]*?)))?\s*\}\}/gu
+
+function unescapeQuotedFallback(value: string, quote: '"' | "'"): string {
+  return value.replace(/\\(.)/g, (_match, char: string) => {
+    if (char === 'n') return '\n'
+    if (char === 'r') return '\r'
+    if (char === 't') return '\t'
+    if (char === quote || char === '\\') return char
+    return `\\${char}`
+  })
+}
+
+function decodeMacroFallback(
+  doubleQuoted: string | undefined,
+  singleQuoted: string | undefined,
+  bare: string | undefined,
+): string | undefined {
+  if (doubleQuoted !== undefined) return unescapeQuotedFallback(doubleQuoted, '"')
+  if (singleQuoted !== undefined) return unescapeQuotedFallback(singleQuoted, "'")
+  if (bare !== undefined) return bare.trim()
+  return undefined
+}
+
+export function extractReferencedMacroNames(texts: Iterable<string>): Set<string> {
+  const names = new Set<string>()
+  for (const text of texts) {
+    if (!text || !text.includes('{{')) continue
+    macroTokenPattern.lastIndex = 0
+    for (const match of text.matchAll(macroTokenPattern)) {
+      const requestedPath = match[1]
+      if (requestedPath) names.add(canonicalMacroName(requestedPath))
+    }
+  }
+  return names
+}
+
 export function renderVariableMacros(input: string, context: VariableRenderContext, host?: { hostId: string; stage: string }): string {
-  return input.replace(/\{\{\s*([\p{L}\p{N}_$]+(?:\.[\p{L}\p{N}_$]+)*)\s*\}\}/gu, (token, requestedPath: string) => {
+  return input.replace(macroTokenPattern, (
+    token,
+    requestedPath: string,
+    doubleQuoted: string | undefined,
+    singleQuoted: string | undefined,
+    bare: string | undefined,
+  ) => {
+    const fallback = decodeMacroFallback(doubleQuoted, singleQuoted, bare)
     const directAlias = Object.hasOwn(context.snapshot.aliases, requestedPath)
       ? context.snapshot.aliases[requestedPath]
       : undefined
@@ -129,6 +174,10 @@ export function renderVariableMacros(input: string, context: VariableRenderConte
     }
     const resolved = resolveVariable(context.snapshot, resolvedPath)
     if (!resolved) {
+      if (fallback !== undefined) {
+        context.trace.reads.push({ requestedPath, resolvedPath, source: 'computed', ...(host ? { ...host, value: fallback } : {}) })
+        return fallback
+      }
       context.trace.diagnostics.push({ severity: 'warning', code: 'variable.path_missing', path: resolvedPath })
       return token
     }
@@ -137,7 +186,8 @@ export function renderVariableMacros(input: string, context: VariableRenderConte
       return token
     }
     context.trace.reads.push({ requestedPath, resolvedPath, source: resolved.source, ...(host ? { ...host, value: resolved.value } : {}) })
-    return resolved.value === null ? 'null' : String(resolved.value)
+    if (resolved.value === null) return fallback ?? ''
+    return String(resolved.value)
   })
 }
 
@@ -170,6 +220,7 @@ export type MacroProviderDefinition = {
 
 export type MacroOption = { id: string; label: string; value: string }
 export type MacroOptions = Record<string, MacroOption[]>
+export type MacroDefaultLabels = Record<string, string>
 export type MacroSelection = string | { sourceId: string; optionId?: string }
 export type MacroSelectionMap = Record<string, MacroSelection>
 
@@ -216,6 +267,29 @@ export function normalizeMacroOptions(input: unknown): MacroOptions {
       return { id: choice.id, label: choice.label, value: choice.value }
     })]
   }))
+}
+
+export function normalizeMacroDefaultLabels(input: unknown): MacroDefaultLabels {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Macro default labels must be an object')
+  const names = new Set<string>()
+  const labels: MacroDefaultLabels = {}
+  for (const [name, value] of Object.entries(input)) {
+    const key = canonicalMacroName(name)
+    if (!isValidMacroName(name) || isReservedMacroName(name) || names.has(key)) {
+      throw new Error(`Invalid or duplicate macro default label: ${name}`)
+    }
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new Error(`Macro default label must be a non-empty string: ${name}`)
+    }
+    names.add(key)
+    Object.defineProperty(labels, name, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: value.trim(),
+    })
+  }
+  return labels
 }
 
 export function isJsonScalar(value: JsonValue): value is null | boolean | number | string {

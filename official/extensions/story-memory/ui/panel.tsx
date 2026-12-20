@@ -50,7 +50,7 @@ function PolicyForm({ snapshot, busy, save }: { snapshot: Snapshot; busy: boolea
     <div className="settingsBody"><div className="switchRow"><div><strong>自动准备摘要</strong><p>后台整理固定来源，不阻塞主剧情。生成后仍需整批确认。</p></div><Toggle label="自动准备摘要" checked={draft.enabled} disabled={busy} onChange={enabled => setDraft({ ...draft, enabled })} /></div>
       {['原文总结 · LV1', '分层压缩 · LV2'].map((heading, group) => <section className="settingsGroup" key={heading}><h3>{heading}</h3>{fields.slice(group * 3, group * 3 + 3).map(([key, label, hint, min, max]) => <Field key={key} id={`memory-${key}`} label={label} description={hint}>{control => <TextInput {...control} name={key} inputMode="numeric" pattern="[0-9]+" required disabled={busy} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })} onBlur={e => { const raw = e.target.value.trim(); const num = Number(raw); e.target.setCustomValidity(!/^\d+$/.test(raw) || num < min || num > max ? `请输入 ${min}–${max} 之间的整数` : '') }} onInput={e => e.currentTarget.setCustomValidity('')} />}</Field>)}</section>)}
       <section className="presetHint"><BookOpen size={18} /><div><strong>提示词与模型</strong><p>在 Agent 预设中打开「剧情总结」配置模型和提示词。LV1 / LV2 共用一个预设，角色世界书通过锚点提供参考。</p></div></section>
-    </div><footer className="footer"><span className="muted">设置不会重写已生成的摘要。</span><Button disabled={busy} type="submit"><Check size={16} />保存设置</Button></footer>
+    </div><footer className="footer"><span className="muted">修改将在后续生成摘要时生效。</span><Button disabled={busy} type="submit"><Check size={16} />保存设置</Button></footer>
   </form>
 }
 

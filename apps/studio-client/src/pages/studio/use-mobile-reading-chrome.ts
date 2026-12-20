@@ -4,9 +4,9 @@ const editing = 'input, textarea, select, [contenteditable="true"], .cm-editor'
 const controls = '[data-loom-component="stage-floating-header"], [data-loom-object="agent-composer-layer"]'
 const excludedTargets = `${editing}, ${controls}, pre, [role="menu"], [role="listbox"], [role="dialog"]`
 
-const MAX_HIDE_OFFSET = 56 // 行程阈值 (px)，对应顶栏标准高度
-const SNAP_DURATION_MS = 240
-const SNAP_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const MAX_HIDE_OFFSET = 96 // 行程阈值 (px)，避免轻划即误触收起或唤起
+const SNAP_DURATION_MS = 380
+const SNAP_EASING = 'cubic-bezier(0.2, 0, 0.2, 1)'
 const SNAP_TRANSITION = `transform ${SNAP_DURATION_MS}ms ${SNAP_EASING}, opacity ${SNAP_DURATION_MS}ms ease`
 
 /**
@@ -78,9 +78,19 @@ export function useMobileReadingChrome(
       render(0, animated)
     }
 
+    if (!enabled) {
+      for (const surface of getSurfaces()) {
+        surface.style.removeProperty('transition')
+        surface.style.removeProperty('--loom-mobile-chrome-progress')
+      }
+      if (shell.dataset.mobileChromeHidden !== 'false') {
+        shell.dataset.mobileChromeHidden = 'false'
+      }
+      return
+    }
+
     // 初始化时确保完全展示
     reveal(false)
-    if (!enabled) return
 
     const isLocked = () =>
       document.documentElement.dataset.keyboardOpen === 'true' ||
@@ -272,6 +282,10 @@ export function useMobileReadingChrome(
       stage.removeEventListener('touchcancel', handleTouchEnd)
       stage.removeEventListener('wheel', handleWheel)
       stage.removeEventListener('focusin', handleFocusIn)
+      for (const surface of getSurfaces()) {
+        surface.style.removeProperty('transition')
+        surface.style.removeProperty('--loom-mobile-chrome-progress')
+      }
     }
   }, [stageRef, enabled, scope])
 }

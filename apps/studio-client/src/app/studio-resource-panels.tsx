@@ -4,6 +4,7 @@ import type { useStudioState } from './use-studio-state.js'
 import type { useStudioUiState } from './use-studio-ui-state.js'
 import type { useStudioNavigation } from '../shared/studio-shell/use-studio-navigation.js'
 import { LazyContextWorkbench, LazyPresetWorkbench } from './studio-panel-modules.js'
+import { useResourceFrecencyStore } from '../features/global-search/model/resource-frecency-store.js'
 import { formatEntityReference } from '@loom-studio/shared'
 
 type StudioState = ReturnType<typeof useStudioState>
@@ -18,6 +19,8 @@ export function StudioResourcePanels(props: {
   assetWorkspaceId: string
   globalSearchQuery?: string
   searchMatch?: ResourceSearchReveal
+  presetConfigureRequest?: { presetId: string; requestId: number }
+  onOpenQuickSwitch?: (kind: 'lore' | 'preset', currentResourceId?: string) => void
 }) {
   const { state, uiState, navigation, assetWorkspaceId } = props
   const routeResourceId = navigation.route.resourceId
@@ -86,21 +89,22 @@ export function StudioResourcePanels(props: {
         active={active}
         key={state.endpoint}
         {...contextAssetEditorProps}
-        resourceBindings={{ api: state.api.promptResources, endpoint: state.endpoint }}
         searchMatch={props.searchMatch}
         textTransformsApi={state.textTransformsApi}
         onOpenTextUse={(_kind, id) => navigation.openPath(`/studio/extensions?extensionView=scripts&scriptFilter=rules&scriptId=${encodeURIComponent(id)}&temporary=1`)}
         defaultModel={state.defaultModel}
-        resourceDownloadsApi={state.api.resourceDownloads}
         modelProfiles={state.modelProfiles}
         onCreateModel={state.createModelProfile}
         onListModels={state.listProviderModels}
         providerAccounts={state.providerAccounts}
         onSaveModel={state.updatePresetModel}
-        onReturnToLibrary={() => navigation.searchParams.has('toolId') ? navigation.openPath('/studio/agents') : navigation.clearResourceTarget()}
+        activePresetId={state.selectedAgentPresetId ?? state.narrativeAgentSession?.agentPresetId}
+        configureRequest={props.presetConfigureRequest}
+        onOpenQuickSwitch={resourceId => props.onOpenQuickSwitch?.('preset', resourceId)}
         selectedResourceId={uiState.selectedPresetId}
         onSelectResource={id => {
           if (!navigation.isCurrent()) return
+          useResourceFrecencyStore.getState().recordVisit(state.endpoint, id)
           uiState.setSelectedPresetId(id)
           const resource = state.promptResourceDrafts.find(item => item.id === id)
           if (resource) navigation.openResource('preset', id, resource.rootNode.id)
@@ -140,10 +144,13 @@ export function StudioResourcePanels(props: {
         routeResourceId={navigation.route.panel === 'resource' ? navigation.route.resourceId : undefined}
         onSelectResource={(id, replace) => {
           if (!navigation.isCurrent()) return
+          useResourceFrecencyStore.getState().recordVisit(state.endpoint, id)
           const resource = state.promptResourceDrafts.find(item => item.id === id)
           if (resource) navigation.openResource('resource', id, resource.rootNode.id, replace)
           else void navigation.openUri(formatEntityReference({ kind: 'entity', type: 'resource', id }), replace)
         }}
+        onOpenQuickSwitch={resourceId => props.onOpenQuickSwitch?.('lore', resourceId)}
+        onClearTemporary={() => navigation.clearResourceTarget()}
         card={props.currentCard}
         cards={state.cards}
         activePreset={(() => {
@@ -165,7 +172,6 @@ export function StudioResourcePanels(props: {
         onCopyNodeToResource={state.copyContextAssetToResource}
         onMoveNodeToResource={state.moveContextAssetToResource}
         loreMounts={state.loreMounts}
-        onReplaceLoreMounts={state.replaceLoreMounts}
         onReplaceCardResources={state.replaceCardPromptResources}
         routeAssetId={navigation.route.panel === 'resource' ? navigation.route.assetId : undefined}
         searchQuery={navigation.route.panel === 'resource' ? navigation.searchQuery : ''}

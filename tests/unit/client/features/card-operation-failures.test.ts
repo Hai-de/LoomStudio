@@ -174,7 +174,7 @@ describe('Card operation failure propagation', () => {
       if (operation === 'macros') await render().updateCardMacros({ cardId: 'card', expectedVersion: 1, macros: {} })
       else await render().updateCardStateConfig({
         cardId: 'card', expectedVersion: 1, stateDefinitionIds: [], stateEntityTypes: [],
-        timelineStateEntities: [], timelineComponentMounts: [], stateContributionIds: [], timelineStateBindings: [],
+        timelineStateEntities: [], timelineComponentMounts: [], timelineStateBindings: [],
       })
     })
     resolveOld({ cards: [original, other] })

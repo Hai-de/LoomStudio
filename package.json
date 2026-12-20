@@ -3,10 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@9.15.0",
+  "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=24.22.0",
-    "pnpm": ">=9.0.0"
+    "pnpm": ">=12.0.0"
   },
   "scripts": {
     "build": "pnpm run build:packages && tsc -b",
@@ -28,7 +28,7 @@
     "analyze:client": "LOOM_ANALYZE_BUNDLE=1 pnpm --filter @loom-studio/studio-client build",
     "benchmark:context-assets": "node --expose-gc --import tsx scripts/dev/benchmark-context-assets.ts",
     "size:client": "pnpm --filter @loom-studio/studio-client build && size-limit",
-    "resource:author": "tsx scripts/dev/resource-authoring.ts",
+    "resource:author": "tsx packages/authoring-cli/src/cli.ts",
     "extension:author-build": "tsx scripts/pack/build-extension-authoring.ts",
     "official:pack": "tsx scripts/pack/pack-official-content.ts",
     "example:character-status": "tsx scripts/pack/pack-character-status-example.ts",
@@ -80,11 +80,5 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "5.1.2"
-  },
-  "pnpm": {
-    "patchedDependencies": {
-      "sonner@2.0.7": "patches/sonner@2.0.7.patch",
-      "@codemirror/merge@6.12.2": "patches/@codemirror__merge@6.12.2.patch"
-    }
   }
 }

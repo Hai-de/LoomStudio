@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, BookOpen, Braces, FileText, Folder, Image, Link2, Regex, ScrollText } from 'lucide-react'
+import { useCardResourceDirectoryData, useCardScriptSource, type CardResourceDirectoryApi } from '../../features/cards/model/use-card-resource-directory-data.js'
+import { createId, type MacroDefaultLabels, type MacroOption, type MacroOptions } from '@loom-studio/shared'
+import { TextInput } from '@loom-studio/ui'
+import { ArrowLeft, BookOpen, Braces, FileText, Folder, Image, Link2, Plus, Regex, ScrollText, Trash2 } from 'lucide-react'
 import type { Card, ContextAssetNode, PromptResource } from '../../entities/index.js'
 import type { StudioApi } from '../../shared/api/studio-api.js'
 import type { Translator } from '../../shared/i18n/index.js'
@@ -10,7 +12,6 @@ import { TokenSnapshotControl, TokenSnapshotSummary } from '../../features/promp
 import { useResourceTokenSnapshot } from '../../features/prompt-resources/model/use-resource-token-snapshot.js'
 import { LoomScriptSourceFields } from '../../features/loom-scripts/ui/loom-script-source-fields.js'
 import { MacroEntryDetail } from '../../features/state-variables/ui/macro-entry-detail.js'
-import { objectToYaml, yamlToObject } from '../../features/state-variables/model/state-variable-editor.js'
 import { ExtensionSettingsForm } from '../../features/extension-renderers/ui/extension-settings-form.js'
 import type { LongTextEditorMode } from '../../shared/ui/long-text-editor/long-text-editor-model.js'
 import { cardMediaUrl, useCardMediaRevision } from '../../shared/lib/card-media.js'
@@ -23,7 +24,7 @@ type Location = CardResourceLocation
 
 export function CardResourceDirectory(props: {
   cardId: string
-  api: Pick<StudioApi, 'cards' | 'textTransforms' | 'loomScripts' | 'states' | 'extensions' | 'extensionRuntime' | 'portableExtensionPayloads'>
+  api: CardResourceDirectoryApi
   endpoint: string
   resources: PromptResource[]
   onChangeNode(id: string, partial: Partial<ContextAssetNode>): void
@@ -36,24 +37,22 @@ export function CardResourceDirectory(props: {
   t: Translator
 }) {
   const { cardId, api, endpoint, t } = props
-  const queryClient = useQueryClient()
   const mediaRevision = useCardMediaRevision()
-  const card = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'], queryFn: () => api.cards.get(cardId) })
-  const rules = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'rules'], queryFn: () => api.textTransforms.listRules({ kind: 'card', cardId }) })
-  const scripts = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'scripts'], queryFn: () => api.loomScripts.list({ kind: 'card', cardId }) })
-  const definitionIds = card.data?.card.stateDefinitionIds ?? []
-  const definitions = useQuery({
-    queryKey: ['card-resource-directory', endpoint, cardId, 'state', definitionIds],
-    queryFn: () => api.states.listDefinitions(undefined, definitionIds),
-    enabled: Boolean(card.data),
-  })
-  const extensions = useQuery({ queryKey: ['card-resource-directory', endpoint, cardId, 'extensions'], queryFn: () => api.extensions.list({ kind: 'card', cardId }) })
+  const {
+    card,
+    rules,
+    scripts,
+    extensions,
+    payloads,
+    current,
+    invalidateScriptsAndRules,
+    updateCard,
+  } = useCardResourceDirectoryData(api, endpoint, cardId)
   const [location, setLocation] = useState<Location>({})
   const [expandedIds, setExpandedIds] = useState<string[]>(() => props.expandedTreeIds ?? [])
   const scroll = useRestorableScroll<HTMLDivElement>(`card-resources:${endpoint}:${cardId}`)
   const [metadataOpen, setMetadataOpen] = useState(false)
   const [editorMode, setEditorMode] = useState<LongTextEditorMode>('source')
-  const current = card.data?.card
   const boundIds = [...new Set([...(current?.promptResourceIds ?? []), ...(current?.externalPromptResourceIds ?? [])])]
   const boundLore = props.resources.filter(resource => boundIds.includes(resource.id) && resource.resourceKind === 'lore')
   const tokens = useResourceTokenSnapshot([
@@ -62,18 +61,11 @@ export function CardResourceDirectory(props: {
       id: `inline:${cardId}:${index}`, kind: 'entry', label: entry.title ?? '', body: entry.content,
     })),
   ], `${endpoint}:${cardId}`)
-  const payloadIds = current?.portableExtensionPayloadIds ?? []
-  const payloads = useQuery({
-    queryKey: ['card-resource-directory', endpoint, cardId, 'payloads', payloadIds],
-    queryFn: async () => Promise.all(payloadIds.map(id => api.portableExtensionPayloads.get(id).then(result => result.payload))),
-    enabled: payloadIds.length > 0,
-  })
   const { ownedLore, ownedPresets, references, extensionResources } = classifyCardPromptResources(current, props.resources)
   const ownRules = rules.data?.rules ?? []
   const ownScripts = scripts.data?.scripts ?? []
   const selectedRule = location.folder === 'rules' ? ownRules.find(rule => rule.id === location.item) : undefined
   const ruleScript = selectedRule?.scriptDocumentId ? ownScripts.find(script => script.id === selectedRule.scriptDocumentId) : undefined
-  const stateDefinitions = definitions.data?.definitions ?? []
   const installs = extensions.data?.items ?? []
   const groups: CardResourceGroup[] = [
     { key: 'lore', label: t('context.authoring.lore'), entries: [
@@ -83,11 +75,12 @@ export function CardResourceDirectory(props: {
     { key: 'agents', label: t('rail.agent'), entries: ownedPresets.map(resource => ({ id: resource.id, label: resource.rootNode.label })) },
     { key: 'rules', label: t('rail.textTransform'), entries: ownRules.map(rule => ({ id: rule.id, label: rule.name })) },
     { key: 'scripts', label: t('textTransform.ownerScripts'), entries: ownScripts.map(script => ({ id: script.id, label: script.name })) },
-    { key: 'macros', label: t('rail.macro'), entries: Object.keys(current?.macros ?? {}).map(name => ({ id: name, label: name })) },
-    { key: 'state', label: t('character.stateVariables'), entries: [
-      ...(current?.stateTemplates ?? []).map(item => ({ id: `inline:${item.id}`, label: item.label ?? item.id })),
-      ...stateDefinitions.map(item => ({ id: item.id, label: item.label ?? item.id })),
-    ] },
+    { key: 'macros', label: t('rail.macro'), entries: [
+      ...new Set([
+        ...Object.keys(current?.macros ?? {}),
+        ...Object.keys(current?.macroOptions ?? {}),
+      ]),
+    ].map(name => ({ id: name, label: name })) },
     { key: 'extensions', label: t('rail.extensions'), entries: [
       ...(current?.extensionPackages ?? []).map(item => ({ id: `embedded:${item.packageId}`, label: item.packageId })),
       ...installs.map(item => ({ id: `installed:${item.packageId}`, label: item.displayName,
@@ -110,7 +103,7 @@ export function CardResourceDirectory(props: {
       ...(current?.media?.coverAssetId ? [{ id: 'background', label: t('directory.background') }] : []),
     ] },
   ]
-  const visible = groups.filter(group => group.entries.length)
+  const visible = groups.filter(group => group.entries.length > 0 || group.key === 'macros')
   const folder = visible.find(group => group.key === location.folder)
   const resource = [...ownedLore, ...ownedPresets, ...references, ...extensionResources]
     .find(item => item.id === (location.item?.startsWith('resource:') ? location.item.slice(9) : location.item))
@@ -129,7 +122,7 @@ export function CardResourceDirectory(props: {
   function navigate(next: Location) {
     setLocation(next)
   }
-  const error = [card, rules, scripts, definitions, extensions, payloads].find(query => query.isError)?.error
+  const error = [card, rules, scripts, extensions, payloads].find(query => query.isError)?.error
   return <section className={styles.directory} aria-label={t('directory.attachments')}>
     <header className={styles.directoryToolbar}>
       <nav className={styles.breadcrumbs} aria-label={t('directory.attachments')}>
@@ -181,7 +174,31 @@ export function CardResourceDirectory(props: {
           : readCardLoreTarget(item.id, targets, [...ownedLore, ...references, ...extensionResources])
             ? <BookOpen size={16} aria-hidden="true" />
             : item.kind === 'folder'
-              ? <Folder size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />} />
+              ? <Folder size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
+        renderTrailing={item => item.id === 'macros' && current ? (
+          <button
+            aria-label={t('macroAuthoring.add')}
+            title={t('macroAuthoring.add')}
+            type="button"
+            onClick={event => {
+              event.stopPropagation()
+              const existing = new Set([
+                ...Object.keys(current.macros ?? {}),
+                ...Object.keys(current.macroOptions ?? {}),
+              ])
+              let index = existing.size + 1
+              while (existing.has(`macro_${index}`)) index += 1
+              const newName = `macro_${index}`
+              void updateCard({ macros: { ...(current.macros ?? {}), [newName]: '' } })
+                .then(async () => {
+                  await props.onRefreshCards?.()
+                  navigate({ folder: 'macros', item: newName })
+                })
+            }}
+          >
+            <Plus size={13} aria-hidden="true" />
+          </button>
+        ) : null} />
     </div> : null}
     {location.item && resource && ['lore', 'agents', 'references', 'extensions'].includes(location.folder ?? '')
       ? <div className={styles.directoryDetail}>
@@ -204,12 +221,8 @@ export function CardResourceDirectory(props: {
           onSave={async (partial, _version, onCommitted) => {
             const entries = current.lore.entries.map((entry, index) => index === Number(location.item!.slice('card-lore:'.length))
               ? { ...entry, ...(partial.label !== undefined ? { title: partial.label } : {}), ...(partial.body !== undefined ? { content: partial.body } : {}) } : entry)
-            const result = await api.cards.update({ cardId, lore: { entries } })
+            const result = await updateCard({ lore: { entries } })
             onCommitted(result.card.version)
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'] }),
-              queryClient.invalidateQueries({ queryKey: ['character-browser', endpoint, cardId] }),
-            ])
             await props.onRefreshCards?.()
           }} t={t} /> : null}
     {selectedRule ? <div className={styles.directoryDetail}>
@@ -225,40 +238,57 @@ export function CardResourceDirectory(props: {
     {location.item && location.folder === 'scripts' && ownScripts.find(item => item.id === location.item)
       ? <CardScriptEditor key={`${cardId}:${location.item}`} api={api.loomScripts} endpoint={endpoint}
           script={ownScripts.find(item => item.id === location.item)!} t={t}
-          onSaved={() => Promise.all(['scripts', 'rules'].map(kind => queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, kind] })))} /> : null}
-    {location.item && location.folder === 'macros' && current?.macros?.[location.item] !== undefined
+          onSaved={invalidateScriptsAndRules} /> : null}
+    {location.item && location.folder === 'macros' && current && (
+      current.macros?.[location.item] !== undefined || current.macroOptions?.[location.item] !== undefined
+    )
       ? <CardMacroEditor key={`${cardId}:${location.item}`} card={current} name={location.item}
-          onSave={async (name, value, _version, onCommitted) => {
-            const result = await api.cards.update({ cardId, macros: { ...current.macros, [name]: value } })
+          onSave={async (next, onCommitted) => {
+            const nextMacros = { ...(current.macros ?? {}) }
+            const nextOptions: MacroOptions = { ...(current.macroOptions ?? {}) }
+            const nextLabels: MacroDefaultLabels = { ...(current.macroDefaultLabels ?? {}) }
+            const hadDefault = Object.hasOwn(current.macros ?? {}, location.item!)
+            if (next.name !== location.item) {
+              if (Object.hasOwn(nextMacros, next.name) || Object.hasOwn(nextOptions, next.name)) {
+                throw new Error(`宏 "${next.name}" 已存在，请先重命名或删除冲突宏`)
+              }
+              delete nextMacros[location.item!]
+              delete nextOptions[location.item!]
+              delete nextLabels[location.item!]
+            }
+            if (hadDefault || next.value !== '' || next.options.length === 0) {
+              nextMacros[next.name] = next.value
+            } else {
+              delete nextMacros[next.name]
+            }
+            if (next.options.length > 0) nextOptions[next.name] = next.options
+            else delete nextOptions[next.name]
+            if (next.defaultLabel?.trim()) nextLabels[next.name] = next.defaultLabel.trim()
+            else delete nextLabels[next.name]
+            const result = await updateCard({
+              macros: nextMacros,
+              macroOptions: nextOptions,
+              macroDefaultLabels: nextLabels,
+            })
             onCommitted(result.card.version)
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'] }),
-              queryClient.invalidateQueries({ queryKey: ['character-browser', endpoint, cardId] }),
-            ])
             await props.onRefreshCards?.()
+            if (next.name !== location.item) navigate({ folder: 'macros', item: next.name })
+          }}
+          onDelete={async () => {
+            const nextMacros = { ...(current.macros ?? {}) }
+            const nextOptions: MacroOptions = { ...(current.macroOptions ?? {}) }
+            const nextLabels: MacroDefaultLabels = { ...(current.macroDefaultLabels ?? {}) }
+            delete nextMacros[location.item!]
+            delete nextOptions[location.item!]
+            delete nextLabels[location.item!]
+            await updateCard({
+              macros: nextMacros,
+              macroOptions: nextOptions,
+              macroDefaultLabels: nextLabels,
+            })
+            await props.onRefreshCards?.()
+            navigate({})
           }} t={t} /> : null}
-    {location.item && location.folder === 'state' && current && (
-      location.item.startsWith('inline:') || stateDefinitions.some(item => item.id === location.item)
-    ) ? <CardStateDefinitionEditor key={`${cardId}:${location.item}`}
-      card={current} id={location.item} definition={stateDefinitions.find(item => item.id === location.item)}
-      t={t} onSave={async (schema, initial, label, templateVersion, _version, onCommitted) => {
-        if (location.item!.startsWith('inline:')) {
-          const id = location.item!.slice(7)
-          const result = await api.cards.update({ cardId, stateTemplates: (current.stateTemplates ?? []).map(item =>
-            item.id === id ? { ...item, schema, initial, label, templateVersion } : item) })
-          onCommitted(result.card.version)
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'card'] }),
-            queryClient.invalidateQueries({ queryKey: ['character-browser', endpoint, cardId] }),
-          ])
-          await props.onRefreshCards?.()
-        } else {
-          const result = await api.states.upsertDefinition({ definitionId: location.item!,
-            definition: { kind: 'timeline-template', schema, initial, label, templateVersion } })
-          onCommitted(result.definition.version)
-          await queryClient.invalidateQueries({ queryKey: ['card-resource-directory', endpoint, cardId, 'state'] })
-        }
-      }} /> : null}
     {location.item?.startsWith('config:') && location.folder === 'extensions'
       && installs.find(item => item.packageId === location.item!.slice(7))
       ? <CardExtensionConfig api={api.extensionRuntime} cardId={cardId}
@@ -294,7 +324,7 @@ function CardScriptEditor(props: {
   t: Translator
 }) {
   const { script, api, endpoint, t } = props
-  const exported = useQuery({ queryKey: ['card-script-source', endpoint, script.id, script.version], queryFn: () => api.export(script.id) })
+  const { exported, updateScript } = useCardScriptSource(api, endpoint, script.id, script.version)
   const [draft, setDraft] = useState<{ fileName: string; source: string; version: number }>()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -311,8 +341,7 @@ function CardScriptEditor(props: {
       if (!draft || saving) return
       setSaving(true)
       setError('')
-      void api.update({ scriptDocumentId: script.id,
-        fileName: draft.fileName, source: draft.source })
+      void updateScript({ fileName: draft.fileName, source: draft.source })
         .then(result => {
           setDraft({ ...draft, version: result.script.version })
           return props.onSaved()
@@ -321,49 +350,6 @@ function CardScriptEditor(props: {
         .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
         .finally(() => setSaving(false))
     }}>{t('textTransform.save')}</button>
-  </div>
-}
-
-function CardStateDefinitionEditor(props: {
-  card: Card
-  id: string
-  definition?: Awaited<ReturnType<StudioApi['states']['listDefinitions']>>['definitions'][number]
-  onSave(schema: Record<string, import('@loom-studio/shared').JsonValue>,
-    initial: Record<string, import('@loom-studio/shared').JsonValue>,
-    label: string | undefined, templateVersion: number, version: number, onCommitted: (version: number) => void): Promise<void>
-  t: Translator
-}) {
-  const inline = props.id.startsWith('inline:')
-    ? props.card.stateTemplates?.find(item => item.id === props.id.slice(7)) : undefined
-  const template = inline ?? (props.definition?.kind === 'timeline-template' ? props.definition : undefined)
-  const [label, setLabel] = useState(template?.label ?? '')
-  const [templateVersion, setTemplateVersion] = useState(template?.templateVersion ?? 1)
-  const [schemaText, setSchemaText] = useState(() => objectToYaml(template?.schema))
-  const [initialText, setInitialText] = useState(() => objectToYaml(template?.initial))
-  const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [baseVersion, setBaseVersion] = useState(inline ? props.card.version : props.definition?.version)
-  if (!template) return <p className={styles.error} role="alert">{props.t('stateAuthoring.unassigned')}</p>
-  return <div className={styles.stateDefinitionEditor}>
-    <h3>{template.label || (inline?.id ?? props.definition?.id)}</h3>
-    <label>{props.t('stateAuthoring.templateLabel')}<input disabled={saving} value={label} onChange={event => setLabel(event.target.value)} /></label>
-    <label>{props.t('stateAuthoring.templateVersion')}<input disabled={saving} min={1} type="number" value={templateVersion}
-      onChange={event => setTemplateVersion(Number(event.target.value))} /></label>
-    <label>{props.t('stateAuthoring.schema')}<textarea disabled={saving} value={schemaText} onChange={event => setSchemaText(event.target.value)} /></label>
-    <label>{props.t('stateAuthoring.initial')}<textarea disabled={saving} value={initialText} onChange={event => setInitialText(event.target.value)} /></label>
-    {error ? <p role="alert" className={styles.error}>{error}</p> : null}
-    <button type="button" disabled={saving} onClick={() => {
-      setError('')
-      try {
-        const schema = yamlToObject(schemaText, props.t('stateAuthoring.schema'))
-        const initial = yamlToObject(initialText, props.t('stateAuthoring.initial'))
-        if (!Number.isSafeInteger(templateVersion) || templateVersion < 1) throw new Error(props.t('stateAuthoring.templateVersion'))
-        setSaving(true)
-        void props.onSave(schema, initial, label || undefined, templateVersion, baseVersion!, setBaseVersion)
-          .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
-          .finally(() => setSaving(false))
-      } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-    }}>{props.t('stateAuthoring.saveCard')}</button>
   </div>
 }
 
@@ -382,20 +368,80 @@ function CardExtensionConfig(props: {
   </div>
 }
 
-function CardMacroEditor(props: { card: Card; name: string; onSave(name: string, value: string, version: number, onCommitted: (version: number) => void): Promise<void>; t: Translator }) {
+function CardMacroEditor(props: {
+  card: Card
+  name: string
+  onSave(next: { name: string; value: string; defaultLabel?: string; options: MacroOption[] }, onCommitted: (version: number) => void): Promise<void>
+  onDelete(): Promise<void>
+  t: Translator
+}) {
+  const [macroName, setMacroName] = useState(props.name)
   const [value, setValue] = useState(props.card.macros?.[props.name] ?? '')
-  const [baseline, setBaseline] = useState({ version: props.card.version, value })
+  const [defaultLabel, setDefaultLabel] = useState(props.card.macroDefaultLabels?.[props.name] ?? '')
+  const [options, setOptions] = useState<MacroOption[]>(() => structuredClone(props.card.macroOptions?.[props.name] ?? []))
+  const [baseline, setBaseline] = useState(() => JSON.stringify({ name: props.name, value: props.card.macros?.[props.name] ?? '', defaultLabel: props.card.macroDefaultLabels?.[props.name] ?? '', options: props.card.macroOptions?.[props.name] ?? [] }))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  return <MacroEntryDetail title={props.t('macroAuthoring.title')} name={props.name} value={value} editable
-    busy={busy} dirty={value !== baseline.value} error={error} t={props.t}
-    onValueChange={setValue} onSave={() => {
+  const currentKey = JSON.stringify({ name: macroName, value, defaultLabel, options })
+  return <MacroEntryDetail
+    title={macroName || props.t('macroAuthoring.title')}
+    name={macroName}
+    value={value}
+    editable
+    busy={busy}
+    dirty={currentKey !== baseline}
+    error={error}
+    t={props.t}
+    onNameChange={setMacroName}
+    onValueChange={setValue}
+    onDelete={() => {
       setBusy(true)
       setError('')
-      void props.onSave(props.name, value, baseline.version, version => setBaseline({ version, value }))
+      void props.onDelete()
         .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
         .finally(() => setBusy(false))
-    }} />
+    }}
+    onSave={() => {
+      const trimmed = macroName.trim()
+      if (!trimmed) {
+        setError(props.t('macroAuthoring.invalid'))
+        return
+      }
+      setBusy(true)
+      setError('')
+      void props.onSave({ name: trimmed, value, defaultLabel, options }, () => {
+        setBaseline(JSON.stringify({ name: trimmed, value, defaultLabel, options }))
+      })
+        .catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
+        .finally(() => setBusy(false))
+    }}
+  >
+    <label>
+      <span>默认项标题（可选）</span>
+      <TextInput disabled={busy} placeholder="例如：失忆拾荒线" value={defaultLabel} onChange={event => setDefaultLabel(event.target.value)} />
+    </label>
+    <fieldset disabled={busy}>
+      <legend>{props.t('macroAuthoring.options')}</legend>
+      <button type="button" disabled={busy} title={props.t('macroAuthoring.addOption')} aria-label={props.t('macroAuthoring.addOption')}
+        onClick={() => setOptions(current => [...current, { id: createId(), label: '', value: '' }])}>
+        <Plus size={14} aria-hidden="true" />
+      </button>
+      {options.map(option => <div key={option.id}>
+        <label>
+          <span>{props.t('macroAuthoring.optionName')}</span>
+          <TextInput value={option.label} onChange={event => setOptions(current => current.map(item => item.id === option.id ? { ...item, label: event.target.value } : item))} />
+        </label>
+        <button type="button" title={props.t('macroAuthoring.deleteOption')} aria-label={props.t('macroAuthoring.deleteOption')}
+          onClick={() => setOptions(current => current.filter(item => item.id !== option.id))}>
+          <Trash2 size={14} aria-hidden="true" />
+        </button>
+        <label>
+          <span>{props.t('macroAuthoring.value')}</span>
+          <textarea value={option.value} onChange={event => setOptions(current => current.map(item => item.id === option.id ? { ...item, value: event.target.value } : item))} />
+        </label>
+      </div>)}
+    </fieldset>
+  </MacroEntryDetail>
 }
 
 function CardLoreEntry(props: { card: Card; index: number; onSave(partial: Partial<ContextAssetNode>, version: number, onCommitted: (version: number) => void): Promise<void>; t: Translator }) {

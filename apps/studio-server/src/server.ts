@@ -489,6 +489,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             host: extensionHost,
             documents,
             diagnostics,
+            fetch: proxiedFetch,
           })
           resources.scripts = scripts
 

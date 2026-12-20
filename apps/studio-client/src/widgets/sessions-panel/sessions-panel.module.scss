@@ -64,17 +64,17 @@
   gap: 8px;
   cursor: pointer;
   user-select: none;
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
   color: var(--loom-color-text);
 
   span {
-    font-size: 12px;
+    font-size: var(--loom-font-size-3);
     font-weight: 500;
   }
 }
 
 .selectedCountLabel {
-  font-size: 11.5px;
+  font-size: var(--loom-font-size-3);
   color: var(--loom-color-text-subtle);
   margin-left: 2px;
 }
@@ -87,7 +87,7 @@
   border: 0;
   background: transparent;
   color: var(--loom-color-danger, #ef4444);
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
   font-weight: 500;
   cursor: pointer;
   transition: opacity 0.12s ease;
@@ -121,7 +121,7 @@
 }
 
 .sectionTitle {
-  font-size: 11px;
+  font-size: var(--loom-font-size-2);
   font-weight: 600;
   color: var(--loom-color-text-subtle);
   text-transform: uppercase;
@@ -136,7 +136,7 @@
   border-radius: var(--loom-radius-control);
   background: transparent;
   color: var(--loom-color-text-subtle);
-  font-size: 11px;
+  font-size: var(--loom-font-size-2);
   cursor: pointer;
   user-select: none;
   transition: color 0.12s ease;
@@ -175,46 +175,8 @@
 }
 
 .searchContainer {
-  position: relative;
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-}
-
-.searchInput {
-  padding: 6px 26px 6px 9px;
-  border: 0;
-  border-radius: var(--loom-radius-control);
-  background: var(--loom-color-surface-subtle);
-  color: var(--loom-color-text);
-  font-size: 12px;
-  width: 100%;
-  box-sizing: border-box;
-
-  &:focus {
-    outline: 1px solid var(--loom-color-accent);
-  }
-}
-
-.clearSearchBtn {
-  position: absolute;
-  right: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--loom-color-text-subtle);
-  cursor: pointer;
-  transition: color 0.12s ease;
-
-  &:hover {
-    color: var(--loom-color-text);
-  }
 }
 
 .toolbarActions {
@@ -310,7 +272,15 @@
   color: var(--loom-color-text-subtle);
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.12s ease, color 0.12s ease;
+  transition: color 0.12s ease;
+
+  svg {
+    transition: transform var(--loom-motion-duration-standard, 180ms) var(--loom-shell-motion-easing, cubic-bezier(0.2, 0, 0.2, 1));
+  }
+
+  svg[data-open='true'] {
+    transform: rotate(90deg);
+  }
 
   &:hover {
     color: var(--loom-color-text);
@@ -374,13 +344,13 @@
   strong {
     display: block;
     @include text-ellipsis;
-    font-size: 13px;
+    font-size: var(--loom-font-size-4);
     font-weight: 500;
   }
 
   small {
     display: block;
-    font-size: 11px;
+    font-size: var(--loom-font-size-2);
     color: var(--loom-color-text-subtle);
     @include text-ellipsis;
   }
@@ -454,14 +424,14 @@
   gap: 1px;
 
   strong {
-    font-size: 12px;
+    font-size: var(--loom-font-size-3);
     font-weight: 500;
     @include text-ellipsis;
   }
 
   small {
     @include text-ellipsis;
-    font-size: 10.5px;
+    font-size: var(--loom-font-size-2);
     color: var(--loom-color-text-subtle);
   }
 }
@@ -474,7 +444,7 @@
   height: 18px;
   padding: 0 4px;
   border-radius: 9px;
-  font-size: 10.5px;
+  font-size: var(--loom-font-size-2);
   background: var(--loom-color-surface-subtle);
   color: var(--loom-color-text-subtle);
 }
@@ -484,8 +454,8 @@
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 10.5px;
+  border-radius: var(--loom-radius-sm);
+  font-size: var(--loom-font-size-2);
   background: var(--loom-color-surface-raised);
   color: var(--loom-color-text-muted);
 }
@@ -597,13 +567,13 @@
 
   h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--loom-font-size-6);
     font-weight: 600;
     @include text-ellipsis;
   }
 
   span {
-    font-size: 11.5px;
+    font-size: var(--loom-font-size-3);
     color: var(--loom-color-text-subtle);
   }
 }
@@ -616,7 +586,7 @@
   border: 0;
   background: transparent;
   color: var(--loom-color-text);
-  font-size: 13px;
+  font-size: var(--loom-font-size-4);
   font-weight: 500;
   cursor: pointer;
   transition: color 0.12s ease, opacity 0.12s ease;
@@ -654,13 +624,13 @@
   background: var(--loom-color-surface-subtle);
 
   span {
-    font-size: 10.5px;
+    font-size: var(--loom-font-size-2);
     color: var(--loom-color-text-subtle);
     text-transform: uppercase;
   }
 
   strong {
-    font-size: 12.5px;
+    font-size: var(--loom-font-size-4);
     font-weight: 500;
     @include text-ellipsis;
   }
@@ -673,7 +643,7 @@
 }
 
 .sectionTitle {
-  font-size: 12.5px;
+  font-size: var(--loom-font-size-4);
   font-weight: 600;
   color: var(--loom-color-text-muted);
   margin: 0;
@@ -699,7 +669,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--loom-font-size-2);
   color: var(--loom-color-text-subtle);
 }
 
@@ -710,7 +680,7 @@
 }
 
 .logRevisionBadge {
-  font-size: 10px;
+  font-size: var(--loom-font-size-1);
   padding: 1px 5px;
   border-radius: 3px;
   background: var(--loom-color-surface-raised);
@@ -719,7 +689,7 @@
 }
 
 .logSourceBadge {
-  font-size: 10px;
+  font-size: var(--loom-font-size-1);
   padding: 1px 5px;
   border-radius: 3px;
   background: color-mix(in srgb, var(--loom-color-accent) 15%, transparent);
@@ -728,7 +698,7 @@
 
 .logNodeText {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
   line-height: 1.5;
   color: var(--loom-color-text);
   @include line-clamp(3);
@@ -747,14 +717,14 @@
   padding: 8px 10px;
   border-radius: var(--loom-radius-control);
   background: var(--loom-color-surface-subtle);
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
 }
 
 .transcriptEntryHeader {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--loom-font-size-2);
   font-weight: 500;
   color: var(--loom-color-text-subtle);
 }
@@ -770,7 +740,7 @@
 .transcriptReasoning {
   padding: 6px 10px;
   color: var(--loom-color-text-subtle);
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
 
   summary {
     width: fit-content;
@@ -790,7 +760,7 @@
   padding: 36px 16px;
   gap: 8px;
   color: var(--loom-color-text-subtle);
-  font-size: 12.5px;
+  font-size: var(--loom-font-size-4);
   text-align: center;
 
   svg {
@@ -855,14 +825,14 @@
   gap: 8px;
 
   strong {
-    font-size: 13px;
+    font-size: var(--loom-font-size-4);
     font-weight: 500;
     @include text-ellipsis;
   }
 }
 
 .profileBadge {
-  font-size: 10.5px;
+  font-size: var(--loom-font-size-2);
   padding: 1px 6px;
   border-radius: 3px;
   background: color-mix(in srgb, var(--loom-color-accent) 12%, transparent);
@@ -874,7 +844,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--loom-font-size-3);
   color: var(--loom-color-text-subtle);
 }
 
@@ -886,7 +856,7 @@
   border: 0;
   background: transparent;
   color: var(--loom-color-text-subtle);
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
   cursor: pointer;
   flex-shrink: 0;
   transition: color 0.12s ease, opacity 0.12s ease;
@@ -913,7 +883,7 @@
   border-radius: var(--loom-radius-control);
   background: var(--loom-color-surface-subtle);
   color: var(--loom-color-text-subtle);
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
   line-height: 1.5;
   margin: 0;
 }
@@ -961,6 +931,14 @@
     opacity: 1;
     transform: none;
   }
+
+  .expandButton svg {
+    transition: none;
+  }
+}
+
+:global(html[data-loom-motion='reduce']) .expandButton svg {
+  transition: none;
 }
 
 :global(html[data-loom-glass-panels='true']) {
@@ -1012,4 +990,22 @@
 @include respond-below('narrow') {
   .sessionHeader { flex-wrap: wrap; }
   .sessionActions { flex-wrap: wrap; }
+}
+
+
+.timelineNotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  font-size: var(--loom-font-size-2);
+  color: var(--loom-color-text-subtle);
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--loom-color-divider);
+  }
 }

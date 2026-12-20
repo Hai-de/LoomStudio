@@ -1,11 +1,12 @@
 import { t as defaultDialogT } from '../../../../shared/i18n/index.js'
-import { Copy, Link2, Plus, RotateCcw, Save, SquareArrowRightEnter, Trash2 } from 'lucide-react'
+import { BookPlus, Copy, Plus, RotateCcw, Save, SquareArrowRightEnter, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PromptResource } from '../../../../entities/index.js'
 import type { Translator } from '../../../../shared/i18n/index.js'
-import { Dialog } from '@loom-studio/ui'
+import { Button, Dialog } from '@loom-studio/ui'
 import { notify } from '../../../../shared/notifications/index.js'
 import { confirm } from '../../../../shared/ui/confirm-dialog/index.js'
+import { PermanentDeleteOption } from '../../../../shared/ui/permanent-delete-option/index.js'
 import styles from './prompt-resource-toolbar.module.scss'
 import { TokenSnapshotControl, TokenSnapshotSummary } from '../resource-token-summary.js'
 import type { ResourceTokenSnapshot } from '../../model/use-resource-token-snapshot.js'
@@ -13,6 +14,7 @@ import type { ResourceTokenSnapshot } from '../../model/use-resource-token-snaps
 type PromptResourceToolbarProps = {
   leadingActions?: ReactNode
   trailingActions?: ReactNode
+  hideResourceActions?: boolean
   tokenSnapshot?: ResourceTokenSnapshot
   tokenSnapshotIncomplete?: boolean
   resourceKind: PromptResource['resourceKind']
@@ -27,8 +29,6 @@ type PromptResourceToolbarProps = {
   onDuplicate(resourceId: string): Promise<string | undefined>
   onImport(file: File): Promise<string | undefined>
   onSelect(resourceId: string): void
-  onBindResources?(): void
-  bindResourcesLabel?: string
 }
 
 export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
@@ -105,54 +105,51 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
           </button>
           </>
         ) : null}
-        <button
-          aria-label={props.t('promptResource.create')}
-          title={props.t('promptResource.create')}
-          type="button"
-          onClick={() => void selectResult(props.onCreate(props.resourceKind), props.t('notify.success.created'))}
-        >
-          <Plus aria-hidden="true" />
-        </button>
-        <button
-          aria-label={props.t('promptResource.duplicate')}
-          disabled={!selected}
-          title={props.t('promptResource.duplicate')}
-          type="button"
-          onClick={() => selected && void selectResult(props.onDuplicate(selected.id), props.t('notify.success.created'))}
-        >
-          <Copy aria-hidden="true" />
-        </button>
-        <button
-          aria-label={props.t('promptResource.import')}
-          title={props.t('promptResource.import')}
-          type="button"
-          onClick={() => importInputRef.current?.click()}
-        >
-          <SquareArrowRightEnter aria-hidden="true" />
-        </button>
-        {props.onBindResources ? (
-          <button
-            aria-label={props.bindResourcesLabel ?? props.t('context.cardBindings.action')}
-            title={props.bindResourcesLabel ?? props.t('context.cardBindings.action')}
-            type="button"
-            onClick={props.onBindResources}
-          >
-            <Link2 aria-hidden="true" />
-          </button>
-        ) : null}
-        <button
-          aria-label={props.t('promptResource.delete')}
-          disabled={!selected}
-          title={props.t('promptResource.delete')}
-          type="button"
-          onClick={() => {
-            setError(undefined)
-            setPermanentDelete(false)
-            if (selected) setPendingDelete(selected)
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-        </button>
+        {props.hideResourceActions ? null : (
+          <>
+            {props.leadingActions || props.tokenSnapshot || (selected && props.draftResourceIds.includes(selected.id)) ? (
+              <span aria-hidden="true" className={styles.actionDivider} />
+            ) : null}
+            <button
+              aria-label={props.t('promptResource.create')}
+              title={props.t('promptResource.create')}
+              type="button"
+              onClick={() => void selectResult(props.onCreate(props.resourceKind), props.t('notify.success.created'))}
+            >
+              {props.resourceKind === 'lore' ? <BookPlus aria-hidden="true" /> : <Plus aria-hidden="true" />}
+            </button>
+            <button
+              aria-label={props.t('promptResource.duplicate')}
+              disabled={!selected}
+              title={props.t('promptResource.duplicate')}
+              type="button"
+              onClick={() => selected && void selectResult(props.onDuplicate(selected.id), props.t('notify.success.created'))}
+            >
+              <Copy aria-hidden="true" />
+            </button>
+            <button
+              aria-label={props.t('promptResource.import')}
+              title={props.t('promptResource.import')}
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+            >
+              <SquareArrowRightEnter aria-hidden="true" />
+            </button>
+            <button
+              aria-label={props.t('promptResource.delete')}
+              disabled={!selected}
+              title={props.t('promptResource.delete')}
+              type="button"
+              onClick={() => {
+                setError(undefined)
+                setPermanentDelete(false)
+                if (selected) setPendingDelete(selected)
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+            </button>
+          </>
+        )}
         {props.trailingActions}
       </div>
       {props.tokenSnapshot && (props.tokenSnapshot.summary || props.tokenSnapshot.pending || props.tokenSnapshot.error)
@@ -173,13 +170,12 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
       <Dialog closeLabel={defaultDialogT('common.close')}
         actions={(
           <>
-            <button disabled={deleting} type="button" onClick={() => setPendingDelete(undefined)}>
+            <Button disabled={deleting} onClick={() => setPendingDelete(undefined)}>
               {props.t('promptResource.cancel')}
-            </button>
-            <button
-              className={styles.deleteAction}
+            </Button>
+            <Button
+              variant="danger"
               disabled={deleting}
-              type="button"
               onClick={() => {
                 if (!pendingDelete) return
                 setDeleting(true)
@@ -194,7 +190,7 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
               }}
             >
               {props.t('promptResource.confirmDelete')}
-            </button>
+            </Button>
           </>
         )}
         closeOnBackdrop
@@ -205,10 +201,7 @@ export function PromptResourceToolbar(props: PromptResourceToolbarProps) {
         title={props.t('promptResource.deleteConfirmTitle')}
         onClose={() => setPendingDelete(undefined)}
       >
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', cursor: 'pointer', marginTop: '4px' }}>
-          <input checked={permanentDelete} disabled={deleting} type="checkbox" onChange={event => setPermanentDelete(event.target.checked)} />
-          <span>直接永久删除（跳过回收站，无法恢复）</span>
-        </label>
+        <PermanentDeleteOption checked={permanentDelete} disabled={deleting} onChange={setPermanentDelete} />
         {error ? <p role="alert">{error}</p> : null}
       </Dialog>
     </div>

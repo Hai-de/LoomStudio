@@ -181,8 +181,32 @@ function markHistoryBoundary(plan: SummaryPlan, messages: ChatMessage[], entries
 }
 
 /** A transient task per Session; a restart discards preparation, never adopted history. */
-export function createSessionSummaryCoordinator(ctx: Context) {
+function createSessionSummaryCoordinator(ctx: Context) {
+  const MAX_TERMINAL_SUMMARY_ENTRIES = 64
   const pending = new Map<string, Pending>()
+  const releaseTerminalPayload = (task: Pending) => {
+    task.result = undefined
+    task.toolArguments = undefined
+    task.promise = undefined
+    task.plan = {
+      ...task.plan,
+      previous: '',
+      memory: undefined,
+    }
+    let terminalCount = 0
+    for (const entry of pending.values()) {
+      if (entry.status.state === 'adopted' || entry.status.state === 'failed') terminalCount += 1
+    }
+    if (terminalCount > MAX_TERMINAL_SUMMARY_ENTRIES) {
+      for (const [oldestId, oldest] of pending) {
+        if (oldestId !== task.plan.sessionId && (oldest.status.state === 'adopted' || oldest.status.state === 'failed')) {
+          pending.delete(oldestId)
+          terminalCount -= 1
+          if (terminalCount <= MAX_TERMINAL_SUMMARY_ENTRIES) break
+        }
+      }
+    }
+  }
   const status = (sessionId: string): SessionSummaryStatus => ({ ...(pending.get(sessionId)?.status ?? { state: 'idle' }) })
   const deletedSession = new Error('Summary Session deleted')
   async function record(task: Pending, state: 'preparing' | 'submitted' | 'failed', content: string, request?: RuntimeRequestContext, toolArguments?: string) {
@@ -252,6 +276,7 @@ export function createSessionSummaryCoordinator(ctx: Context) {
       } catch (error) {
         task.status = { ...task.status, state: 'failed', error: error instanceof Error ? error.message : String(error) }
         await record(task, 'failed', task.status.error!)
+        releaseTerminalPayload(task)
       }
     })()
     return task.promise
@@ -316,9 +341,11 @@ export function createSessionSummaryCoordinator(ctx: Context) {
           summaryEntryId: committed.value.entries[0]!.id, rawHeadNodeId: source.nodeId }) }
         catch (error) { task.status.error = `Memory notification failed: ${String(error)}` }
       }
+      releaseTerminalPayload(task)
     } catch (error) {
       task.status = { ...task.status, state: 'failed', error: error instanceof Error ? error.message : String(error) }
       await record(task, 'failed', task.status.error!)
+      releaseTerminalPayload(task)
     }
     return status(sessionId)
   }
@@ -331,6 +358,7 @@ export function createSessionSummaryCoordinator(ctx: Context) {
       task.controller.abort('Session summary cancelled')
       task.status = { ...task.status, state: 'failed', error: 'Session summary cancelled' }
       await record(task, 'failed', task.status.error!)
+      releaseTerminalPayload(task)
     }
     return status(sessionId)
   } }

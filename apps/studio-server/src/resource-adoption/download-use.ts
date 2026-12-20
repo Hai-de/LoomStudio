@@ -49,7 +49,9 @@ export function createResourceDownloadUse(options: {
   }
   async function trackAdopted(taskId: string, targetId?: string): Promise<string | undefined> {
     try {
-      if (options.downloads.get(taskId).version) await options.downloads.track({ taskId, targetId })
+      const task = options.downloads.get(taskId)
+      if (!task.version || task.source.adapterId === 'upload') return undefined
+      await options.downloads.track({ taskId, targetId })
     } catch (error) {
       return `资源采用已完成，但更新来源登记失败：${error instanceof Error ? error.message : String(error)}`
     }
@@ -151,6 +153,8 @@ export function createResourceDownloadUse(options: {
         if (artifact.kind === 'extension' && preview.cardTarget) {
           const task = options.downloads.get(taskId)
           if (!task.packageId || !task.version) throw new Error('扩展归档缺少已验证的身份与版本')
+          const currentCard = await options.runtime.getCard({ cardId: preview.cardTarget.id })
+          if (currentCard.card.version !== preview.cardTarget.version) throw new Error('目标角色在预览后发生变化，请重新准备')
           const updated = await options.runtime.attachCardExtensionPackage({ cardId: preview.cardTarget.id,
             archive: { packageId: task.packageId, version: task.version, archiveBase64: bytes.toString('base64') } }, { clientId })
           result = { kind: artifact.kind, id: updated.card.id, message: '扩展归档已附加到角色；请在角色扩展面板继续安装或更新，尚未启用或授予权限' }
@@ -169,6 +173,10 @@ export function createResourceDownloadUse(options: {
           }
         }
         completed.set(token, result)
+        if (completed.size > 200) {
+          const oldest = completed.keys().next().value
+          if (oldest !== undefined) completed.delete(oldest)
+        }
         result.warning = await trackAdopted(taskId, result.id)
         if (result.warning) result.message += `；${result.warning}`
         options.logger?.info(`Resource adopted · ${result.kind}${result.id ? ` · ${result.id}` : ''}`, {

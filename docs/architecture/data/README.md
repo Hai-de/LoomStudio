@@ -141,7 +141,12 @@ Prompt Resource 不使用 `airp.promptResource` Document 作为权威存储。`P
 
 Lore Mount 的 `resolvedLoreResourceId: null` 表示引用暂不可解析，不等于删除。替换列表二选一：资源 ID 列表，或可保留原 Mount ID 的 Mount 列表；Mount ID 必须属于指定来源。资源可消费性与包内引用映射由 Runtime 处理。
 
-单机常规 CRUD 资源编辑默认采用 last-write-wins（`expectedVersion` 在 API 边界保留为可选兼容字段，仅离线导入导出、VFS CodeAct 读写基线与更新预览→应用保留显式基线检查）。包图标等展示 metadata 仍随 Header 存储，不改变资源身份、归属或消费配置。
+单机常规 CRUD 资源编辑默认采用 last-write-wins（`expectedVersion` 在 API 边界保留为可选兼容字段，如 `upsertExtensionConfig.expectedVersion` 已标 `@deprecated`；仅离线导入导出、VFS CodeAct 读写基线与更新/采纳“预览→应用”保留显式基线检查，例如 `download-use.ts` 在提交前核对 `cardTarget.version`）。包图标等展示 metadata 仍随 Header 存储，不改变资源身份、归属或消费配置。
+
+时间线与角色卡的删除/回收站生命周期：
+
+- **软删除与附属会话隐藏**：软删除时间线仅置 `narrative_timelines.tombstoned = 1` 以支持从回收站完整恢复，但 `AgentStore.listSessions`（除非显式传入 `includeTombstonedTimeline: true`）、`listRunStates` 与全局搜索统一隐藏归属于已软删时间线的附属会话，恢复后自动重现。
+- **永久物理回收**：永久删除时间线/角色卡（含 `includePlayData: true`）与回收站到期清理统一复用 `purgeTimelineDataInTransaction`，物理清除 `narrative_swipe_groups`、根/附属 `agent_sessions`、`agent_transcript_entries`、`agent_tool_invocations`、`agent_summary_tasks` 及关联文档。
 
 其他小型低频配置与资源采用既有 Document 类型，例如 Card Source、Provider 配置、Import Bundle、Loom Script 和 Script Mount。旧 `airp.agentPreset` / `airp.agentProfile` 不再是 Agent Preset 权威，Preset CRUD 操作 PromptResourceStore。Script 的源码字节与 Document/Mount 分工见 [Script Runtime](../extensions/loom-script-runtime.md)。
 

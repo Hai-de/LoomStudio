@@ -3,7 +3,7 @@ import { StudioPanelActive } from '../../../shared/studio-shell/studio-panel-act
 import { MobileTabPageActive } from '../../../shared/ui/mobile-tab-pages/mobile-tab-pages.js'
 import { useWorkbenchView } from '../../../shared/studio-shell/use-workbench-view.js'
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp, Clock, Code2, Copy, FileText, Folder, FolderOpen, Globe, Layers, Maximize2, Minus, Plus, RefreshCw, Save } from 'lucide-react'
+import { ChevronRight, Clock, Code2, Copy, FileText, Folder, FolderOpen, Globe, Layers, Maximize2, Minus, Plus, RefreshCw, Save } from 'lucide-react'
 import { notify } from '../../../shared/notifications/index.js'
 import type { JsonValue as ClientJsonValue } from '@loom-studio/shared'
 import type { StateTarget } from '../../../entities/index.js'
@@ -335,7 +335,7 @@ export function StateVariablesPanel(props: Props) {
             type="button"
             onClick={() => toggleExpanded(capabilities.path)}
           >
-            {expanded ? <ChevronUp aria-hidden="true" size={12} /> : <ChevronDown aria-hidden="true" size={12} />}
+            <ChevronRight className={styles.disclosureChevron} data-open={expanded || undefined} aria-hidden="true" size={12} />
             <span>{expanded ? props.t('stateVariables.collapse') : props.t('stateVariables.edit')}</span>
           </button>
         </div>

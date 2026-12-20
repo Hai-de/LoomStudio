@@ -1,5 +1,5 @@
 import { t as defaultDialogT } from '../../i18n/index.js'
-import { ChevronDown, ChevronRight, Info, GripVertical, MoreHorizontal, X } from 'lucide-react'
+import { ChevronRight, Info, GripVertical, MoreHorizontal, X } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { measureFileTreeElement, observeFileTreeOffset } from './file-tree-virtual-scroll.js'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type ElementType } from 'react'
@@ -9,9 +9,11 @@ import { useSlidingHover } from '../../hooks/use-sliding-hover.js'
 import { readDragTopScrollSpeed, readDropPosition, readDropZone, readFileTreeKeyboardTarget, readVisibleFileTreeNodes, type FileTreeNode } from './file-tree-model.js'
 import { createTranslator, resolveCurrentLocale } from '../../i18n/index.js'
 import { useListSelection } from './use-list-selection.js'
+import { resolveIconPackUrl, useFileTreeIconPackStore, type FileTreeIconDomain } from './file-tree-icon-pack.js'
 import styles from './file-tree.module.scss'
 
 export type { FileTreeNode } from './file-tree-model.js'
+export type { FileTreeIconDomain } from './file-tree-icon-pack.js'
 
 export type FileTreeBatchAction = {
   id: string
@@ -51,6 +53,7 @@ type FileTreeProps = {
   onExpandedIdsChange: (expandedIds: string[]) => void
   onSelect: (node: FileTreeNode) => void
   canOpenFolderDetails?: (node: FileTreeNode) => boolean
+  iconDomain?: FileTreeIconDomain
   renderIcon?: (node: FileTreeNode, expanded: boolean) => ReactNode
   renderLabelSuffix?: (node: FileTreeNode) => ReactNode
   renderMetaLeading?: (node: FileTreeNode) => ReactNode
@@ -58,11 +61,16 @@ type FileTreeProps = {
   renderExpandedRow?: (node: FileTreeNode) => ReactNode
   selectedId?: string
   revealId?: string
+  revealToken?: number
   variant?: 'tree' | 'flat' | 'indented'
   virtualized?: boolean
 }
 
 export function FileTree(props: FileTreeProps) {
+  const activeIconPack = useFileTreeIconPackStore(state => state.activePack)
+  const failedIconUrls = useFileTreeIconPackStore(state => state.failedUrls)
+  const markIconUrlFailed = useFileTreeIconPackStore(state => state.markUrlFailed)
+  const iconDomain = props.iconDomain ?? 'generic'
   const [contextOpen, setContextOpen] = useState(false)
   const [contextActions, setContextActions] = useState<MenuAction[]>([])
   const lastContextMenuTimeRef = useRef(0)
@@ -222,14 +230,18 @@ export function FileTree(props: FileTreeProps) {
     props.onExpandedIdsChange([...next])
   }
 
-  function focusNode(id: string | undefined) {
+  function focusNode(id: string | undefined, align: 'auto' | 'center' = 'auto') {
     if (!id) return
     setFocusedId(id)
     if (props.virtualized) {
       const index = visibleNodes.findIndex(item => item.node.id === id)
-      if (index >= 0) virtualizer.scrollToIndex(index, { align: 'auto' })
+      if (index >= 0) virtualizer.scrollToIndex(index, { align })
     }
-    requestAnimationFrame(() => treeItemRefs.current.get(id)?.focus())
+    requestAnimationFrame(() => {
+      const element = treeItemRefs.current.get(id)
+      if (!props.virtualized && align === 'center') element?.scrollIntoView?.({ block: 'center' })
+      element?.focus()
+    })
   }
 
   useEffect(() => {
@@ -237,10 +249,11 @@ export function FileTree(props: FileTreeProps) {
       revealedIdRef.current = undefined
       return
     }
-    if (revealedIdRef.current === props.revealId || !visibleNodes.some(item => item.node.id === props.revealId)) return
-    revealedIdRef.current = props.revealId
-    focusNode(props.revealId)
-  }, [props.revealId, visibleNodes])
+    const key = props.revealToken !== undefined ? `${props.revealId}:${props.revealToken}` : props.revealId
+    if (revealedIdRef.current === key || !visibleNodes.some(item => item.node.id === props.revealId)) return
+    revealedIdRef.current = key
+    focusNode(props.revealId, props.revealToken !== undefined ? 'center' : 'auto')
+  }, [props.revealId, props.revealToken, visibleNodes])
 
   function selectNode(node: FileTreeNode) {
     if (node.kind !== 'folder' || node.isSection) props.onSelect(node)
@@ -472,7 +485,13 @@ export function FileTree(props: FileTreeProps) {
         onSelect={selectNode}
         onToggleExpand={toggleExpand}
         renderChildren={renderChildren}
-        renderIcon={props.renderIcon}
+        renderIcon={(node, expanded) => {
+          const packUrl = resolveIconPackUrl(activeIconPack, node, expanded, iconDomain, failedIconUrls)
+          if (packUrl) {
+            return <img className={styles.packIcon} src={packUrl} alt="" decoding="async" draggable={false} onError={() => markIconUrlFailed(packUrl)} />
+          }
+          return props.renderIcon?.(node, expanded)
+        }}
         renderLabelSuffix={props.renderLabelSuffix}
         renderMetaLeading={props.renderMetaLeading}
         renderTrailing={node => node.kind === 'folder' && !node.isSection && props.canOpenFolderDetails?.(node) ? <>
@@ -514,7 +533,6 @@ export function FileTree(props: FileTreeProps) {
     <ContextMenu onOpenChange={open => {
       setContextOpen(open)
       lastContextMenuTimeRef.current = Date.now()
-      if (!open) setContextActions([])
     }}>
       <ContextMenuTrigger asChild disabled={!props.getActions && !props.getBatchActions}>
         <div
@@ -667,7 +685,9 @@ function FileTreeRow(props: {
   const expanded = props.node.isSection || (hasChildren && props.expandedIds.has(props.node.id))
   const selected = props.batchSelectedIds?.size ? props.batchSelectedIds.has(props.node.id) : props.node.id === props.selectedId
   const [actionsOpen, setActionsOpen] = useState(false)
-  const actions = actionsOpen ? props.getActions?.(props.node) ?? [] : []
+  const lastActionsRef = useRef<MenuAction[]>([])
+  if (actionsOpen) lastActionsRef.current = props.getActions?.(props.node) ?? []
+  const actions = lastActionsRef.current
   const metaLeading = props.renderMetaLeading?.(props.node)
   const labelSuffixElement = props.renderLabelSuffix?.(props.node)
   const trailingElement = props.renderTrailing?.(props.node)
@@ -777,7 +797,7 @@ function FileTreeRow(props: {
                 props.onToggleExpand(props.node.id)
               }}
             >
-              {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+              <ChevronRight aria-hidden="true" data-open={expanded || undefined} />
             </button>
           ) : <span className={styles.disclosure} aria-hidden="true" />}
           {props.variant !== 'flat' && props.variant !== 'indented' && expanded && hasChildren ? <span className={styles.branchContinuation} aria-hidden="true" /> : null}
@@ -849,11 +869,9 @@ function FileTreeRow(props: {
                   <MoreHorizontal aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
-              {actionsOpen ? (
-                <DropdownMenuContent align="start" side="bottom">
-                  {renderMenuContent(actions, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator)}
-                </DropdownMenuContent>
-              ) : null}
+              <DropdownMenuContent align="start" side="bottom">
+                {renderMenuContent(actions, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator)}
+              </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
         </div>

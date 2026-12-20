@@ -19,7 +19,7 @@ const controller: MacroAuthoringController = {
   selectNode: () => undefined,
   addRow: () => undefined,
   updateRow: () => undefined,
-  removeRow: () => undefined,
+  removeRow: async () => undefined,
   save: async () => undefined,
 }
 const inspection = {
@@ -67,7 +67,7 @@ describe('macro panel UI', () => {
     expect(explorer).toContain('writing.style')
     expect(explorer).toContain('lucide-bot')
     expect(detail).toContain('<legend>候选值</legend>')
-    expect(detail.match(/data-loom-ui-text-input/g)).toHaveLength(2)
+    expect(detail.match(/data-loom-ui-text-input/g)).toHaveLength(3)
     expect(detail).not.toContain('<legend>文风</legend>')
   })
 

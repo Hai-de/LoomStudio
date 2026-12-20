@@ -69,7 +69,9 @@ beforeEach(() => { hooks.cursor = 0; hooks.values = []; hooks.effects = [] })
 describe('controlled resource reference dialog', () => {
   it('renders nothing without a URI and does not need router or window event wiring', () => {
     const f = fixture()
-    expect(f.render()).toBeNull()
+    const tree = f.render()
+    expect(tree!.type).toBe(Dialog)
+    expect(tree!.props.open).toBe(false)
     expect(f.getResource).not.toHaveBeenCalled()
     expect(f.getCard).not.toHaveBeenCalled()
     expect(f.props.onClose).not.toHaveBeenCalled()
@@ -92,7 +94,7 @@ describe('controlled resource reference dialog', () => {
     ;(tree!.props.onClose as () => void)()
     expect(f.props.onClose).toHaveBeenCalledTimes(2)
     f.props.uri = undefined
-    expect(f.render()).toBeNull()
+    expect(f.render()!.props.open).toBe(false)
   })
 
   it('delegates an entity URI without closing or issuing an editor navigation', async () => {
@@ -133,9 +135,11 @@ describe('controlled resource reference dialog', () => {
     f.props.uri = cardUri
     f.render()
     f.props.uri = undefined
-    expect(f.render()).toBeNull()
+    expect(f.render()!.props.open).toBe(false)
     pending.resolve({ card: { id: 'card/1', name: 'Late card', version: 1 } })
-    expect(await f.settle()).toBeNull()
+    const settled = await f.settle()
+    expect(settled!.props.open).toBe(false)
+    expect(settled!.props.title).not.toBe('Late card')
     expect(f.props.onNavigate).not.toHaveBeenCalled()
   })
 })

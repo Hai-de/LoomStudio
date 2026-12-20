@@ -86,13 +86,20 @@ export function useScriptRuntime(input: {
           ...(latest.current.presetId ? { presetId: latest.current.presetId } : {}),
         })
         if (!runtime.active || request !== runtime.request) return
-        runtime.mounts = result.mounts.filter(mount => mount.target?.kind !== 'workspace' || Boolean(scope.timelineId))
+        runtime.mounts = result.mounts
         runtime.scope = scope
         await reconcile()
         if (!runtime.active || request !== runtime.request) return
         runtime.resolvedKey = key
         for (const mount of result.unavailableMounts) {
-          if (mount.enabled) notify.warning(t('scripts.runtime.enabledUnavailable'), { description: t(mount.reason === 'script-missing' ? 'scripts.runtime.scriptMissing' : 'scripts.runtime.extensionMissing'), details: mount.message, id: `loom-script-unavailable:${mount.mountId}`, action: inspectAction(mount.reason === 'script-missing' ? undefined : mount.scriptDocumentId) })
+          if (mount.enabled) {
+            const descriptionKey = mount.reason === 'script-missing'
+              ? 'scripts.runtime.scriptMissing'
+              : mount.reason === 'adoption-required'
+                ? 'scripts.runtime.adoptionRequired'
+                : 'scripts.runtime.extensionMissing'
+            notify.warning(t('scripts.runtime.enabledUnavailable'), { description: t(descriptionKey), details: mount.message, id: `loom-script-unavailable:${mount.mountId}`, action: inspectAction(mount.reason === 'script-missing' ? undefined : mount.scriptDocumentId) })
+          }
         }
         for (const instance of result.serverInstances ?? []) {
           if (instance.state === 'active') continue
@@ -120,12 +127,10 @@ export function useScriptRuntime(input: {
     const pruneContext = () => {
       const scope = input.rendererHost.scopeSnapshot()
       if (JSON.stringify(scope) === JSON.stringify(runtime.scope)) return
-      const previous = runtime.scope
       runtime.scope = scope
       runtime.request++
       runtime.mounts = runtime.mounts.filter(mount => {
         if (mount.target?.kind === 'card') return mount.target.cardId === scope.cardId
-        if (mount.target?.kind === 'workspace') return Boolean(scope.timelineId) && scope.timelineId === previous.timelineId
         return true
       })
       // Removing a scope aborts its old Host before waiting for the next resolver request.

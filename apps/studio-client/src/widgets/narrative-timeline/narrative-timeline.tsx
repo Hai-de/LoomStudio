@@ -669,32 +669,21 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
         )}
       >
         {pendingSharedEdit ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', borderTop: '1px solid var(--loom-color-border-subtle)' }}>
+          <div className={styles.sharedEditBody}>
+            <div className={styles.sharedEditList}>
               {pendingSharedEdit.branches.slice(0, 8).map(branch => (
-                <div
-                  key={branch.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '6px 4px',
-                    borderBottom: '1px solid var(--loom-color-border-subtle)',
-                    fontSize: 'var(--loom-font-size-xs)',
-                    color: 'var(--loom-color-text-secondary)',
-                  }}
-                >
+                <div key={branch.id} className={styles.sharedEditRow}>
                   <GitBranch aria-hidden="true" size={13} />
                   <span>{branch.title || branch.id.slice(0, 8)}</span>
                 </div>
               ))}
               {pendingSharedEdit.branches.length > 8 ? (
-                <div style={{ padding: '6px 4px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-tertiary)' }}>
+                <div className={styles.sharedEditMore}>
                   以及其余 {pendingSharedEdit.branches.length - 8} 条分支
                 </div>
               ) : null}
             </div>
-            <p style={{ margin: 0, fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-tertiary)' }}>
+            <p className={styles.sharedEditHint}>
               「仅修改当前分支」会自动为此节点写时复制（Copy-on-Write），不影响其他分支的历史内容。
             </p>
           </div>

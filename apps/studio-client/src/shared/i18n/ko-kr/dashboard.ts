@@ -14,7 +14,7 @@ export const messages = {
   'dashboard.extension.unavailableTitle': '확장 통계를 사용할 수 없음',
   'dashboard.extension.unavailableDescription': '해당 확장 페이지가 등록되지 않았거나 비활성화되었습니다.',
   'dashboard.rangeHelpTitle': '집계 기준',
-  'dashboard.rangeHelpText': '{{date}}부터 기록합니다. 이전 사용량은 소급 반영되지 않습니다. 제공자가 보고한 Token만 집계하며 재시도와 채택되지 않은 생성도 포함합니다.',
+  'dashboard.rangeHelpText': '{{date}} 이후 공급자가 보고한 토큰 사용량을 집계합니다(재시도 및 미채택 생성 포함).',
   'dashboard.rangeHelpStarted': '사용량 및 전송 기록은 {{date}}부터 시작되며 이전 데이터는 소급 반영되지 않습니다.',
   'dashboard.rangeLabel': '기간',
   'dashboard.rangeAria': '통계 기간',

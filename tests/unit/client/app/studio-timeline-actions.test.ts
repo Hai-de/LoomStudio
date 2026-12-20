@@ -100,11 +100,11 @@ it('focuses rename input, cancels without saving, and saves only on confirmation
   expect(document.activeElement).toBe(container.querySelector('dialog[open] input'))
   await click('取消')
   expect(rename).not.toHaveBeenCalled()
-  expect(container.querySelector('dialog[open]')).toBeNull()
+  await vi.waitFor(() => expect(container.querySelector('dialog[open]')).toBeNull())
   await click('重命名')
   await click('保存')
   expect(rename).toHaveBeenCalledWith('story', '当前故事')
-  expect(container.querySelector('dialog[open]')).toBeNull()
+  await vi.waitFor(() => expect(container.querySelector('dialog[open]')).toBeNull())
 })
 
 it('keeps story actions when the timeline exists but its branch is not loaded', async () => {

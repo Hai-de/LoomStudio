@@ -12,6 +12,7 @@ export type ScriptServiceOptions = {
   documents?: Pick<DocumentStore, 'subscribeCommits'>
   diagnostics?: Pick<DiagnosticsRegistry, 'add'>
   hostOptions?: ExtensionHostOptions
+  fetch?: typeof fetch
 }
 
 /** Source and grants always come from the authoritative runtime, never the client request. */
@@ -22,11 +23,12 @@ export function createScriptService(options: ScriptServiceOptions) {
   if (!diagnostics) throw new Error('Script service requires diagnostics or hostOptions')
   if (!options.host && !options.hostOptions) throw new Error('Script service requires host or hostOptions')
   let context: ScriptContext = {}
+  const fetchImpl = options.fetch ?? globalThis.fetch
   const runtime = createServerScriptRuntime({
     host: options.host,
     diagnostics,
     hostOptions: options.hostOptions,
-    prepareSource,
+    prepareSource: (run, signal) => prepareSource(run, signal, fetchImpl),
     configs: options.runtime,
     configScope: () => context.timelineId ? { kind: 'timeline', timelineId: context.timelineId } : context.cardId ? { kind: 'card', cardId: context.cardId } : { kind: 'global' },
   })
@@ -101,12 +103,12 @@ function instanceResponse(instance: ServerScriptInstanceSummary) {
   }
 }
 
-async function prepareSource(run: ServerScriptRun, lifecycleSignal: AbortSignal): Promise<string> {
+async function prepareSource(run: ServerScriptRun, lifecycleSignal: AbortSignal, fetchImpl: typeof fetch): Promise<string> {
   const dependencies: string[] = []
   const signal = AbortSignal.any([lifecycleSignal, AbortSignal.timeout(15_000)])
   for (const url of run.script.requires ?? []) {
     signal.throwIfAborted()
-    const response = await fetch(url, { signal })
+    const response = await fetchImpl(url, { signal })
     if (!response.ok) throw new Error(`Script dependency failed (${response.status}): ${url}`)
     const reader = response.body?.getReader()
     if (!reader) throw new Error(`Script dependency has no body: ${url}`)

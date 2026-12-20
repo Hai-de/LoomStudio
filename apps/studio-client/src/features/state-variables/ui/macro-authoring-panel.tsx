@@ -1,7 +1,6 @@
-import { createId } from '@loom-studio/shared'
-import { Bot, Braces, Boxes, Component, Plus, Trash2, BookOpen } from 'lucide-react'
-import type { MacroOption, MacroOptions } from '@loom-studio/shared'
-import { SearchField, TextInput } from '@loom-studio/ui'
+import { createId, type MacroDefaultLabels, type MacroOption, type MacroOptions } from '@loom-studio/shared'
+import { Bot, Braces, Boxes, Component, Copy, Plus, Trash2, BookOpen } from 'lucide-react'
+import { Button, SearchField, TextInput } from '@loom-studio/ui'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { notify } from '../../../shared/notifications/index.js'
 import type { Translator } from '../../../shared/i18n/index.js'
@@ -19,11 +18,23 @@ export type MacroAuthoringSource = {
   version: number
   macros: Record<string, string>
   macroOptions?: MacroOptions
+  macroDefaultLabels?: MacroDefaultLabels
   readonly?: boolean
-  onSave(input: { expectedVersion?: number; macros: Record<string, string>; macroOptions?: MacroOptions }): Promise<{ version: number; macros: Record<string, string>; macroOptions?: MacroOptions }>
+  onDuplicateToPersonal?(): Promise<void>
+  onSave(input: {
+    expectedVersion?: number
+    macros: Record<string, string>
+    macroOptions?: MacroOptions
+    macroDefaultLabels?: MacroDefaultLabels
+  }): Promise<{
+    version: number
+    macros: Record<string, string>
+    macroOptions?: MacroOptions
+    macroDefaultLabels?: MacroDefaultLabels
+  }>
 }
 
-type MacroRow = { id: string; name: string; value?: string; options: MacroOption[] }
+type MacroRow = { id: string; name: string; value?: string; defaultLabel?: string; options: MacroOption[] }
 
 export type MacroAuthoringController = {
   sources: MacroAuthoringSource[]
@@ -36,14 +47,19 @@ export type MacroAuthoringController = {
   t: Translator
   selectNode(id?: string): void
   addRow(sourceId: string): void
-  updateRow(sourceId: string, rowId: string, update: Partial<Pick<MacroRow, 'name' | 'value' | 'options'>>): void
-  removeRow(sourceId: string, rowId: string): void
+  updateRow(sourceId: string, rowId: string, update: Partial<Pick<MacroRow, 'name' | 'value' | 'defaultLabel' | 'options'>>): void
+  removeRow(sourceId: string, rowId: string): Promise<void>
   save(sourceId: string): Promise<void>
 }
 
-function toRows(macros: Record<string, string>, options: MacroOptions = {}): MacroRow[] {
+function toRows(macros: Record<string, string>, options: MacroOptions = {}, defaultLabels: MacroDefaultLabels = {}): MacroRow[] {
+  const labelMap = new Map(Object.entries(defaultLabels).map(([name, label]) => [name.toLowerCase(), label]))
   const rows: MacroRow[] = Object.entries(macros).map(([name, value], index) => ({
-    id: `loaded-${index}-${name}`, name, value, options: [],
+    id: `loaded-${index}-${name}`,
+    name,
+    value,
+    ...(labelMap.get(name.toLowerCase()) ? { defaultLabel: labelMap.get(name.toLowerCase()) } : {}),
+    options: [],
   }))
   for (const [name, candidates] of Object.entries(options)) {
     const row = rows.find(item => item.name.toLowerCase() === name.toLowerCase())
@@ -64,8 +80,16 @@ function toMacroOptions(rows: MacroRow[]): MacroOptions {
   return Object.fromEntries(rows.filter(row => row.options.length > 0).map(row => [row.name.trim(), row.options]))
 }
 
+function toMacroDefaultLabels(rows: MacroRow[]): MacroDefaultLabels {
+  return Object.fromEntries(rows.flatMap(row => {
+    const name = row.name.trim()
+    const label = row.defaultLabel?.trim()
+    return name && label ? [[name, label]] : []
+  }))
+}
+
 function draftKey(rows: MacroRow[]): string {
-  return JSON.stringify([toMacros(rows), toMacroOptions(rows)])
+  return JSON.stringify([toMacros(rows), toMacroOptions(rows), toMacroDefaultLabels(rows)])
 }
 
 export function useMacroAuthoring(sources: MacroAuthoringSource[], t: Translator): MacroAuthoringController {
@@ -93,11 +117,11 @@ export function useMacroAuthoring(sources: MacroAuthoringSource[], t: Translator
       let changed = false
       const next = { ...prev, sourceRows: { ...prev.sourceRows }, baselines: { ...prev.baselines }, draftVersions: { ...prev.draftVersions } }
       for (const source of sources) {
-        const key = draftKey(toRows(source.macros, source.macroOptions))
+        const key = draftKey(toRows(source.macros, source.macroOptions, source.macroDefaultLabels))
         const dirty = next.baselines[source.id] !== undefined
           && next.baselines[source.id] !== draftKey(next.sourceRows[source.id] ?? [])
         if (!dirty && (next.baselines[source.id] === undefined || source.version > (next.draftVersions[source.id] ?? 0))) {
-          next.sourceRows[source.id] = toRows(source.macros, source.macroOptions)
+          next.sourceRows[source.id] = toRows(source.macros, source.macroOptions, source.macroDefaultLabels)
           next.baselines[source.id] = key
           next.draftVersions[source.id] = source.version
           changed = true
@@ -120,20 +144,20 @@ export function useMacroAuthoring(sources: MacroAuthoringSource[], t: Translator
   }
 
   function addRow(sourceId: string) {
+    // Allocate row ID before state update so StrictMode/batching never desyncs selection.
+    const rowId = `new-${nextRowIdRef.current++}`
     setStore(prev => {
       const rows = prev.sourceRows[sourceId] ?? []
       const names = new Set(rows.map(row => row.name))
       let index = rows.length + 1
       while (names.has(`macro_${index}`)) index += 1
-      const row = { id: `new-${nextRowIdRef.current++}`, name: `macro_${index}`, value: '', options: [] }
+      const row: MacroRow = { id: rowId, name: `macro_${index}`, value: '', options: [] }
       return { ...prev, sourceRows: { ...prev.sourceRows, [sourceId]: [...rows, row] } }
     })
-    // Note: the new row ID might not exactly match this because of state timing,
-    // but the ID logic is predictable enough.
-    setSelectedNodeId(`${sourceId}:new-${nextRowIdRef.current - 1}`)
+    setSelectedNodeId(`${sourceId}:${rowId}`)
   }
 
-  function updateRow(sourceId: string, rowId: string, update: Partial<Pick<MacroRow, 'name' | 'value' | 'options'>>) {
+  function updateRow(sourceId: string, rowId: string, update: Partial<Pick<MacroRow, 'name' | 'value' | 'defaultLabel' | 'options'>>) {
     setStore(prev => ({
       ...prev,
       sourceRows: {
@@ -143,46 +167,68 @@ export function useMacroAuthoring(sources: MacroAuthoringSource[], t: Translator
     }))
   }
 
-  function removeRow(sourceId: string, rowId: string) {
-    setStore(prev => ({
-      ...prev,
-      sourceRows: {
-        ...prev.sourceRows,
-        [sourceId]: (prev.sourceRows[sourceId] ?? []).filter(row => row.id !== rowId)
-      }
-    }))
-  }
-
-  async function save(sourceId: string) {
+  async function persistRows(sourceId: string, rows: MacroRow[], forceReplace = false): Promise<boolean> {
     const source = sources.find(s => s.id === sourceId)
-    if (!source || savingSourceId) return
-    const rows = store.sourceRows[sourceId] ?? []
+    if (!source || savingSourceId) return false
     const macros = toMacros(rows)
     if (new Set(rows.map(row => row.name.trim().toLowerCase())).size !== rows.length || rows.some(row => !row.name.trim())) {
       setError(t('macroAuthoring.invalid'))
-      return
+      return false
     }
     setSavingSourceId(sourceId)
     try {
-      const result = await source.onSave({ macros, macroOptions: toMacroOptions(rows) })
-      if (!mountedRef.current) return
-      const updatedRows = toRows(result.macros, result.macroOptions)
+      const result = await source.onSave({
+        macros,
+        macroOptions: toMacroOptions(rows),
+        macroDefaultLabels: toMacroDefaultLabels(rows),
+      })
+      if (!mountedRef.current) return false
+      const updatedRows = toRows(result.macros, result.macroOptions, result.macroDefaultLabels)
       setStore(prev => ({
         ...prev,
         baselines: { ...prev.baselines, [sourceId]: draftKey(updatedRows) },
-        sourceRows: { ...prev.sourceRows, [sourceId]: draftKey(prev.sourceRows[sourceId] ?? []) === draftKey(rows)
+        sourceRows: { ...prev.sourceRows, [sourceId]: forceReplace || draftKey(prev.sourceRows[sourceId] ?? []) === draftKey(rows)
           ? updatedRows : prev.sourceRows[sourceId]! },
         draftVersions: { ...prev.draftVersions, [sourceId]: result.version },
       }))
       setError('')
       notify.success(t('macroAuthoring.saved'))
+      return true
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
       if (mountedRef.current) setError(message)
       notify.failure(t('misc.save.macroFailed'), message)
+      return false
     } finally {
       if (mountedRef.current) setSavingSourceId(undefined)
     }
+  }
+
+  async function removeRow(sourceId: string, rowId: string) {
+    const currentRows = store.sourceRows[sourceId] ?? []
+    const remaining = currentRows.filter(row => row.id !== rowId)
+    if (rowId.startsWith('new-')) {
+      setStore(prev => ({
+        ...prev,
+        sourceRows: {
+          ...prev.sourceRows,
+          [sourceId]: remaining,
+        },
+      }))
+      if (selectedNodeId === `${sourceId}:${rowId}`) {
+        setSelectedNodeId(remaining[0] ? `${sourceId}:${remaining[0].id}` : undefined)
+      }
+      return
+    }
+    const ok = await persistRows(sourceId, remaining, true)
+    if (ok && mountedRef.current && selectedNodeId === `${sourceId}:${rowId}`) {
+      setSelectedNodeId(remaining[0] ? `${sourceId}:${remaining[0].id}` : undefined)
+    }
+  }
+
+  async function save(sourceId: string) {
+    const rows = store.sourceRows[sourceId] ?? []
+    await persistRows(sourceId, rows)
   }
 
   return {
@@ -239,7 +285,15 @@ export function MacroAuthoringExplorer(props: { controller: MacroAuthoringContro
     })
   }, [controller.sources, controller.sourceRows, search, t])
 
-  const [expandedIds, setExpandedIds] = useState<string[]>(controller.sources.map(s => `source:${s.id}`))
+  const [expandedIds, setExpandedIds] = useState<string[]>(() => controller.sources.map(s => `source:${s.id}`))
+
+  useEffect(() => {
+    const allSourceNodeIds = controller.sources.map(s => `source:${s.id}`)
+    setExpandedIds(prev => {
+      const missing = allSourceNodeIds.filter(id => !prev.includes(id))
+      return missing.length > 0 ? [...prev, ...missing] : prev
+    })
+  }, [controller.sources])
 
   return (
     <nav className={styles.macroAuthoringExplorer} aria-label={t('macroAuthoring.title')}>
@@ -356,11 +410,35 @@ export function MacroAuthoringDetail(props: { controller: MacroAuthoringControll
   const { controller } = props
   const t = controller.t
 
-  if (!controller.selectedNodeId || controller.selectedNodeId.startsWith('source:')) {
+  if (!controller.selectedNodeId) {
     return <div className={styles.emptyState}>{t('macroAuthoring.empty')}</div>
   }
 
-  const [sourceId, rowId] = controller.selectedNodeId.split(':')
+  if (controller.selectedNodeId.startsWith('source:')) {
+    const folderSourceId = controller.selectedNodeId.slice('source:'.length)
+    const folderSource = controller.sources.find(s => s.id === folderSourceId)
+    if (folderSource?.readonly && folderSource.onDuplicateToPersonal) {
+      return (
+        <div className={styles.stateAuthoringEditor}>
+          <header className={styles.detailHeader}>
+            <div className={styles.headerTitle}><h3>{folderSource.label}</h3></div>
+          </header>
+          <div className={styles.scopeBanner}>
+            <span>来自扩展预设 · 原位仅支持切换档位，如需修改宏正文或档位请先复制为个人预设。</span>
+            <Button size="small" variant="ghost" type="button" onClick={() => { void folderSource.onDuplicateToPersonal?.() }}>
+              <Copy aria-hidden="true" size={14} />
+              <span>复制为个人预设后编辑</span>
+            </Button>
+          </div>
+        </div>
+      )
+    }
+    return <div className={styles.emptyState}>{t('macroAuthoring.empty')}</div>
+  }
+
+  const sep = controller.selectedNodeId.indexOf(':')
+  const sourceId = sep >= 0 ? controller.selectedNodeId.slice(0, sep) : controller.selectedNodeId
+  const rowId = sep >= 0 ? controller.selectedNodeId.slice(sep + 1) : ''
   const source = controller.sources.find(s => s.id === sourceId)
   const rows = controller.sourceRows[sourceId!] ?? []
   const row = rows.find(r => r.id === rowId)
@@ -381,11 +459,31 @@ export function MacroAuthoringDetail(props: { controller: MacroAuthoringControll
     t={t}
     title={row?.name ?? source.label}
     value={row?.value}
-    onDelete={row && !source.readonly ? () => controller.removeRow(source.id, row.id) : undefined}
+    onDelete={row && !source.readonly ? () => { void controller.removeRow(source.id, row.id) } : undefined}
     onNameChange={row && !source.readonly ? value => controller.updateRow(source.id, row.id, { name: value }) : undefined}
-    onSave={() => void controller.save(source.id)}
+    onSave={!source.readonly ? () => void controller.save(source.id) : undefined}
     onValueChange={row && !source.readonly ? value => controller.updateRow(source.id, row.id, { value }) : undefined}
   >
+    {source.readonly && source.onDuplicateToPersonal ? (
+      <div className={styles.scopeBanner}>
+        <span>来自扩展预设 · 原位仅支持切换档位</span>
+        <Button size="small" variant="ghost" type="button" onClick={() => { void source.onDuplicateToPersonal?.() }}>
+          <Copy aria-hidden="true" size={14} />
+          <span>复制为个人预设后编辑</span>
+        </Button>
+      </div>
+    ) : null}
+    {row && !source.readonly ? (
+      <label>
+        <span>默认项标题（可选）</span>
+        <TextInput
+          disabled={isSaving}
+          placeholder="例如：轻小说日常"
+          value={row.defaultLabel ?? ''}
+          onChange={event => controller.updateRow(source.id, row.id, { defaultLabel: event.target.value })}
+        />
+      </label>
+    ) : null}
     {row && !source.readonly ? <fieldset className={`${styles.macroSourceList} ${styles.macroOptionList}`} disabled={isSaving}>
       <legend>{t('macroAuthoring.options')}</legend>
       <button className={`${styles.iconButton} ${styles.macroOptionAdd}`} type="button" disabled={isSaving} title={t('macroAuthoring.addOption')} aria-label={t('macroAuthoring.addOption')}

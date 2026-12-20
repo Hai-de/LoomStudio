@@ -234,6 +234,7 @@ export type AgentTranscriptPage = {
 
 export type ListAgentSessionsInput = {
   includeTimelines?: boolean
+  includeTombstonedTimeline?: boolean
   agentPresetId?: string
   timelineId?: string
   standalone?: boolean

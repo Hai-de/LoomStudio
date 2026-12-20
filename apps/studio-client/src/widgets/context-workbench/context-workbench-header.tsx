@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
 import type { PromptResource } from '../../entities/index.js'
-import { findContextAssetPath } from '../../features/prompt-resources/model/context-asset-tree.js'
+import { findContextAssetPath, findContextAssetNode } from '../../features/prompt-resources/model/context-asset-tree.js'
 import { readPromptResourceWorkbenchRoot } from '../../features/prompt-resources/model/prompt-resource-view.js'
-import { findContextAssetNode } from '../../features/prompt-resources/model/context-asset-tree.js'
 import { ContextAssetHeader } from '../../features/prompt-resources/ui/context-asset-header/context-asset-header.js'
 import { buildContextPathSegments } from '../../features/prompt-resources/ui/context-asset-header/build-context-path-segments.js'
 import { useStudioLayoutStore } from '../../shared/studio-shell/studio-layout-store.js'
@@ -15,6 +14,7 @@ export function ContextWorkbenchHeader(props: {
   t: Translator
   workspaceId: string
   onSelectResource?: (resourceId: string) => void
+  onOpenQuickSwitch?: (resourceId?: string) => void
 }) {
   const definition = STUDIO_PANEL_PRESENTATION.resource
   const loreResources = useMemo(() => props.resources.filter(r => r.resourceKind === 'lore'), [props.resources])
@@ -22,8 +22,9 @@ export function ContextWorkbenchHeader(props: {
   const openAssetDetail = useStudioLayoutStore(state => state.openAssetDetail)
   const selectedResource = props.selectedResourceId
     ? loreResources.find(r => r.id === props.selectedResourceId)
-    : loreResources.find(resource => resource.id === selectedId || Boolean(findContextAssetNode([resource.rootNode], selectedId)))
-      ?? loreResources[0]
+    : (selectedId
+      ? loreResources.find(resource => resource.id === selectedId || resource.rootNode.id === selectedId || Boolean(findContextAssetNode([resource.rootNode], selectedId)))
+      : undefined)
   const setAssetPane = useStudioLayoutStore(state => state.setAssetPane)
   const selectNode = (id: string) => {
     setAssetPane('resources', props.workspaceId, 'detail')
@@ -42,9 +43,10 @@ export function ContextWorkbenchHeader(props: {
       title={props.t(definition.labelKey)}
       breadcrumbs={breadcrumbs}
       resources={loreResources}
-      selectedResourceId={props.selectedResourceId ?? selectedResource?.id}
+      selectedResourceId={selectedResource?.id}
       t={props.t}
-      onSelectResource={resourceId => props.onSelectResource?.(resourceId)}
+      onSelectResource={props.onSelectResource}
+      onOpenQuickSwitch={props.onOpenQuickSwitch}
     />
   )
 }

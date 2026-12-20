@@ -2,22 +2,19 @@ import { t as defaultDialogT } from '../../shared/i18n/index.js'
 import { RelatedLore } from '../../features/prompt-resources/ui/related-lore/related-lore.js'
 import { MasterDetailWorkbench } from '../../shared/ui/master-detail-workbench/master-detail-workbench.js'
 import { cardMediaUrl } from '../../shared/lib/card-media.js'
-import studioLogoUrl from '../../shared/assets/logo.png'
 import { useWorkbenchView } from '../../shared/studio-shell/use-workbench-view.js'
-import { presetIconUrl, useExtensionIdentities } from '../../shared/ui/extension-icon/extension-icon.js'
-import { PresetLibraryCatalog, type PresetCatalogSource } from '../../features/prompt-resources/ui/preset-library/preset-library-catalog.js'
+import { useExtensionIdentities } from '../../shared/ui/extension-icon/extension-icon.js'
 import { PresetConfigurationDialog } from '../../features/prompt-resources/ui/preset-library/preset-configuration-dialog.js'
 import { AgentModelSelection } from '../../features/provider-settings/ui/agent-model-selection.js'
 import { isPromptMessageSequence } from '@loom-studio/shared'
 import { ResourceUnavailable } from '../../shared/ui/resource-unavailable/resource-unavailable.js'
 import type { ResourceSearchReveal } from '../../shared/lib/search-match.js'
 import type { JsonValue as ClientJsonValue } from '@loom-studio/shared'
-import { AlertTriangle, ArrowLeft, ArrowUpRight, Link2, Plus, SquareArrowRightEnter, SlidersHorizontal, BookOpen, Braces, Copy, Download, Folder, FolderOpen, Package, Regex, Star, ToggleLeft, ToggleRight, Trash2, Wrench } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Library, Link2, MoreHorizontal, Plus, SquareArrowRightEnter, SlidersHorizontal, BookOpen, Braces, Copy, Download, Folder, FolderOpen, FolderPlus, MessageSquare, MessagesSquare, Package, Regex, Star, ToggleLeft, ToggleRight, Trash2, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Button, Dialog, IconButton, SearchField, Textarea } from '@loom-studio/ui'
+import { Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, SearchField, Textarea, Tabs, Checkbox } from '@loom-studio/ui'
 import { DEFAULT_ASSET_VIEW_STATE, useStudioLayoutStore } from '../../shared/studio-shell/studio-layout-store.js'
 import { AssetWorkbenchLayout } from '../../shared/ui/asset-workbench-layout/asset-workbench-layout.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
 import { normalizeSearchText } from '../../shared/lib/text.js'
 import { confirm } from '../../shared/ui/confirm-dialog/index.js'
 import type { Translator } from '../../shared/i18n/index.js'
@@ -38,7 +35,6 @@ import styles from './preset-workbench.module.scss'
 import { AgentModelEditor } from '../../features/prompt-resources/ui/agent-model-editor.js'
 import { NarrativeRangePreview } from './narrative-range-preview.js'
 import { HelpPopover } from '../../shared/ui/help-popover/index.js'
-import { ResourceDownloadsLauncher } from '../resource-downloads/resource-downloads-launcher.js'
 import { PresetModelQuickPicker } from './preset-model-quick-picker.js'
 import type { ModelProfile, ProviderAccount } from '../../entities/index.js'
 
@@ -95,15 +91,15 @@ type PresetWorkbenchProps = {
   onNavigateResource?(path: string): void
   onRelatedResourceChanged?(): void | Promise<void>
   active: boolean
-  onReturnToLibrary?(): void
+  activePresetId?: string
+  configureRequest?: { presetId: string; requestId: number }
+  onOpenQuickSwitch?(resourceId?: string): void
   defaultModel?: { providerProfileId: string; modelId: string } | null
-  resourceDownloadsApi?: StudioApi['resourceDownloads']
   modelProfiles: ModelProfile[]
   providerAccounts: ProviderAccount[]
   onCreateModel(accountId: string, modelId: string): Promise<void>
   onListModels(accountId: string): Promise<string[]>
   onSaveModel(input: Parameters<StudioApi['agentPresets']['update']>[0]): Promise<PromptResource>
-  resourceBindings?: import('../../features/prompt-resources/ui/prompt-resource-toolbar/resource-bindings.js').ResourceBindingsSource
   extensionInstallations?: import('../../entities/index.js').ListExtensionInstallationsResult['installations']
   resources: PromptResource[]
   loreMounts: LoreMount[]
@@ -160,7 +156,6 @@ export function PresetWorkbench(props: PresetWorkbenchProps) {
   const extensionIdentities = useExtensionIdentities()
   const presets = props.resources.filter(resource => resource.resourceKind === 'preset')
   const [configurationId, setConfigurationId] = useState<string>()
-  const [localEditingId, setLocalEditingId] = useState<string>()
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string>()
   const pending = useRef(false)
@@ -173,26 +168,29 @@ export function PresetWorkbench(props: PresetWorkbenchProps) {
     else if (props.routeResourceId || props.routeAssetId) setLibraryTab('presets')
   }, [props.routeToolId, props.routeResourceId, props.routeAssetId])
   const presetSelectedId = useStudioLayoutStore(state => state.assetLayouts.preset.views[props.workspaceId]?.selectedId)
-  const setAssetSelectedId = useStudioLayoutStore(state => state.setAssetSelectedId)
   const matchedPersistedPreset = useMemo(() => {
     if (!presetSelectedId) return undefined
     return presets.find(p => p.id === presetSelectedId || p.rootNode.id === presetSelectedId || Boolean(findContextAssetNode([p.rootNode], presetSelectedId)))
   }, [presets, presetSelectedId])
-  const editing = libraryTab === 'presets' && Boolean(props.routeResourceId || props.routeAssetId || localEditingId || matchedPersistedPreset)
   useEffect(() => { if (!props.active) setConfigurationId(undefined) }, [props.active])
-  const sourceOf = (preset: PromptResource): PresetCatalogSource => {
+  const lastConfigureRequestId = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!props.configureRequest || props.configureRequest.requestId === lastConfigureRequestId.current) return
+    lastConfigureRequestId.current = props.configureRequest.requestId
+    setLibraryTab('presets')
+    setConfigurationId(props.configureRequest.presetId)
+    setSaveError(undefined)
+  }, [props.configureRequest])
+  const sourceNameOf = (preset: PromptResource): string => {
     const origin = preset.origin
     if (origin?.kind === 'extension-package') {
       const identity = extensionIdentities.find(item => item.packageId === origin.packageId)
       const installation = props.extensionInstallations?.find(item => item.id === origin.installationId && item.packageId === origin.packageId)
       const target = installation?.target.kind === 'card' ? props.t('preset.workbench.cardSource', { name: props.card?.id === installation.target.cardId ? props.card.name : installation.target.cardId }) : installation?.target.kind === 'global' || !origin.installationId ? props.t('preset.workbench.global') : props.t('preset.workbench.sourceUnresolved')
-      return { id: `package:${origin.packageId}:${origin.installationId ?? ''}`, name: `${identity?.displayName ?? origin.packageId} · ${target}`, iconUrl: identity?.iconUrl, kind: 'package', description: `${target}${installation ? ` · v${installation.packageVersion}` : ''}` }
+      return `${identity?.displayName ?? origin.packageId} · ${target}`
     }
-    return origin?.kind === 'builtin' ? { id: 'official', name: 'Loom Studio', kind: 'official', iconUrl: studioLogoUrl }
-      : { id: 'personal', name: props.t('preset.workbench.myPresets'), kind: 'personal' }
+    return origin?.kind === 'builtin' ? 'Loom Studio' : props.t('preset.workbench.myPresets')
   }
-  const sources = [...new Map(presets.map(preset => { const source = sourceOf(preset); return [source.id, source] })).values()]
-  if (!sources.some(source => source.kind === 'personal')) sources.push({ id: 'personal', name: props.t('preset.workbench.myPresets'), kind: 'personal' })
   const importPresetInput = useRef<HTMLInputElement>(null)
   async function configureOperation<T,>(operation: () => Promise<T>): Promise<T> {
     if (pending.current) throw new Error(props.t('preset.workbench.configSaving'))
@@ -202,87 +200,41 @@ export function PresetWorkbench(props: PresetWorkbenchProps) {
     finally { pending.current = false; setSaving(false) }
   }
   const configure = (id: string) => { setConfigurationId(id); setSaveError(undefined) }
-  const open = (id: string) => {
-    setConfigurationId(undefined)
-    const target = presets.find(p => p.id === id)
-    if (target) {
-      useStudioLayoutStore.getState().openAssetDetail('preset', props.workspaceId, target.rootNode.id)
-      useStudioLayoutStore.getState().setAssetPane('preset', props.workspaceId, 'detail')
-    }
-    if (props.onSelectResource) props.onSelectResource(id)
-    else setLocalEditingId(id)
-  }
   const projection = buildPresetToolProjection({ mounts: props.toolMounts, presetId: configured?.id, tools: props.tools })
-  const toolbar = <>
-    <IconButton size="small" title={props.t('preset.workbench.newPreset')} aria-label={props.t('preset.workbench.newPreset')} onClick={() => { void configureOperation(() => props.onCreateResource('preset')).catch(() => undefined) }}><Plus size={16} /></IconButton>
-    <IconButton size="small" title={props.t('preset.workbench.importPreset')} aria-label={props.t('preset.workbench.importPreset')} onClick={() => importPresetInput.current?.click()}><SquareArrowRightEnter size={16} /></IconButton>
-    {props.resourceDownloadsApi ? (
-      <ResourceDownloadsLauncher compact kind="preset" api={props.resourceDownloadsApi} promptResourceApi={props.promptResourceApi} onChanged={props.onRelatedResourceChanged} t={props.t} />
-    ) : null}
+  const resolvedPresetId = props.routeResourceId ?? props.selectedResourceId ?? matchedPersistedPreset?.id ?? props.activePresetId ?? presets[0]?.id
+  return <div className={styles.libraryHost}>
+    {saveError && !configured && <p role="alert">{saveError}</p>}
     <input ref={importPresetInput} hidden type="file" accept=".json" onChange={event => {
       const file = event.target.files?.[0]; event.target.value = ''
       if (file) void configureOperation(() => props.onImportResource(file)).catch(() => undefined)
     }} />
-  </>
-  return <div className={styles.libraryHost}>
-    {saveError && !configured && <p role="alert">{saveError}</p>}
-    {!editing && <PanelTabs className={styles.libraryTabs} ariaLabel={props.t('preset.workbench.resourceLibrary')} activeId={libraryTab} onChange={setLibraryTab}
-      items={[{ id: 'presets', label: props.t('preset.workbench.library') }, { id: 'tools', label: props.t('preset.workbench.toolsTab') }]} />}
-    {libraryTab === 'tools' && <div className={styles.libraryPane}>
+    <Tabs className={styles.libraryTabs} ariaLabel={props.t('preset.workbench.resourceLibrary')} activeId={libraryTab} onChange={setLibraryTab}
+      items={[{ id: 'presets', label: '预设' }, { id: 'tools', label: props.t('preset.workbench.toolsTab') }]} />
+    {libraryTab === 'tools' ? <div className={styles.libraryPane}>
       <MasterDetailWorkbench navigationScope="local" mobilePane={toolPane} t={props.t} onMobilePaneChange={setToolPane} hasSelection={Boolean(libraryToolId)}
         master={<PresetToolExplorer selectedToolId={libraryToolId} t={props.t} toolMounts={props.toolMounts} tools={props.tools} presets={presets}
           onOpenPreset={configure} onSelect={id => { setLibraryToolId(id); setToolPane('detail') }} />}>
         <PresetToolDetail promptResourceApi={props.promptResourceApi} onNavigateResource={props.onNavigateResource} onRelatedResourceChanged={props.onRelatedResourceChanged} toolsReady={props.toolsReady} t={props.t} tool={props.tools.find(tool => tool.id === libraryToolId)} onUpdateTool={props.onUpdateTool} />
       </MasterDetailWorkbench>
-    </div>}
-    <div className={styles.libraryPane} hidden={editing || libraryTab !== 'presets'}>
-      <PresetLibraryCatalog active={props.active && !editing && libraryTab === 'presets'} t={props.t} sources={sources} items={presets.map(preset => ({
-        id: preset.id, sourceId: sourceOf(preset).id, name: preset.rootNode.label,
-        iconUrl: presetIconUrl(preset, extensionIdentities),
-        modelLabel: preset.model?.modelId ?? (props.defaultModel ? props.t('agent.model.followDefault', { model: props.defaultModel.modelId }) : props.t('agent.model.unbound')),
-        toolCount: props.toolMounts.filter(mount => mount.presetResourceId === preset.id && mount.defaultEnabled !== false).length,
-        resourceCount: props.loreMounts.filter(mount => mount.source.kind === 'preset' && mount.source.id === preset.id).length + (preset.textUses?.length ?? 0),
-        draft: props.draftResourceIds.includes(preset.id),
-      }))} actions={toolbar}
-      renderModelAction={item => {
-        const preset = presets.find(p => p.id === item.id)
-        if (!preset) return null
-        return (
-          <div onClick={e => e.stopPropagation()}>
-            <PresetModelQuickPicker
-              preset={preset}
-              defaultModel={props.defaultModel}
-              modelProfiles={props.modelProfiles}
-              providerAccounts={props.providerAccounts}
-              onListModels={props.onListModels}
-              onCreateModel={props.onCreateModel}
-              onSaveModel={props.onSaveModel}
-              t={props.t}
-              variant="inline"
-            />
-          </div>
-        )
-      }}
-      itemActions={item => <>
-        <IconButton size="small" title={props.t('preset.workbench.copyPreset')} aria-label={props.t('preset.workbench.copyNamed', { name: item.name })} onClick={() => { void configureOperation(() => props.onDuplicateResource(item.id)).catch(() => undefined) }}><Copy size={16} /></IconButton>
-        <IconButton size="small" title={props.t('preset.workbench.deletePreset')} aria-label={props.t('preset.workbench.deleteNamed', { name: item.name })} onClick={() => {
+    </div> : <div className={styles.libraryPane}>
+      <PresetArrangementWorkbench
+        {...props}
+        selectedResourceId={resolvedPresetId}
+        onConfigure={configure}
+        onCreatePreset={() => { void configureOperation(() => props.onCreateResource('preset')).catch(() => undefined) }}
+        onImportPreset={() => importPresetInput.current?.click()}
+        onDuplicatePreset={id => { void configureOperation(() => props.onDuplicateResource(id)).catch(() => undefined) }}
+        onExportPreset={id => { void configureOperation(() => props.onExportResource(id)).catch(() => undefined) }}
+        onDeletePreset={preset => {
           void (async () => {
-            if (await confirm({ title: props.t('preset.workbench.deletePreset'), message: props.t('preset.workbench.deleteConfirm', { name: item.name }), danger: true })) {
-              void configureOperation(() => props.onDeleteResource(item.id)).catch(() => undefined)
+            if (await confirm({ title: props.t('preset.workbench.deletePreset'), message: props.t('preset.workbench.deleteConfirm', { name: preset.rootNode.label }), danger: true })) {
+              void configureOperation(() => props.onDeleteResource(preset.id)).catch(() => undefined)
             }
           })()
-        }}><Trash2 size={16} /></IconButton>
-      </>} onConfigure={configure} onOpen={open} />
-    </div>
-    {editing && <div className={styles.libraryPane}>
-      <PresetArrangementWorkbench {...props} selectedResourceId={localEditingId ?? props.selectedResourceId ?? matchedPersistedPreset?.id} onConfigure={configure}
-        onReturnToLibrary={() => {
-          setLocalEditingId(undefined)
-          setAssetSelectedId('preset', props.workspaceId, undefined)
-          props.onReturnToLibrary?.()
-        }} />
+        }}
+      />
     </div>}
-    <PresetConfigurationDialog open={!!configured} title={configured?.rootNode.label ?? props.t('preset.workbench.configTitle')} source={configured ? sourceOf(configured).name : undefined}
+    <PresetConfigurationDialog open={!!configured} title={configured?.rootNode.label ?? props.t('preset.workbench.configTitle')} source={configured ? sourceNameOf(configured) : undefined}
       busy={saving} onClose={() => setConfigurationId(undefined)} headerActions={configured && <>
         <IconButton aria-label={props.t('preset.workbench.copyPreset')} size="small" onClick={() => { void configureOperation(() => props.onDuplicateResource(configured.id)).catch(() => undefined) }}><Copy size={16} /></IconButton>
         <IconButton aria-label={props.t('preset.workbench.exportPreset')} size="small" onClick={() => { void configureOperation(() => props.onExportResource(configured.id)).catch(() => undefined) }}><Download size={16} /></IconButton>
@@ -314,7 +266,14 @@ export function PresetWorkbench(props: PresetWorkbenchProps) {
   </div>
 }
 
-export function PresetArrangementWorkbench(props: PresetWorkbenchProps & { onConfigure(id: string): void }) {
+export function PresetArrangementWorkbench(props: PresetWorkbenchProps & {
+  onConfigure(id: string): void
+  onCreatePreset?(): void
+  onImportPreset?(): void
+  onDuplicatePreset?(id: string): void
+  onExportPreset?(id: string): void
+  onDeletePreset?(preset: PromptResource): void
+}) {
   const metadataOpen = useStudioLayoutStore(state => state.assetMetadataOpen)
   const textEditorMode = useStudioLayoutStore(state => state.textEditorMode)
   const explorerLayout = useStudioLayoutStore(state => state.assetLayouts.preset)
@@ -370,12 +329,17 @@ export function PresetArrangementWorkbench(props: PresetWorkbenchProps & { onCon
     }
     setAssetExpandedIds('preset', props.workspaceId, [...expanded])
   }, [selectedResource, mainOrderNodes, props.workspaceId, setAssetExpandedIds])
+  const firstTopLevelChildId = mainOrderNodes[0]?.children?.[0]?.id
+  const hasMessageSequence = useMemo(
+    () => Boolean(mainOrderNodes[0] && flattenContextAssetNodes([mainOrderNodes[0]]).some(isPromptMessageSequence)),
+    [mainOrderNodes],
+  )
   const selectedNodeInCurrent = selectedResource && explorerView.selectedId
     ? findContextAssetNode(workbenchNodes, explorerView.selectedId)
     : undefined
-  const selectedId = selectedNodeInCurrent
-    ? explorerView.selectedId
-    : selectedResource?.rootNode.id
+  const selectedId = selectedNodeInCurrent && selectedNodeInCurrent.id !== selectedResource?.rootNode.id
+    ? selectedNodeInCurrent.id
+    : firstTopLevelChildId ?? selectedResource?.rootNode.id
 
   useEffect(() => {
     if (!selectedId) return
@@ -556,6 +520,63 @@ export function PresetArrangementWorkbench(props: PresetWorkbenchProps & { onCon
       >
         <SlidersHorizontal aria-hidden="true" />
       </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="更多预设操作"
+            title="更多预设操作"
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" side="bottom">
+          {props.onCreatePreset ? (
+            <DropdownMenuItem
+              icon={<Plus aria-hidden="true" />}
+              onSelect={props.onCreatePreset}
+            >
+              {props.t('preset.workbench.newPreset')}
+            </DropdownMenuItem>
+          ) : null}
+          {props.onImportPreset ? (
+            <DropdownMenuItem
+              icon={<SquareArrowRightEnter aria-hidden="true" />}
+              onSelect={props.onImportPreset}
+            >
+              {props.t('preset.workbench.importPreset')}
+            </DropdownMenuItem>
+          ) : null}
+          {selectedResource && (props.onDuplicatePreset || props.onExportPreset || props.onDeletePreset) ? (
+            <DropdownMenuSeparator />
+          ) : null}
+          {selectedResource && props.onDuplicatePreset ? (
+            <DropdownMenuItem
+              icon={<Copy aria-hidden="true" />}
+              onSelect={() => props.onDuplicatePreset!(selectedResource.id)}
+            >
+              {props.t('preset.workbench.copyPreset')}
+            </DropdownMenuItem>
+          ) : null}
+          {selectedResource && props.onExportPreset ? (
+            <DropdownMenuItem
+              icon={<Download aria-hidden="true" />}
+              onSelect={() => props.onExportPreset!(selectedResource.id)}
+            >
+              {props.t('preset.workbench.exportPreset')}
+            </DropdownMenuItem>
+          ) : null}
+          {selectedResource && props.onDeletePreset ? (
+            <DropdownMenuItem
+              tone="danger"
+              icon={<Trash2 aria-hidden="true" />}
+              onSelect={() => props.onDeletePreset!(selectedResource)}
+            >
+              {props.t('preset.workbench.deletePreset')}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 
@@ -568,6 +589,72 @@ export function PresetArrangementWorkbench(props: PresetWorkbenchProps & { onCon
       onMobilePaneChange={pane => setAssetPane('preset', props.workspaceId, pane)}
       toolbar={(
         <PromptResourceToolbar
+          hideResourceActions
+          leadingActions={(
+            <>
+              {props.onOpenQuickSwitch ? (
+                <button
+                  type="button"
+                  aria-label="全部预设 / 快速切换"
+                  title="全部预设 / 快速切换"
+                  onClick={() => props.onOpenQuickSwitch?.(selectedResource?.id)}
+                >
+                  <Library aria-hidden="true" />
+                </button>
+              ) : null}
+              {selectedResource ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="添加预设内容"
+                      title="添加预设内容"
+                    >
+                      <Plus aria-hidden="true" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" side="bottom">
+                    {props.onAddMessageBlockNode ? (
+                      <DropdownMenuItem
+                        icon={<MessageSquare aria-hidden="true" />}
+                        onSelect={() => {
+                          void props.onAddMessageBlockNode!(selectedResource.rootNode.id).then(id => {
+                            if (id) handleSelectNode(id)
+                          }).catch(() => undefined)
+                        }}
+                      >
+                        {props.t('context.actionAddMessageBlock')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {props.onAddFolderNode ? (
+                      <DropdownMenuItem
+                        icon={<FolderPlus aria-hidden="true" />}
+                        onSelect={() => {
+                          void props.onAddFolderNode!(selectedResource.rootNode.id).then(id => {
+                            if (id) handleSelectNode(id)
+                          }).catch(() => undefined)
+                        }}
+                      >
+                        {props.t('context.actionAddFolder')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {!hasMessageSequence && props.onAddMessageSequenceNode ? (
+                      <DropdownMenuItem
+                        icon={<MessagesSquare aria-hidden="true" />}
+                        onSelect={() => {
+                          void props.onAddMessageSequenceNode!(selectedResource.rootNode.id).then(id => {
+                            if (id) handleSelectNode(id)
+                          }).catch(() => undefined)
+                        }}
+                      >
+                        {props.t('context.actionAddMessageSequence')}
+                      </DropdownMenuItem>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+            </>
+          )}
           trailingActions={toolbarActions}
           tokenSnapshot={tokenSnapshot}
           resourceKind="preset"
@@ -584,24 +671,18 @@ export function PresetArrangementWorkbench(props: PresetWorkbenchProps & { onCon
           onSelect={setSelectedResourceId}
         />
       )}
-      header={(
+      header={toolProjection.unavailableMounts.length > 0 ? (
         <div>
-          {props.onReturnToLibrary && <Button className={styles.libraryBack} size="small" variant="ghost" onClick={props.onReturnToLibrary}>
-            <ArrowLeft size={15} />{props.t('preset.workbench.library')}
-          </Button>}
-          {toolProjection.unavailableMounts.length > 0 ? (
-            <div>
-              {toolProjection.unavailableMounts.map(mount => <p key={`tool:${mount.id}`} role="status">{props.t('preset.tools.unavailable', { id: mount.toolId })}</p>)}
-            </div>
-          ) : null}
+          {toolProjection.unavailableMounts.map(mount => <p key={`tool:${mount.id}`} role="status">{props.t('preset.tools.unavailable', { id: mount.toolId })}</p>)}
         </div>
-      )}
+      ) : undefined}
       onExplorerWidthChange={width => setExplorerWidth('preset', width)}
       resizeLabel={props.t('context.resizeExplorer')}
       viewMode={explorerView.viewMode}
       explorer={(
         <ContextAssetExplorer
-            highlightQuery={props.globalSearchQuery}
+          hideRootNode
+          highlightQuery={props.globalSearchQuery}
           tokenSnapshot={tokenSnapshot}
           active={props.active}
           highlightMessages
@@ -1224,10 +1305,10 @@ export function PresetTextUses(props: {
   ], textQuery, props.t)
 
   return <div data-loom-mobile-tab-scope="" className={styles.presetUsageConfig}>
-    <PanelTabs items={[
+    <Tabs items={[
       ...(props.modelContent ? [{ id: 'model' as const, label: props.t('preset.workbench.modelAndApproval') }] : []),
       { id: 'lore', label: 'Lore' },
-      { id: 'text', label: props.t('preset.workbench.rulesAndExtractors') },
+      { id: 'text', label: '正则' },
       { id: 'tools', label: props.t('preset.workbench.toolsTab') },
     ]} activeId={activeTab} onChange={setActiveTab} ariaLabel={props.t('preset.workbench.presetUsageConfigAria')} size="compact" />
     <section role="tabpanel" aria-label={props.t('preset.workbench.modelAndApproval')} hidden={activeTab !== 'model'} className={styles.presetUsagePanel}>{props.modelContent}</section>
@@ -1606,7 +1687,7 @@ function ToolMountEditor(props: {
           <p>{props.t('preset.tools.mountDescription')}</p>
         </div>
         <label className={styles.toolMountToggle}>
-          <input checked={Boolean(props.mount)} disabled={pending} type="checkbox" onChange={toggleMounted} />
+          <Checkbox checked={Boolean(props.mount)} disabled={pending} onChange={toggleMounted} />
           <span>{props.t('preset.tools.mounted')}</span>
         </label>
       </header>
@@ -1617,7 +1698,7 @@ function ToolMountEditor(props: {
       )}
       {props.mount ? (
         <form className={`${styles.toolForm} loom-underlined-fields`} onSubmit={submit}>
-          <label className={styles.toolCheckbox}><input checked={draft.defaultEnabled} type="checkbox" onChange={event => setDraft(current => ({ ...current, defaultEnabled: event.target.checked }))} /><span>{props.t('preset.tools.enabledByDefault')}</span></label>
+          <label className={styles.toolCheckbox}><Checkbox checked={draft.defaultEnabled} onChange={event => setDraft(current => ({ ...current, defaultEnabled: event.target.checked }))} /><span>{props.t('preset.tools.enabledByDefault')}</span></label>
           <details className={styles.advancedDetails}>
             <summary>{props.t('preset.tools.advancedMount')}</summary>
             <div className={styles.advancedDetailsBody}>
@@ -1753,7 +1834,7 @@ function createToolDraft(tool: AgentToolDefinition) {
 function readJsonObject(value: string, label: string): Record<string, ClientJsonValue> {
   const parsed = JSON.parse(value) as unknown
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`${label} must be a JSON object`)
+    throw new Error(`${label} 必须是 JSON 对象`)
   }
   return parsed as Record<string, ClientJsonValue>
 }
@@ -1761,7 +1842,7 @@ function readJsonObject(value: string, label: string): Record<string, ClientJson
 function readStringRecord(value: string, label: string): Record<string, string> {
   const parsed = readJsonObject(value, label)
   if (!Object.values(parsed).every(item => typeof item === 'string')) {
-    throw new Error(`${label} values must be strings`)
+    throw new Error(`${label} 的值必须是字符串`)
   }
   return parsed as Record<string, string>
 }
@@ -1769,6 +1850,6 @@ function readStringRecord(value: string, label: string): Record<string, string> 
 function readOptionalFiniteNumber(value: string, label: string): number | undefined {
   if (!value.trim()) return undefined
   const parsed = Number(value)
-  if (!Number.isFinite(parsed)) throw new Error(`${label} must be a finite number`)
+  if (!Number.isFinite(parsed)) throw new Error(`${label} 必须是有效数字`)
   return parsed
 }

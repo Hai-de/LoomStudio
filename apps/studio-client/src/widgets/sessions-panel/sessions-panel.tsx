@@ -11,6 +11,8 @@ import {
   ContextMenuTrigger,
   Dialog,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+  SearchField,
+  Tabs,
   TextInput,
   Toggle,
 } from '@loom-studio/ui'
@@ -20,7 +22,6 @@ import {
   ArrowRight,
   Bot,
   CheckSquare,
-  ChevronDown,
   ChevronRight,
   ChevronsDown,
   ChevronsUp,
@@ -37,7 +38,6 @@ import {
   Star,
   Trash2,
   SquareArrowRightEnter,
-  X,
 } from 'lucide-react'
 import type {
   AgentPreset,
@@ -54,7 +54,7 @@ import { cardMediaUrl, useCardMediaRevision } from '../../shared/lib/card-media.
 import { downloadBlob } from '../../shared/browser/download.js'
 import { formatDateTime, type Translator } from '../../shared/i18n/index.js'
 import { MasterDetailWorkbench } from '../../shared/ui/master-detail-workbench/master-detail-workbench.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
+import { PermanentDeleteOption } from '../../shared/ui/permanent-delete-option/index.js'
 import { AgentToolGroupBlock } from '../../features/sessions/ui/agent-tool-blocks.js'
 import { buildRenderItems } from '../../features/sessions/model/transcript-render-items.js'
 import { AgentSessionCreateDialog } from '../../features/sessions/ui/agent-session-create-dialog.js'
@@ -78,6 +78,12 @@ import {
 import { SessionMemory } from './session-memory.js'
 import { useHistoryPreviews } from '../../features/sessions/model/use-history-previews.js'
 import { deleteHistoryItems } from '../../features/sessions/model/delete-history-items.js'
+import {
+  exportTimelineArchive,
+  importSillyTavernChatHistory,
+  importTimelineArchive,
+  useSessionSummaryProgress,
+} from '../../features/sessions/model/use-sessions-panel-api.js'
 import styles from './sessions-panel.module.scss'
 
 type SessionFilter = 'all' | 'timelines' | 'sessions'
@@ -124,16 +130,15 @@ export function SessionsPanel(props: SessionsPanelProps) {
     if (!props.api || !targetCard || masterImportBusy) return
     setMasterImportBusy(true)
     try {
-      const converted = parseConvertedChat(await props.api.extensionRuntime.call('sillytavern.importer.convertChat', { jsonl: await file.text() }))
-      const result = await props.api.narratives.importHistory({
+      const { timeline, messageCount } = await importSillyTavernChatHistory(props.api, {
         cardId: targetCard.id,
-        title: file.name.replace(/\.[^.]+$/, '') || targetCard.name,
-        messages: converted.messages,
+        jsonl: await file.text(),
+        titleOverride: file.name.replace(/\.[^.]+$/, '') || targetCard.name,
       })
-      const imported = { timelineId: result.timeline.id, unknownParticipantNamespaces: [], participantFailures: [] }
-      const notice = props.t('sessions.chatImported', { count: converted.messages.length, id: result.timeline.id })
-      notify.success(props.t('misc.sessions.importedMessages', { count: converted.messages.length }), { details: notice })
-      await props.onArchiveImported?.(result.timeline.id, imported)
+      const imported = { timelineId: timeline.id, unknownParticipantNamespaces: [], participantFailures: [] }
+      const notice = props.t('sessions.chatImported', { count: messageCount, id: timeline.id })
+      notify.success(props.t('misc.sessions.importedMessages', { count: messageCount }), { details: notice })
+      await props.onArchiveImported?.(timeline.id, imported)
     } catch (error) {
       notify.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -501,7 +506,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
         master={(
           <div className={styles.masterContainer}>
             <div className={styles.filterNav}>
-              {!props.view ? <PanelTabs<SessionFilter>
+              {!props.view ? <Tabs<SessionFilter>
                 activeId={filter}
                 ariaLabel={props.t('sessions.views')}
                 items={[
@@ -573,25 +578,15 @@ export function SessionsPanel(props: SessionsPanelProps) {
               </div>
             ) : (
               <div className={styles.toolbarRow}>
-                <div className={styles.searchContainer}>
-                  <input
-                    className={styles.searchInput}
-                    placeholder={props.t('sessions.searchPlaceholder')}
-                    value={searchQuery}
-                    onChange={event => setSearchQuery(event.target.value)}
-                  />
-                  {searchQuery ? (
-                    <button
-                      aria-label={props.t('sessions.clearSearch')}
-                      className={styles.clearSearchBtn}
-                      title={props.t('sessions.clearSearch')}
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                    >
-                      <X aria-hidden="true" size={11} />
-                    </button>
-                  ) : null}
-                </div>
+                <SearchField
+                  aria-label={props.t('sessions.searchPlaceholder')}
+                  clearLabel={props.t('sessions.clearSearch')}
+                  containerClassName={styles.searchContainer}
+                  placeholder={props.t('sessions.searchPlaceholder')}
+                  value={searchQuery}
+                  onChange={event => setSearchQuery(event.target.value)}
+                  onClear={() => setSearchQuery('')}
+                />
 
                 <div className={styles.toolbarActions}>
                   {props.api && cardId ? <>
@@ -726,7 +721,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
                                     type="button"
                                     onClick={e => toggleExpandTimeline(timeline.id, e)}
                                   >
-                                    {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                    <ChevronRight size={14} data-open={isExpanded || undefined} aria-hidden="true" />
                                   </button>
                                 ) : (
                                   <div className={styles.expandPlaceholder} />
@@ -782,7 +777,7 @@ export function SessionsPanel(props: SessionsPanelProps) {
                                   type="button"
                                   onClick={e => toggleExpandTimeline(timeline.id, e)}
                                 >
-                                  {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                  <ChevronRight size={14} data-open={isExpanded || undefined} aria-hidden="true" />
                                 </button>
                               ) : null}
 
@@ -1189,10 +1184,12 @@ export function SessionsPanel(props: SessionsPanelProps) {
         )}
       >
         {(pendingDelete?.timelineIds.length ?? 0) > 0 ? (
-          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', cursor: 'pointer', marginTop: '4px' }}>
-            <input checked={permanentDelete} disabled={deleteBusy} type="checkbox" onChange={event => setPermanentDelete(event.target.checked)} />
-            <span>直接永久删除时间线（跳过回收站，无法恢复）</span>
-          </label>
+          <PermanentDeleteOption
+            checked={permanentDelete}
+            disabled={deleteBusy}
+            label="直接永久删除时间线（跳过回收站，无法恢复）"
+            onChange={setPermanentDelete}
+          />
         ) : null}
       </Dialog>
       <Dialog closeLabel={defaultDialogT('common.close')}
@@ -1274,7 +1271,7 @@ function TimelineDetail(props: {
     setArchiveBusy(true); setArchiveError(undefined); setArchiveNotice(undefined)
     setImportedArchive(undefined)
     try {
-      const result = await props.api.narratives.exportArchive(props.timeline.id)
+      const result = await exportTimelineArchive(props.api, props.timeline.id)
       downloadBlob(
         new Blob([JSON.stringify(result.archive, null, 2)], { type: 'application/json' }),
         `${props.timeline.title || props.timeline.id}.loom-timeline.json`,
@@ -1292,7 +1289,7 @@ function TimelineDetail(props: {
     setArchiveBusy(true); setArchiveError(undefined); setArchiveNotice(undefined)
     setImportedArchive(undefined)
     try {
-      const result = await props.api.narratives.importArchive(await file.text())
+      const result = await importTimelineArchive(props.api, await file.text())
       const warnings = [
         result.unknownParticipantNamespaces.length > 0 ? props.t('sessions.archiveUnknownData', { names: result.unknownParticipantNamespaces.join(', ') }) : '',
         result.participantFailures.length > 0 ? props.t('sessions.archiveParticipantFailed', {
@@ -1318,17 +1315,15 @@ function TimelineDetail(props: {
     setArchiveBusy(true); setArchiveError(undefined); setArchiveNotice(undefined)
     setImportedArchive(undefined)
     try {
-      const converted = parseConvertedChat(await props.api.extensionRuntime.call('sillytavern.importer.convertChat', { jsonl: await file.text() }))
-      const result = await props.api.narratives.importHistory({
+      const { timeline, messageCount } = await importSillyTavernChatHistory(props.api, {
         cardId: props.card.id,
-        title: converted.title,
-        messages: converted.messages,
+        jsonl: await file.text(),
       })
-      const imported = { timelineId: result.timeline.id, unknownParticipantNamespaces: [], participantFailures: [] }
+      const imported = { timelineId: timeline.id, unknownParticipantNamespaces: [], participantFailures: [] }
       setImportedArchive(imported)
-      const notice = props.t('sessions.chatImported', { count: converted.messages.length, id: result.timeline.id })
+      const notice = props.t('sessions.chatImported', { count: messageCount, id: timeline.id })
       setArchiveNotice(notice)
-      notify.success(props.t('misc.sessions.importedMessages', { count: converted.messages.length }), { details: notice })
+      notify.success(props.t('misc.sessions.importedMessages', { count: messageCount }), { details: notice })
       await finishImport(imported)
     } catch (error) {
       notify.error(props.t('notify.error.general'), { details: error instanceof Error ? error.message : String(error) })
@@ -1551,20 +1546,14 @@ function SessionDetail(props: {
 }) {
   const [view, setView] = useState<'summary' | 'transcript'>(props.initialView ?? 'transcript')
   const [sessionDetailsOpen, setSessionDetailsOpen] = useState(false)
-  const tabs = <PanelTabs activeId={view} ariaLabel={props.t('misc.sessions.details')} items={[{ id: 'transcript', label: props.t('misc.sessions.transcript') }, { id: 'summary', label: props.t('misc.sessions.summary') }]} onChange={setView} />
+  const tabs = <Tabs activeId={view} ariaLabel={props.t('misc.sessions.details')} items={[{ id: 'transcript', label: props.t('misc.sessions.transcript') }, { id: 'summary', label: props.t('misc.sessions.summary') }]} onChange={setView} />
 
-  const [summaryProgress, setSummaryProgress] = useState<{ through?: number; error?: string }>()
-  useEffect(() => {
-    if (view !== 'transcript' || !props.api) return
-    let active = true
-    setSummaryProgress(undefined)
-    void props.api.agentSessions.memory({ agentSessionId: props.session.id }).then(memory => {
-      if (active) setSummaryProgress({ through: memory.summary ? memory.coverage.messages.retired : undefined })
-    }, error => {
-      if (active) setSummaryProgress({ error: error instanceof Error ? error.message : String(error) })
-    })
-    return () => { active = false }
-  }, [props.api, props.session.id, props.session.updatedAt, view])
+  const summaryProgress = useSessionSummaryProgress(
+    props.api,
+    props.session.id,
+    props.session.updatedAt,
+    view === 'transcript',
+  )
 
   const profile = props.profiles.find(p => p.id === props.session.agentPresetId)
   const renderItems = buildRenderItems(props.entries)
@@ -1581,9 +1570,9 @@ function SessionDetail(props: {
           </button>
           <DropdownMenu><DropdownMenuTrigger asChild><Button size="small" variant="ghost" aria-label={props.t('misc.sessions.moreActions')}><MoreHorizontal size={18} /></Button></DropdownMenuTrigger>
             <DropdownMenuContent>
-              {props.onRename && <DropdownMenuItem icon={<Pencil size={14} />} onSelect={props.onRename}>{props.t('sessions.rename')}</DropdownMenuItem>}
+              {props.onRename && <DropdownMenuItem icon={<Pencil />} onSelect={props.onRename}>{props.t('sessions.rename')}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => setSessionDetailsOpen(true)}>{props.t('misc.sessions.details')}</DropdownMenuItem>
-              {props.onDelete && <DropdownMenuItem tone="danger" icon={<Trash2 size={14} />} onSelect={props.onDelete}>{props.t('sessions.delete')}</DropdownMenuItem>}
+              {props.onDelete && <DropdownMenuItem tone="danger" icon={<Trash2 />} onSelect={props.onDelete}>{props.t('sessions.delete')}</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -1633,21 +1622,8 @@ function SessionDetail(props: {
             {renderItems.map(item => item.kind === 'tool-group' ? (
               <AgentToolGroupBlock key={item.id} label={item.label} tools={item.tools} t={props.t} />
             ) : item.kind === 'timeline-notice' ? (
-              <div
-                key={item.id}
-                role="status"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  margin: '8px 0',
-                  fontSize: 'var(--loom-font-size-xs)',
-                  color: 'var(--loom-color-text-tertiary)',
-                }}
-              >
-                <span style={{ flex: 1, height: '1px', background: 'var(--loom-color-border-subtle)' }} />
+              <div key={item.id} role="status" className={styles.timelineNotice}>
                 <span>{item.message}</span>
-                <span style={{ flex: 1, height: '1px', background: 'var(--loom-color-border-subtle)' }} />
               </div>
             ) : item.kind === 'summary' ? (
               <details className={styles.transcriptReasoning} key={item.id}><summary>{item.label}</summary><p className={styles.transcriptEntryContent}>{item.content}</p></details>
@@ -1688,11 +1664,4 @@ function formatDate(value: string): string {
   return formatDateTime(value)
 }
 
-function parseConvertedChat(value: unknown): { title: string; messages: Array<{ content: string; createdAt?: string }> } {
-  if (!value || typeof value !== 'object' || !('title' in value) || typeof value.title !== 'string' || !('messages' in value) || !Array.isArray(value.messages)) throw new Error('Chat converter returned an invalid conversation')
-  return { title: value.title, messages: value.messages.map((entry: unknown) => {
-    if (!entry || typeof entry !== 'object' || !('content' in entry) || typeof entry.content !== 'string') throw new Error('Chat converter returned an invalid message')
-    if ('createdAt' in entry && entry.createdAt !== undefined && typeof entry.createdAt !== 'string') throw new Error('Chat converter returned an invalid message timestamp')
-    return { content: entry.content, ...('createdAt' in entry && typeof entry.createdAt === 'string' ? { createdAt: entry.createdAt } : {}) }
-  }) }
-}
+

@@ -50,7 +50,7 @@ export const messages = {
   'swipe.sessionChanged': "The original writing session or generation context is no longer available. Regenerate with the current primary session without the original generation context.",
   'swipe.noPrimary': "Set a primary writing session first",
   "startupError.title": "Unable to connect to the studio",
-  "startupError.description": "The startup connection could not be established. Check that the Loom service is running and your network is available, then try again.",
+  "startupError.description": "Couldn't reach the local service. Make sure Loom is running and try again.",
   "startupError.retry": "Reconnect",
   "pageError.title": "Unable to open this page",
 
@@ -81,7 +81,7 @@ export const messages = {
   'selection.copyFailed': 'Copy failed',
   'selection.quote': 'Quote in input',
 
-  'navigation.targetUnavailable': 'The requested Timeline or Branch could not be opened. The original reference has been retained.',
+  'navigation.targetUnavailable': "Couldn't open that timeline or branch. Check whether it still exists.",
   'navigation.returnToWorkspace': 'Return to workspace',
   'navigation.copyResourceLink': 'Copy resource link',
   'navigation.copyFailed': 'Could not write to the clipboard.',

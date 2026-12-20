@@ -208,7 +208,13 @@ export function createExtensionAgentTasks({ runtime, documents }: { runtime: App
         if (signal?.aborted) abort()
         const { result: _previous, ...record } = document.content
         await documents.write({ id: document.id, type: documentType, content: { ...record, runId } as JsonValue })
-        while (!(await runs.subscribe(runId, 0, input.sessionId)).done) await delay(50)
+        let cursor = 0
+        while (true) {
+          const page = await runs.subscribe(runId, cursor, input.sessionId)
+          if (page.done) break
+          cursor = page.nextCursor
+          await delay(50)
+        }
         terminal = true
         const result = await finish(record, runId)
         const latest = await documents.get(document.id) as DocumentRecord<Ownership>
@@ -217,7 +223,13 @@ export function createExtensionAgentTasks({ runtime, documents }: { runtime: App
       } catch (error) {
         if (runId && !terminal) {
           runs.cancel(runId, 'extension-task-invoke-failed')
-          while (!(await runs.subscribe(runId, 0, input.sessionId)).done) await delay(50)
+          let cursor = 0
+          while (true) {
+            const page = await runs.subscribe(runId, cursor, input.sessionId)
+            if (page.done) break
+            cursor = page.nextCursor
+            await delay(50)
+          }
         }
         throw error
       } finally {
@@ -255,7 +267,16 @@ export function createExtensionAgentTasks({ runtime, documents }: { runtime: App
       if (document.content.runId && !document.content.sessionReleased) {
         const page = await runs.subscribe(document.content.runId, 0, sessionId)
         if (!page.done) runs.cancel(document.content.runId, 'extension-task-disposed')
-        while (invoking.has(sessionId) || !(await runs.subscribe(document.content.runId, 0, sessionId)).done) await delay(50)
+        let cursor = page.nextCursor
+        let done = page.done
+        while (invoking.has(sessionId) || !done) {
+          await delay(50)
+          if (!done) {
+            const next = await runs.subscribe(document.content.runId, cursor, sessionId)
+            cursor = next.nextCursor
+            done = next.done
+          }
+        }
       }
       const latest = await documents.get(document.id) as DocumentRecord<Ownership> | null
       if (latest) await deleteTask(latest)

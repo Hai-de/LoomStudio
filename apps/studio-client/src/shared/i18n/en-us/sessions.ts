@@ -77,7 +77,7 @@ export const messages = {
   'sessions.untitledAgentSession': 'Untitled Agent Session',
   'sessions.boundTimeline': 'Timeline',
   'sessions.standalone': 'Standalone',
-  'sessions.agentCurrentOnly': 'Only Sessions activated during this frontend run are shown; a complete history still requires a Session list API.',
+  'sessions.agentCurrentOnly': 'Shows sessions activated during this app session.',
   'sessions.filterAll': 'All',
   'sessions.filterTimelines': 'Narrative',
   'sessions.filterSessions': 'Sessions',

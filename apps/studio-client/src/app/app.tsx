@@ -10,7 +10,7 @@ import { StudioPanelLoading } from '../pages/studio/studio-panel-loading.js'
 import { useRecentCharacters } from '../features/recent-characters/model/use-recent-characters.js'
 import type { RecentCharacter } from '../features/recent-characters/model/recent-characters.js'
 import { Button, Dialog } from '@loom-studio/ui'
-import { StudioOnboarding } from '../features/onboarding/ui/studio-onboarding.js'
+import { ChartNoAxesCombined } from 'lucide-react'
 import { assistantPresetId, completeOnboarding, readOnboardingComplete, resetOnboarding } from '../features/onboarding/model/onboarding-preferences.js'
 import { onboardingCopy } from '../features/onboarding/model/onboarding-copy.js'
 import onboardingStyles from '../features/onboarding/ui/studio-onboarding.module.scss'
@@ -72,15 +72,19 @@ import { isProviderOperationError } from '../shared/notifications/provider-error
 import { useAppearanceStore } from '../shared/studio-shell/appearance-store.js'
 import { formatEntityReference, type GlobalSearchHit } from '@loom-studio/shared'
 import { useGlobalSearchStore } from '../features/global-search/model/global-search-store.js'
-import { GlobalSearchOverlay } from '../features/global-search/ui/global-search-overlay.js'
+import type { QuickSwitchContext } from '../features/global-search/model/quick-switch-model.js'
+import { useResourceFrecencyStore } from '../features/global-search/model/resource-frecency-store.js'
+import type { PromptResource } from '../entities/index.js'
 import { findNodeById } from '../shared/ui/file-tree/file-tree-model.js'
 import { applyEffectiveMotion, initializeMotionPreference, useEffectiveMotion } from '../shared/hooks/use-motion-preference.js'
 import { useThemeRuntime } from '../features/themes/model/use-theme-runtime.js'
-import { createAppearanceCss } from '../features/themes/model/appearance-parameters.js'
+import { AppearanceRuntimeEffects } from './appearance-runtime-effects.js'
 import { useStudioAutofocus } from '../shared/studio-shell/use-studio-autofocus.js'
 
 const ResourceReferenceDialog = lazy(async () => ({ default: (await import('../features/resource-references/resource-reference-dialog.js')).ResourceReferenceDialog }))
 const StudioDashboard = lazy(async () => ({ default: (await import('./studio-dashboard.js')).StudioDashboard }))
+const StudioOnboarding = lazy(async () => ({ default: (await import('../features/onboarding/ui/studio-onboarding.js')).StudioOnboarding }))
+const GlobalSearchOverlay = lazy(async () => ({ default: (await import('../widgets/global-search/global-search-overlay.js')).GlobalSearchOverlay }))
 
 function initializeAppearancePreview() {
   const root = document.documentElement
@@ -100,7 +104,9 @@ export function App(props: {
   initializeMotionPreference()
   const narrativeSelectionRef = useRef<HTMLDivElement>(null)
   const narrativeInputRef = useRef<HTMLTextAreaElement>(null)
-  const appearance = useAppearanceStore()
+  const background = useAppearanceStore(store => store.background)
+  const scopedBackground = useAppearanceStore(store => store.scopedBackground)
+  const focusComposerOnStartup = useAppearanceStore(store => store.focusComposerOnStartup)
   const composerTransforms = useMemo(() => createComposerSubmitTransformRegistry(), [])
   const state = useStudioState(props.transportLogger, props.runtimeLogger, composerTransforms)
   const latestState = useRef(state)
@@ -156,7 +162,8 @@ export function App(props: {
   const extensionCardContext = useExtensionCardContext(state.api, appearanceCardId, state.selectedCardDetails, `${clientExtensions.refreshSequence}:${state.cards.find(card => card.id === appearanceCardId)?.version ?? ''}`, state.readCardDetails)
   const themeController = useThemeRuntime({
     packages: clientExtensions.packages,
-    ready: clientExtensions.refreshSequence > 0 || !!clientExtensions.error,
+    ready: clientExtensions.refreshSequence > 0,
+    catalogFailed: Boolean(clientExtensions.error),
     authorize: clientExtensions.enable,
     logger: props.themeLogger,
   })
@@ -184,32 +191,16 @@ export function App(props: {
     })
   }, [extensionError, props.extensionLogger, state.t])
   const appearanceBackground = resolveBackground(
-    appearance.scopedBackground && appearance.scopedBackground.cardId === appearanceCardId
-      ? appearance.scopedBackground : appearance.background,
+    scopedBackground && scopedBackground.cardId === appearanceCardId
+      ? scopedBackground : background,
     [...clientExtensions.host.backgrounds(), ...userBackgrounds.backgrounds],
     appearanceCardId,
   )
-  useEffect(() => {
-    const root = document.documentElement
-    root.dataset.loomMaterialPreview = appearance.material.mode
-    if (appearance.material.mode === 'glass' && (appearance.material.glassPanels ?? true)) {
-      root.dataset.loomGlassPanels = 'true'
-    } else {
-      delete root.dataset.loomGlassPanels
-    }
-    if (appearanceBackground) {
-      root.dataset.loomPreviewBackground = appearanceBackground.key
-      root.style.setProperty('--loom-preview-wallpaper', `url(${JSON.stringify(appearanceBackground.image)})`)
-    } else {
-      delete root.dataset.loomPreviewBackground
-      root.style.removeProperty('--loom-preview-wallpaper')
-    }
-  }, [appearanceBackground, appearance.canvasWidth, appearance.material])
   const uiState = useStudioUiState()
   const timelineRouteRequestRef = useRef(0)
   const navigation = useStudioNavigation({ endpoint: state.endpoint, api: state.api })
   const [overlaysReady, setOverlaysReady] = useState(false)
-  useStudioAutofocus(overlaysReady, narrativeInputRef, appearance.focusComposerOnStartup)
+  useStudioAutofocus(overlaysReady, narrativeInputRef, focusComposerOnStartup)
   const onStartupDismissed = useCallback(() => setOverlaysReady(true), [])
   const [referenceVisited, setReferenceVisited] = useState(false)
   useEffect(() => {
@@ -217,20 +208,74 @@ export function App(props: {
   }, [navigation.referenceUri])
   const [dashboardOpen, setDashboardOpen] = useState(false)
   const [dashboardVisited, setDashboardVisited] = useState(false)
+  const [dashboardHeaderHost, setDashboardHeaderHost] = useState<HTMLDivElement | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [searchVisited, setSearchVisited] = useState(false)
+  useEffect(() => {
+    if (searchOpen) setSearchVisited(true)
+  }, [searchOpen])
+  const [quickSwitch, setQuickSwitch] = useState<QuickSwitchContext>()
   const [searchMatch, setSearchMatch] = useState<ResourceSearchReveal>()
   const [recentSearch, setRecentSearch] = useState<{ endpoint: string; items: GlobalSearchHit[] }>({ endpoint: state.endpoint, items: [] })
   const [sideDraftPresetId, setSideDraftPresetId] = useState<string>()
+  const [presetConfigureRequest, setPresetConfigureRequest] = useState<{ presetId: string; requestId: number }>()
+  const openQuickSwitch = useCallback((kind: 'lore' | 'preset', currentResourceId?: string) => {
+    setQuickSwitch({ kind, currentResourceId })
+    setSearchOpen(true)
+  }, [])
+  const selectQuickResource = useCallback((resource: PromptResource) => {
+    setSearchOpen(false)
+    useResourceFrecencyStore.getState().recordVisit(state.endpoint, resource.id)
+    if (resource.resourceKind === 'preset') {
+      uiState.setSelectedPresetId(resource.id)
+      void navigation.openResource('preset', resource.id, resource.rootNode.id)
+    } else {
+      void navigation.openResource('resource', resource.id, resource.rootNode.id)
+    }
+  }, [navigation, state.endpoint, uiState])
+  const createQuickResource = useCallback((kind: 'lore' | 'preset') => {
+    setSearchOpen(false)
+    void (async () => {
+      try {
+        const id = await state.createPromptResource(kind)
+        if (!id) return
+        useResourceFrecencyStore.getState().recordVisit(state.endpoint, id)
+        const created = latestState.current.promptResourceDrafts.find(item => item.id === id)
+        if (kind === 'preset') {
+          uiState.setSelectedPresetId(id)
+          if (created) void navigation.openResource('preset', id, created.rootNode.id)
+          else void navigation.openUri(formatEntityReference({ kind: 'entity', type: 'resource', id }))
+        } else {
+          if (created) void navigation.openResource('resource', id, created.rootNode.id)
+          else void navigation.openUri(formatEntityReference({ kind: 'entity', type: 'resource', id }))
+        }
+      } catch {
+        // operationError reporter handles user notification
+      }
+    })()
+  }, [navigation, state, uiState])
+  const configureQuickPreset = useCallback((resource: PromptResource) => {
+    setSearchOpen(false)
+    useResourceFrecencyStore.getState().recordVisit(state.endpoint, resource.id)
+    uiState.setSelectedPresetId(resource.id)
+    void navigation.openResource('preset', resource.id, resource.rootNode.id)
+    setPresetConfigureRequest(previous => ({ presetId: resource.id, requestId: (previous?.requestId ?? 0) + 1 }))
+  }, [navigation, state.endpoint, uiState])
   useEffect(() => {
     function onSearchShortcut(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.code !== 'KeyK' || event.isComposing) return
       if (!searchOpen && document.querySelector('dialog[open]')) return
       event.preventDefault()
-      setSearchOpen(value => !value)
+      if (searchOpen && !quickSwitch) {
+        setSearchOpen(false)
+      } else {
+        setQuickSwitch(undefined)
+        setSearchOpen(true)
+      }
     }
     window.addEventListener('keydown', onSearchShortcut)
     return () => window.removeEventListener('keydown', onSearchShortcut)
-  }, [searchOpen])
+  }, [searchOpen, quickSwitch])
   async function openSearchResult(hit: GlobalSearchHit, query: string) {
     setSearchOpen(false)
     const target = hit.target
@@ -241,6 +286,7 @@ export function App(props: {
         const resource = await state.refreshPromptResource(target.resourceId)
         if (!isCurrent()) return
         if (!resource || !findNodeById([resource.rootNode], target.nodeId)) throw new Error(state.t('navigation.targetUnavailable'))
+        useResourceFrecencyStore.getState().recordVisit(state.endpoint, target.resourceId)
         if (target.resourceKind === 'preset') uiState.setSelectedPresetId(target.resourceId)
         setSearchMatch(previous => ({ resourceId: target.resourceId, nodeId: target.nodeId, query, requestId: (previous?.requestId ?? 0) + 1 }))
         navigation.setSearchQuery('')
@@ -272,13 +318,6 @@ export function App(props: {
   const narrativeTarget = JSON.stringify([state.endpoint, navigation.route.timelineId, navigation.route.branchId, navigation.route.previewCardId])
   const uiScale = useStudioLayoutStore(current => current.uiScale)
   const uiScaleOverridden = useStudioLayoutStore(current => current.uiScaleOverridden)
-  useEffect(() => {
-    const sheet = document.createElement('style')
-    sheet.textContent = createAppearanceCss(appearance, uiScale, uiScaleOverridden)
-    document.head.append(sheet)
-    document.dispatchEvent(new Event('loom:theme-changed'))
-    return () => { sheet.remove() }
-  }, [appearance.canvasWidth, appearance.narrativeFontSize, appearance.narrativeLineHeight, appearance.material, appearance.explicitOverrides, uiScale, uiScaleOverridden])
   const setUiScale = useStudioLayoutStore(current => current.setUiScale)
   const composerPinned = useStudioLayoutStore(current => current.composerPinned)
   const toggleComposerPinned = useStudioLayoutStore(current => current.toggleComposerPinned)
@@ -648,6 +687,8 @@ export function App(props: {
 
   const resourcePanels = StudioResourcePanels({ state, currentCard: extensionCardContext.card, uiState, navigation, assetWorkspaceId,
     globalSearchQuery,
+    presetConfigureRequest,
+    onOpenQuickSwitch: openQuickSwitch,
     searchMatch: !globalSearchQuery.trim() ? undefined : searchMatch?.query === globalSearchQuery ? searchMatch
       : navigation.route.resourceId && navigation.route.assetId ? { resourceId: navigation.route.resourceId, nodeId: navigation.route.assetId, query: globalSearchQuery, requestId: 0 } : undefined })
   const panels = createStudioPanels({ state, onDeleteCards: deleteCards, onRerunOnboarding: () => { resetOnboarding(); setOnboardingComplete(false) }, recentCharacters, openRecentCharacter, extensionCardContext, uiState, navigation, rendererHost, clientExtensions, themeController, clientLogs: props.clientLogs, resourcePanels, assetWorkspaceId, cardsBusy, providerBusy, agentPresetBusy, activePresetId, sourceCardId, sessionBusy, openStateSource, openAgentSession, onTextTransformsChanged, uiScale, setUiScale, backgrounds: clientExtensions.host.backgrounds(), userBackgrounds })
@@ -668,7 +709,7 @@ export function App(props: {
       )}
       headerActions={headerActions}
       onOpenDashboard={() => { setDashboardVisited(true); setDashboardOpen(true) }}
-      onOpenSearch={() => setSearchOpen(true)}
+      onOpenSearch={() => { setQuickSwitch(undefined); setSearchOpen(true) }}
       searchQuery={globalSearchQuery.trim()}
       onClearSearch={() => {
         const { dispatch } = useGlobalSearchStore.getState()
@@ -785,30 +826,21 @@ export function App(props: {
         character: <CharacterPanelHeader t={state.t} />,
         agent: (
           <PresetWorkbenchHeader
-            library={!navigation.route.resourceId && !navigation.route.assetId}
-            resources={state.promptResources}
+            activePresetId={activePresetId}
+            resources={state.promptResourceDrafts}
             selectedResourceId={navigation.route.panel === 'agent' ? navigation.route.resourceId ?? uiState.selectedPresetId : uiState.selectedPresetId}
-            onSelectResource={resourceId => {
-              uiState.setSelectedPresetId(resourceId)
-              const resource = state.promptResources.find(item => item.id === resourceId)
-              if (resource) void navigation.openResource('preset', resourceId, resource.rootNode.id)
-            }}
+            onOpenQuickSwitch={resourceId => openQuickSwitch('preset', resourceId)}
             t={state.t}
             workspaceId={contextWorkspaceId}
           />
         ),
         resource: (
           <ContextWorkbenchHeader
-            resources={state.promptResources}
+            resources={state.promptResourceDrafts}
             selectedResourceId={navigation.route.panel === 'resource' ? navigation.route.resourceId : undefined}
+            onOpenQuickSwitch={resourceId => openQuickSwitch('lore', resourceId)}
             t={state.t}
             workspaceId={contextWorkspaceId}
-            onSelectResource={resourceId => {
-              const target = state.promptResources.find(r => r.id === resourceId)
-              if (target) {
-                void navigation.openResource('resource', target.id, target.rootNode.id)
-              }
-            }}
           />
         ),
       }}
@@ -998,7 +1030,15 @@ export function App(props: {
     />
   )
 
-  if (!onboardingComplete) return <><StudioOnboarding api={state.api} locale={state.locale} localePending={state.localePending} onLocale={state.setLocale}
+  const appearanceRuntime = (
+    <AppearanceRuntimeEffects
+      appearanceBackground={appearanceBackground}
+      uiScale={uiScale}
+      uiScaleOverridden={uiScaleOverridden}
+    />
+  )
+
+  if (!onboardingComplete) return <>{appearanceRuntime}<Suspense fallback={null}><StudioOnboarding api={state.api} locale={state.locale} localePending={state.localePending} onLocale={state.setLocale}
     accounts={state.providerAccounts} accountsLoaded={state.providerAccountsLoaded}
     assistant={state.agentPresets.find(preset => preset.id === assistantPresetId)}
     onRefresh={async () => { await Promise.all([state.refreshProviderAccounts(), state.refreshResourceConsumers()]) }}
@@ -1009,10 +1049,11 @@ export function App(props: {
         setAssistantGuide(true)
         uiState.setAgentPanelOpen(true)
       }
-    }} /><NotificationToaster label={state.t('notification.label')} /><ConfirmDialogHost /></>
+    }} /></Suspense><NotificationToaster label={state.t('notification.label')} /><ConfirmDialogHost /></>
 
   return (
     <ExtensionIdentityContext.Provider value={[...clientExtensions.packages, ...clientExtensions.cardPackages]}>
+      {appearanceRuntime}
       <ResourceUpdateNotifications t={state.t} api={state.api.resourceDownloads} endpoint={state.endpoint} ready={overlaysReady} onOpen={() => { void navigation.openPath('/studio/extensions?downloads=1') }} />
       {themeController.startupReady ? <StartupReady onDismissed={onStartupDismissed} /> : null}
       <OfficialExtensionSetup api={state.api.extensions} ready={overlaysReady && !assistantGuide && state.startup.ready('cards')} t={state.t}
@@ -1032,7 +1073,7 @@ export function App(props: {
       {state.newStoryExtensionsDialog}
       {referenceVisited || navigation.referenceUri ? <ContentErrorBoundary resetKey={navigation.referenceUri} fallback={error => navigation.referenceUri ? (
         <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => { void navigation.closeReference() }} title={state.t('reference.title')}><p role="alert">{error.message}</p></Dialog>
-      ) : null}><Suspense fallback={navigation.referenceUri ? <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => { void navigation.closeReference() }} title={state.t('reference.title')}><StudioPanelLoading /></Dialog> : null}>
+      ) : null}><Suspense fallback={null}>
       <ResourceReferenceDialog t={state.t} api={state.api} uri={navigation.referenceUri}
         onClose={() => { void navigation.closeReference() }}
         onNavigate={uri => { void navigation.openUri(uri) }}
@@ -1042,34 +1083,51 @@ export function App(props: {
         if (target.panel === 'preset') useStudioLayoutStore.getState().openAssetDetail('preset', contextWorkspaceId, target.nodeId)
       }} />
       </Suspense></ContentErrorBoundary> : null}
-      {dashboardVisited ? <ContentErrorBoundary resetKey={dashboardOpen} fallback={error => dashboardOpen ? (
-        <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => setDashboardOpen(false)} title={state.t('dashboard.open')}><p role="alert">{error.message}</p></Dialog>
-      ) : null}><Suspense fallback={dashboardOpen ? <Dialog closeLabel={defaultDialogT('common.close')} open onClose={() => setDashboardOpen(false)} title={state.t('dashboard.open')}><StudioPanelLoading /></Dialog> : null}>
-      <StudioDashboard api={state.api} endpoint={state.endpoint} open={dashboardOpen} rendererHost={rendererHost} t={state.t} onClose={() => setDashboardOpen(false)}
-        onTrashRestored={async entityKind => {
-          if (entityKind === 'card') {
-            await Promise.all([state.refreshCards(), state.refreshAllTimelines(), state.refreshResourceConsumers()])
-            return
-          }
-          if (entityKind === 'preset' || entityKind === 'lore') { await state.refreshResourceConsumers(); return }
-          if (entityKind === 'timeline') { await state.refreshAllTimelines() }
-        }}
-        onAction={action => {
-          setDashboardOpen(false)
-          if (action.kind === 'story') { void navigation.openNarrative(action.id); return }
-          if (action.kind === 'card') { void navigation.openPanel('character', { cardId: action.id }); return }
-          if (action.kind === 'provider') { void navigation.openPanel('model'); return }
-          if (action.kind === 'calls') { void navigation.openPanel('logs'); return }
-          const targets = { character: 'character', cards: 'character', resource: 'resource', preset: 'preset', extensions: 'extensions', scripts: 'extensions', 'text-transform': 'text-transform', extractors: 'text-transform', timelines: 'recent', sessions: 'sessions', logs: 'logs' } as const
-          const target = targets[action.id as keyof typeof targets]
-          if (target) void navigation.openPanel(target)
-        }} />
-      </Suspense></ContentErrorBoundary> : null}
-      <GlobalSearchOverlay key={state.endpoint} api={state.api} endpoint={state.endpoint} open={searchOpen} t={state.t}
+      {dashboardVisited ? <Dialog closeLabel={defaultDialogT('common.close')} layout="workbench" open={dashboardOpen} onClose={() => setDashboardOpen(false)} title={state.t('dashboard.title')} titleIcon={<ChartNoAxesCombined size={19} />} headerActions={<div ref={setDashboardHeaderHost} style={{ display: 'contents' }} />}>
+        <ContentErrorBoundary resetKey={dashboardOpen} fallback={error => <p role="alert">{error.message}</p>}><Suspense fallback={<StudioPanelLoading />}>
+          <StudioDashboard embedded headerActionsHost={dashboardHeaderHost} api={state.api} endpoint={state.endpoint} open={dashboardOpen} rendererHost={rendererHost} t={state.t} onClose={() => setDashboardOpen(false)}
+            onTrashRestored={async entityKind => {
+              if (entityKind === 'card') {
+                await Promise.all([state.refreshCards(), state.refreshAllTimelines(), state.refreshResourceConsumers()])
+                return
+              }
+              if (entityKind === 'preset' || entityKind === 'lore') { await state.refreshResourceConsumers(); return }
+              if (entityKind === 'timeline') { await state.refreshAllTimelines() }
+            }}
+            onAction={action => {
+              setDashboardOpen(false)
+              if (action.kind === 'story') { void navigation.openNarrative(action.id); return }
+              if (action.kind === 'card') { void navigation.openPanel('character', { cardId: action.id }); return }
+              if (action.kind === 'provider') { void navigation.openPanel('model'); return }
+              if (action.kind === 'calls') { void navigation.openPanel('logs'); return }
+              const targets = { character: 'character', cards: 'character', resource: 'resource', preset: 'preset', extensions: 'extensions', scripts: 'extensions', 'text-transform': 'text-transform', extractors: 'text-transform', timelines: 'recent', sessions: 'sessions', logs: 'logs' } as const
+              const target = targets[action.id as keyof typeof targets]
+              if (target) void navigation.openPanel(target)
+            }} />
+        </Suspense></ContentErrorBoundary>
+      </Dialog> : null}
+      {searchVisited || searchOpen ? <Suspense fallback={null}><GlobalSearchOverlay key={state.endpoint} api={state.api} endpoint={state.endpoint} open={searchOpen} t={state.t}
         currentCardId={appearanceCardId} currentPresetId={activePresetId}
+        quickSwitch={quickSwitch}
+        resources={state.promptResourceDrafts}
+        loreMounts={state.loreMounts}
+        toolMounts={state.presetToolMounts}
+        currentCard={extensionCardContext.card}
+        extensionInstallations={state.extensionInstallations}
+        defaultModel={state.defaultModel}
+        modelProfiles={state.modelProfiles}
+        providerAccounts={state.providerAccounts}
+        onListModels={state.listProviderModels}
+        onCreateModel={state.createModelProfile}
+        onSaveModel={state.updatePresetModel}
+        onReplaceCardResources={state.replaceCardPromptResources}
+        onReplaceLoreMounts={(source, loreResourceIds) => state.replaceLoreMounts(source, loreResourceIds)}
         recent={recentSearch.endpoint === state.endpoint ? recentSearch.items : []}
         onClose={() => setSearchOpen(false)} onOpenPanel={panel => { setSearchOpen(false); void navigation.openPanel(panel) }}
-        onOpenResult={(hit, query) => { void openSearchResult(hit, query) }} />
+        onOpenResult={(hit, query) => { void openSearchResult(hit, query) }}
+        onSelectQuickResource={selectQuickResource}
+        onCreateQuickResource={createQuickResource}
+        onConfigureQuickPreset={configureQuickPreset} /></Suspense> : null}
       <RendererFocusSurface host={rendererHost} scope={{ kind: 'workspace', key: 'workspace' }} />
       </>}
       <NotificationToaster label={state.t('notification.label')} />

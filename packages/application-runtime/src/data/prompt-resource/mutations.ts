@@ -198,9 +198,9 @@ export function applyDeleteResource(
 ): PromptResource {
   const row = requireResourceRow(database, input.resourceId)
   if (row.tombstoned) throw new PromptResourceStoreError('prompt_resource.deleted', `Prompt resource is already deleted: ${input.resourceId}`)
-  const timestamp = now()
+  const timestamp = input.deletedAt ?? now()
   const version = row.version + 1
-  if (row.resource_kind === 'preset') {
+  if (row.resource_kind === 'preset' && !input.preserveMounts) {
     recordDeletedMountOperations(database, tx, 'source_kind = ? AND source_id = ?', 'preset', input.resourceId)
     database.prepare('DELETE FROM global_lore_mounts WHERE source_kind = ? AND source_id = ?').run('preset', input.resourceId)
     recordDeletedPresetToolMountOperations(database, tx, input.resourceId)

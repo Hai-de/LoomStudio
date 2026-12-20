@@ -21,7 +21,7 @@ export function createScriptManagementPreviewApi(scene: 'normal' | 'empty' | 'ma
   if (scene === 'many') for (let i = 0; i < 30; i++) scripts.push(script(`helper-${i}`, `角色创作辅助脚本 ${i + 1} · 较长名称展示`, { kind: 'user' }))
   const mounts: LoomScriptMount[] = scene === 'empty' ? [] : [
     { id: 'global', version: 1, scriptDocumentId: 'scene-card', target: { kind: 'user' }, enabled: false, runtimeRevision: 0, orderIndex: 0, grantedCapabilities: [], origin: {}, createdAt: now, updatedAt: now },
-    { id: 'role', version: 1, scriptDocumentId: 'scene-card', target: { kind: 'card', cardId: 'preview-card' }, enabled: true, orderIndex: 0, grantedCapabilities: ['runtime.client'], adoptedDocumentVersion: 2, adoptedSettings: {}, runtimeRevision: 1, origin: {}, createdAt: now, updatedAt: now },
+    { id: 'role', version: 1, scriptDocumentId: 'scene-card', target: { kind: 'card', cardId: 'preview-card' }, enabled: true, orderIndex: 0, grantedCapabilities: ['runtime.client'], adoptedSourceDigest: 'preview-digest', adoptedSettings: {}, runtimeRevision: 1, origin: {}, createdAt: now, updatedAt: now },
   ]
   function findScript(id: string) { const value = scripts.find(item => item.id === id); if (!value) throw new Error('示例脚本不存在'); return value }
   function findMount(id: string) { const value = mounts.find(item => item.id === id); if (!value) throw new Error('示例采用不存在'); return value }
@@ -63,7 +63,7 @@ export function createScriptManagementPreviewApi(scene: 'normal' | 'empty' | 'ma
       if (input.enabled !== mount.enabled) mount.runtimeRevision++
       Object.assign(mount, { enabled: input.enabled, grantedCapabilities: [...input.grantedCapabilities], version: mount.version + 1 })
       if (activating) {
-        mount.adoptedDocumentVersion = input.pinnedDocumentVersion ?? mount.pinnedDocumentVersion ?? findScript(mount.scriptDocumentId).version
+        mount.adoptedSourceDigest = findScript(mount.scriptDocumentId).sourceDigest
         mount.adoptedSettings = {}
       }
       return { mount: structuredClone(mount), mutation }
@@ -71,7 +71,7 @@ export function createScriptManagementPreviewApi(scene: 'normal' | 'empty' | 'ma
     refreshMount: async input => {
       const mount = findMount(input.mountId)
       mount.version++
-      mount.adoptedDocumentVersion = mount.pinnedDocumentVersion ?? findScript(mount.scriptDocumentId).version
+      mount.adoptedSourceDigest = findScript(mount.scriptDocumentId).sourceDigest
       mount.adoptedSettings = {}
       mount.runtimeRevision++
       return { mount: structuredClone(mount), mutation }

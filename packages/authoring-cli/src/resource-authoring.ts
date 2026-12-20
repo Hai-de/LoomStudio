@@ -4,6 +4,11 @@ import { parseDocument, stringify } from 'yaml'
 import { authoringNodeSchema, authoringResourceSchema, type AuthoringNode, type AuthoringResource } from '@loom-studio/shared'
 
 import { projectPresetComposition, restorePresetComposition } from './preset-composition.js'
+import {
+  MACROS_MANIFEST_PATH,
+  projectMacrosAuthoring,
+  restoreMacrosAuthoring,
+} from './macro-authoring.js'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -56,6 +61,9 @@ export function projectResourceAuthoring(input: AuthoringResource): Map<string, 
   const files = new Map<string, Uint8Array>()
   const put = (path: string, value: string) => files.set(path, encoder.encode(value))
   const { children: _children, ...rootNode } = resource.rootNode
+  const { macros, macroOptions, macroDefaultLabels, ...resourceWithoutMacros } = resource
+  const macroFiles = projectMacrosAuthoring({ macros, macroOptions, macroDefaultLabels })
+  for (const [path, content] of macroFiles) put(path, content)
   if (resource.resourceKind === 'preset') {
     const composition = projectPresetComposition(resource.rootNode.children ?? [], (node, index) => {
       const path = `${String((index + 1) * 10).padStart(3, '0')}-${encodeLabel(node.label)}.md`
@@ -64,11 +72,11 @@ export function projectResourceAuthoring(input: AuthoringResource): Map<string, 
       return path
     })
     put('composition.xml', composition.xml)
-    put('resource.yaml', stringify({ ...resource, rootNode,
+    put('resource.yaml', stringify({ ...resourceWithoutMacros, rootNode,
       ...(Object.keys(composition.metadata).length ? { compositionMetadata: composition.metadata } : {}) }))
     return files
   }
-  put('resource.yaml', stringify({ ...resource, rootNode }))
+  put('resource.yaml', stringify({ ...resourceWithoutMacros, rootNode }))
   const visit = (nodes: AuthoringNode[], parent: string) => {
     nodes.forEach((node, index) => {
       const prefix = `${parent}${String((index + 1) * 10).padStart(3, '0')}-${encodeLabel(node.label)}`
@@ -132,7 +140,9 @@ export function restoreResourceAuthoring(input: ReadonlyMap<string, Uint8Array>)
       if (!path.startsWith(parent)) continue
       const relative = path.slice(parent.length)
       if (relative === metadataName) continue
-      names.add(relative.split('/')[0])
+      const topSegment = relative.split('/')[0]!
+      if (parent === '' && (topSegment === MACROS_MANIFEST_PATH || topSegment === 'macros')) continue
+      names.add(topSegment)
     }
     const order = new Set<number>()
     const entries = [...names].map(name => {
@@ -203,6 +213,15 @@ export function restoreResourceAuthoring(input: ReadonlyMap<string, Uint8Array>)
       return parseNode({ ...properties, kind: 'entry', label: decodeLabel(name[2], path), body: text.slice(frontmatter[0].length) }, path)
     })
   } else rootNode.children = children('', 'resource.yaml')
+  if (files.has(MACROS_MANIFEST_PATH)) {
+    for (const key of ['macros', 'macroOptions', 'macroDefaultLabels']) {
+      if (key in header) fail('resource.yaml', `"${key}" cannot be declared in resource.yaml when ${MACROS_MANIFEST_PATH} is present`)
+    }
+    const restoredMacros = restoreMacrosAuthoring(files, used)
+    if (restoredMacros.macros !== undefined) header.macros = restoredMacros.macros
+    if (restoredMacros.macroOptions !== undefined) header.macroOptions = restoredMacros.macroOptions
+    if (restoredMacros.macroDefaultLabels !== undefined) header.macroDefaultLabels = restoredMacros.macroDefaultLabels
+  }
   const result = authoringResourceSchema.safeParse({ ...header, rootNode })
   if (!result.success) fail('resource.yaml', result.error.message)
   for (const path of files.keys()) if (!used.has(path)) fail(path, 'Unconsumed authoring file')
@@ -219,7 +238,9 @@ export async function loadResourceAuthoring(directory: string): Promise<Authorin
     if (info.isSymbolicLink()) fail(relative || directory, 'Symbolic links are not authoring files')
     if (info.isDirectory()) {
       const names = await readdir(path)
-      if (relative && names.length === 0) fail(relative, 'Missing folder.yaml or message.yaml')
+      if (relative && names.length === 0 && relative !== 'macros' && !relative.startsWith('macros/')) {
+        fail(relative, 'Missing folder.yaml or message.yaml')
+      }
       for (const name of names) {
         if (!relative && name === '.loom') continue
         await visit(relative ? `${relative}/${name}` : name, depth + 1)

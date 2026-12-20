@@ -46,7 +46,7 @@ describe('authoring asynchronous responses', () => {
     const controller: ThemeController = {
       entries: [{ key: 'test/theme', kind: 'theme', packageId: 'test', packageLabel: 'Test', version: '1', available: true,
         url: '/theme.css', definition: { id: 'theme', label: 'Theme', css: 'theme.css', moduleId: 'theme', supportsCssOnly: true } }],
-      selection, busy: false, apply, authorize: vi.fn(async () => undefined), setParameter: vi.fn(async () => undefined), reset: vi.fn(),
+      selection, iconPacks: [], iconPack: null, loreRootCharacterAvatar: true, busy: false, apply, selectIconPack: vi.fn(), setLoreRootCharacterAvatar: vi.fn(), authorize: vi.fn(async () => undefined), setParameter: vi.fn(async () => undefined), reset: vi.fn(),
     }
     const { host, root } = mount()
     await act(async () => root.render(createElement(ThemeSettings, { controller, t })))

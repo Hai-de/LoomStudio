@@ -14,7 +14,8 @@ import {
   officialCodeActTool,
   officialCodeActJsonTool,
 } from '@loom-studio/application-runtime'
-import { describe, expect, it } from 'vitest'
+import type { JsonObject } from '@loom-studio/shared'
+import { describe, expect, it, vi } from 'vitest'
 
 const signal = new AbortController().signal
 const scope = {
@@ -152,7 +153,6 @@ describe('official Agent context tools', () => {
     const result = createPromptToolExecutionScope({
       prompt: {
         messages: [],
-        editorProjection: { sourceRows: [], promptRows: [] },
       },
       sourceNodes: [
         { id: 'tools-node', sourceId: 'tools', parentId: null, displayName: 'Tools', orderIndex: 1, kind: 'entry' },
@@ -248,7 +248,7 @@ describe('official Agent context tools', () => {
         defaultTarget: { scope: 'timeline' as const, timelineId: 'tl-turn', branchId: 'br-turn' },
         canAccess: () => true,
         read: async () => ({ revisionId: 'head-rev-99', value: { player: { hp: 100 }, gold: 20 } }),
-        update: async (input: { target: unknown; expectedRevisionId: string; operations: unknown; idempotencyKey: string }) => {
+        update: async (input: { target: unknown; expectedRevisionId?: string; operations: unknown; idempotencyKey: string }) => {
           capturedTarget = input.target
           capturedRevisionId = input.expectedRevisionId
           capturedOperations = input.operations
@@ -276,8 +276,8 @@ describe('official Agent context tools', () => {
 
     expect(result.status).toBe('completed')
     expect(capturedTarget).toEqual({ scope: 'timeline', timelineId: 'tl-turn', branchId: 'br-turn' })
-    // 自动取得最新 revision
-    expect(capturedRevisionId).toBe('head-rev-99')
+    // 未显式传 expectedRevisionId 时透传 undefined
+    expect(capturedRevisionId).toBeUndefined()
     // 自动将点语法转化为底层定位器
     expect(capturedOperations).toEqual([
       { op: 'set', path: '/player/hp', value: 85 },
@@ -292,5 +292,74 @@ describe('official Agent context tools', () => {
         modifiedProperties: ['player.hp', 'player.status', 'gold', 'temporaryBuff'],
       },
     }])
+  })
+
+  it('enforces scope.approveMutation on official write tools for both deny and allow decisions', async () => {
+    const registry = createOfficialAgentToolRegistry()
+    const stateUpdate = vi.fn().mockResolvedValue({ revisionId: 'rev-1' })
+    const mutatePromptResource = vi.fn().mockResolvedValue({ id: 'r1', version: 2, changesetId: 'cs-1' })
+    const narrativeEdit = vi.fn().mockResolvedValue({ nodeId: 'n1', floor: 1 })
+    const narrativeAppend = vi.fn().mockResolvedValue({ nodeId: 'n2', floor: 2 })
+
+    const makeScope = (decision: 'allow' | 'deny') => ({
+      ...scope,
+      approveMutation: vi.fn().mockResolvedValue({ decision, reason: decision === 'deny' ? 'blocked by policy' : undefined }),
+      workspaceResourceAccess: true,
+      mutatePromptResource,
+      state: {
+        defaultTarget: { scope: 'timeline' as const, timelineId: 'tl-1', branchId: 'br-1' },
+        canAccess: () => true,
+        read: async () => ({ revisionId: 'rev-0', value: {} }),
+        update: stateUpdate,
+      },
+      narrative: {
+        timelineId: 'tl-1',
+        branchId: 'br-1',
+        sample: vi.fn(),
+        editNode: narrativeEdit,
+        appendNode: narrativeAppend,
+        declareNext: vi.fn(),
+      },
+    })
+
+    const cases: Array<{ toolId: string; arguments: JsonObject }> = [
+      { toolId: officialUpdateStateTool.id, arguments: { set: { hp: 10 } } },
+      { toolId: officialUpdatePromptResourceTool.id, arguments: { resourceId: 'r1', mutations: [{ op: 'update-node', nodeId: 'n1', body: 'x' }] } },
+      { toolId: officialEditNarrativeTool.id, arguments: { floor: 1, content: 'next' } },
+      { toolId: officialAppendNarrativeTool.id, arguments: { content: 'next' } },
+    ]
+
+    const denyScope = makeScope('deny')
+    for (const item of cases) {
+      const result = await registry.execute({
+        id: 'inv-deny',
+        toolId: item.toolId,
+        arguments: item.arguments,
+        transport: 'native-function',
+      }, signal, denyScope)
+      expect(result.status).toBe('denied')
+      expect(result.error?.code).toBe('tool.approval_denied')
+    }
+    expect(denyScope.approveMutation).toHaveBeenCalledTimes(4)
+    expect(stateUpdate).not.toHaveBeenCalled()
+    expect(mutatePromptResource).not.toHaveBeenCalled()
+    expect(narrativeEdit).not.toHaveBeenCalled()
+    expect(narrativeAppend).not.toHaveBeenCalled()
+
+    const allowScope = makeScope('allow')
+    for (const item of cases) {
+      const result = await registry.execute({
+        id: 'inv-allow',
+        toolId: item.toolId,
+        arguments: item.arguments,
+        transport: 'native-function',
+      }, signal, allowScope)
+      expect(result.status).toBe('completed')
+    }
+    expect(allowScope.approveMutation).toHaveBeenCalledTimes(4)
+    expect(stateUpdate).toHaveBeenCalledTimes(1)
+    expect(mutatePromptResource).toHaveBeenCalledTimes(1)
+    expect(narrativeEdit).toHaveBeenCalledTimes(1)
+    expect(narrativeAppend).toHaveBeenCalledTimes(1)
   })
 })

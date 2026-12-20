@@ -1,4 +1,3 @@
-import type { JsonValue } from '@loom-studio/shared'
 import { createId, nowIso } from '@loom-studio/shared'
 import { DocumentStoreError } from './types.js'
 import type {
@@ -116,17 +115,6 @@ export function writeResult(pending: PendingChangeset, documents: DocumentRecord
   }
 }
 
-export function writeResultFromChangeset(changeset: Changeset, documents: DocumentRecord[]): WriteDocumentResult {
-  return {
-    changesetId: changeset.id,
-    documents: documents.map(cloneDocument),
-    operations: structuredClone(changeset.operations) as ChangesetOperation[],
-    correlationId: changeset.correlationId,
-    callId: changeset.callId,
-    parentCallId: changeset.parentCallId,
-  }
-}
-
 export function assertExpectedVersion(
   id: string | undefined,
   existing: DocumentRecord | undefined,
@@ -137,22 +125,6 @@ export function assertExpectedVersion(
   // global optimistic-lock version conflicts have been retired in favor of session-level execution locks.
   if ((ifNotExists || expectedVersion === 'new') && existing) {
     throw new DocumentStoreError('document.conflict', `Document already exists: ${id}`)
-  }
-}
-
-export function restoredDocument(existing: DocumentRecord, target: DocumentRecord, actor: ActorRef): DocumentRecord {
-  return {
-    id: existing.id,
-    type: target.type,
-    version: existing.version + 1,
-    content: structuredClone(target.content) as JsonValue,
-    meta: {
-      ...structuredClone(target.meta),
-      createdAt: existing.meta.createdAt,
-      createdBy: existing.meta.createdBy,
-      updatedAt: nowIso(),
-      updatedBy: actor,
-    },
   }
 }
 

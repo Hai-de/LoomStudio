@@ -74,14 +74,13 @@ export function ExtensionEnableDialog(props: {
   onClose(): void
   onConfirm(): void
 }) {
-  if (!props.open) return null
-  const { extensionPackage, t, busy, onClose, onConfirm } = props
+  const { open, extensionPackage, t, busy, onClose, onConfirm } = props
   const modulesToEnable = extensionPackage.modules.filter(module => !module.desired.enabled)
   const displayModules = modulesToEnable.length > 0 ? modulesToEnable : extensionPackage.modules
 
   return (
     <Dialog closeLabel={defaultDialogT('common.close')}
-      open
+      open={open}
       title={t('extension.enable.title', { name: extensionPackage.displayName })}
       dismissible={!busy}
       onClose={onClose}

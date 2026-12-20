@@ -20,6 +20,7 @@ function resolveScopedInclude(scope?: string): string[] {
         'tests/unit/logging/**/*.test.ts',
         'tests/unit/ai-gateway/**/*.test.ts',
         'tests/unit/extension-sdk/**/*.test.ts',
+        'tests/unit/authoring-cli/**/*.test.ts',
         'tests/unit/loom-ui/**/*.test.ts',
         'tests/unit/kernel/**/*.test.ts',
         'tests/contract/**/*.test.ts',
@@ -27,6 +28,7 @@ function resolveScopedInclude(scope?: string): string[] {
     case 'runtime':
       return [
         'tests/unit/application-runtime/**/*.test.ts',
+        'tests/unit/authoring-cli/offline-cli.test.ts',
         'tests/integration/application-runtime/**/*.test.ts',
         'tests/integration/application-data/**/*.test.ts',
         'tests/integration/platform/**/*.test.ts',
@@ -41,7 +43,6 @@ function resolveScopedInclude(scope?: string): string[] {
     case 'client':
       return [
         'tests/unit/client/**/*.test.ts',
-        'tests/integration/client/**/*.test.ts',
       ]
     case 'stress':
       return ['tests/stress/**/*.test.ts']
@@ -66,6 +67,7 @@ export default defineConfig({
       '@loom-studio/shared/tokenizer': resolvePath('./packages/shared/src/tokenizer/index.ts'),
       '@loom-studio/ai-gateway/contracts': resolvePath('./packages/ai-gateway/src/contracts.ts'),
       '@loom-studio/ai-gateway': resolvePath('./packages/ai-gateway/src/index.ts'),
+      '@loom-studio/authoring-cli': resolvePath('./packages/authoring-cli/src/index.ts'),
       '@loom-studio/application-runtime/data': resolvePath('./packages/application-runtime/src/data/index.ts'),
       '@loom-studio/application-runtime/artifacts': resolvePath('./packages/application-runtime/src/artifacts.ts'),
       '@loom-studio/application-runtime': resolvePath('./packages/application-runtime/src/index.ts'),
@@ -94,7 +96,9 @@ export default defineConfig({
       ? [resolvePath('./tests/support/client/load-locales.ts')]
       : [],
     include: scopedTestInclude,
-    exclude: testScope ? ['**/node_modules/**', '**/dist/**'] : defaultTestExclude,
+    exclude: testScope === 'fast'
+      ? ['**/node_modules/**', '**/dist/**', 'tests/unit/authoring-cli/offline-cli.test.ts']
+      : testScope ? ['**/node_modules/**', '**/dist/**'] : defaultTestExclude,
     passWithNoTests: false,
     testTimeout: 20000,
     hookTimeout: 20000,

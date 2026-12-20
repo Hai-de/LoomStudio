@@ -262,7 +262,7 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
       restore: (input: StudioRpcInputs['application']['agentCheckpoints.restore']) => trpc.application['agentCheckpoints.restore'].mutate(input),
     },
     logs: {
-      list: (input?: LogsListInput) => trpc.logs.list.query((input ?? {})),
+      list: (input?: LogsListInput) => trpc.logs.list.query({ ...(input ?? {}), limit: input?.limit ?? 100 }),
       history: (input: LogHistoryQuery, signal?: AbortSignal) => trpc.logs.history.query(input, { signal }),
     },
     diagnostics: {
@@ -475,7 +475,7 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
     },
     promptResources: {
       getBindings: (resourceId: string) => trpc.application['getPromptResourceBindings'].query({ resourceId }),
-      updateMacros: (input: { resourceId: string; expectedVersion?: number; macros: Record<string, string>; macroOptions?: import('@loom-studio/shared').MacroOptions }) => trpc.application['updatePromptResourceMacros'].mutate(input),
+      updateMacros: (input: { resourceId: string; expectedVersion?: number; macros: Record<string, string>; macroOptions?: import('@loom-studio/shared').MacroOptions; macroDefaultLabels?: import('@loom-studio/shared').MacroDefaultLabels }) => trpc.application['updatePromptResourceMacros'].mutate(input),
       get: (resourceId: string) => trpc.application['getPromptResource'].query({ resourceId }),
       list: (resourceKind?: 'preset' | 'lore', signal?: AbortSignal) => trpc.application['listPromptResources'].query(resourceKind ? { resourceKind } : {}, { signal }),
       create: (input: CreatePromptResourceInput) => trpc.application['createPromptResource'].mutate(input),

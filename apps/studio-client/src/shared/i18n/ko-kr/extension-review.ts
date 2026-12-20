@@ -2,7 +2,7 @@ export const messages = {
   "renderer.review.title": "리소스 적용 검토 · {{name}}",
   "renderer.review.reload": "미리보기 새로고침",
   "renderer.review.apply": "적용 및 덮어쓰기",
-  "renderer.review.overwrite": "목록의 패키지 리소스를 적용합니다. 직접 편집한 내용이 덮어써지고 제거 항목이 삭제될 수 있습니다. 자동 병합하지 않습니다.",
+  "renderer.review.overwrite": "아래 목록대로 새 패키지 리소스로 교체합니다. 직접 편집한 내용은 덮어쓰고 제거된 항목은 삭제됩니다.",
   "renderer.review.unknown": "신뢰할 작성자 기준이 없으면 로컬 변경을 알 수 없음으로 표시합니다. 변경이 없다는 뜻이 아닙니다.",
   "renderer.review.limits": "미리보기 범위 및 제한",
   "renderer.review.resource": "리소스",
@@ -23,6 +23,6 @@ export const messages = {
   "renderer.batch.success": "성공",
   "renderer.batch.failed": "실패",
   "renderer.batch.unchanged": "변경 불필요",
-  "renderer.batch.accepted": "접수 후 서버가 실행하므로 페이지를 떠나도 중단되지 않습니다. 결과는 현재 서버 프로세스에만 보관됩니다.",
+  "renderer.batch.accepted": "일괄 작업이 접수되었습니다. 페이지를 떠나도 계속 진행되며 결과는 서비스 재시작 전까지 유지됩니다.",
   "renderer.review.versions": "코드 {{code}} · 적용된 리소스 {{resources}}"
 } as const

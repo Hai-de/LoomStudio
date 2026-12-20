@@ -5,7 +5,7 @@ import { listScriptTextTransformRules } from '../scripts/script-text-resources.j
 import type { DocumentRecord, DocumentStore, DocumentTransaction } from '@loom-studio/kernel/document-store'
 import type { NarrativeTimeline } from '../data/index.js'
 import type { JsonObject, JsonValue } from '@loom-studio/shared'
-import { normalizeMacroOptions } from '@loom-studio/shared'
+import { normalizeMacroDefaultLabels, normalizeMacroOptions } from '@loom-studio/shared'
 import { extensionInstallationId } from '@loom-studio/extension-sdk'
 import type { ApplicationRuntimeContext } from '../foundation/application-context.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
@@ -35,8 +35,7 @@ import {
 } from '../state/state-definition.js'
 import { createCardStateContribution, materializeStateContribution } from '../state/state-contribution.js'
 import { readTimelineRuntimeContext, timelineRuntimeContextId } from '../narrative/timeline-runtime-context.js'
-import { hardDeleteNarrativeTimelineRows, hardDeletePromptResourceRows } from './trash-runtime.js'
-import { deleteTimelinePresetConfigs } from '../prompt/timeline-preset-config.js'
+import { hardDeletePromptResourceRows, purgeTimelineDataInTransaction } from './trash-runtime.js'
 import type {
   AttachCardExtensionPackageInput,
   CardMediaRefs,
@@ -73,13 +72,12 @@ import {
   narrativeWriteContext,
   promptResourceWriteContext,
   requireDocumentParticipant,
-  requireNarratives,
   tombstoneExtensionStorageScope,
 } from './context.js'
 
 type CardsRuntimeContext = Pick<ApplicationRuntimeContext,
   | 'agents' | 'blobs' | 'createId' | 'dataEngine' | 'documents' | 'exportExtensionArchive' | 'mediaAssets' | 'narratives'
-  | 'now' | 'promptResources' | 'sourceArtifacts' | 'states' | 'withCardDeletion' | 'withCardDeletions'
+  | 'now' | 'promptResources' | 'sourceArtifacts' | 'states' | 'swipes' | 'withCardDeletion' | 'withCardDeletions'
 >
 
 async function deleteCardDocuments(
@@ -250,39 +248,16 @@ async function deleteCards(
         async dataTx => documentParticipant.participateTransaction(dataTx, async documents => {
           assertSnapshot()
           if (input.includePlayData) {
-            const narrativeTx = [...timelinesByCard.values()].some(timelines => timelines.length > 0)
-              ? requireNarratives(ctx).transaction(dataTx)
-              : undefined
-            const stateTx = narrativeTx ? ctx.states.transaction(dataTx) : undefined
             for (const timelines of timelinesByCard.values()) {
               for (const timeline of timelines) {
-                narrativeTx!.deleteTimeline({ timelineId: timeline.id })
-                hardDeleteNarrativeTimelineRows(dataTx.database, timeline.id)
-                deletedSessionIds.add(timeline.id)
-                await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: timeline.id })
-                if (ctx.agents) {
-                  const agents = ctx.agents.transaction(dataTx)
-                  let page
-                  do {
-                    // Deletion invalidates cursors; consume the first live page again.
-                    page = agents.listSessions({ timelineId: timeline.id, limit: 100 })
-                    for (const session of page.sessions) {
-                      agents.deleteSession({ agentSessionId: session.id })
-                      deletedSessionIds.add(session.id)
-                      await tombstoneExtensionStorageScope(documents, {
-                        kind: 'agent-session', agentSessionId: session.id,
-                      })
-                    }
-                  } while (page.nextCursor)
-                }
-                const scopeId = scopes.get(timeline.id)
-                if (scopeId) stateTx!.tombstoneScope({ scopeId })
-                const runtimeContext = await documents.get(timelineRuntimeContextId(timeline.id))
-                if (runtimeContext && !runtimeContext.meta.tombstone) {
-                  await documents.delete({ id: runtimeContext.id })
-                }
-                await tombstoneExtensionStorageScope(documents, { kind: 'timeline', timelineId: timeline.id })
-                await deleteTimelinePresetConfigs(documents, timeline.id)
+                await purgeTimelineDataInTransaction(
+                  ctx,
+                  dataTx,
+                  documents,
+                  timeline.id,
+                  scopes.get(timeline.id),
+                  deletedSessionIds,
+                )
               }
             }
           }
@@ -363,6 +338,9 @@ export function createCardsRuntimeMethods(ctx: CardsRuntimeContext) {
             name: input.name,
             userName: normalizeOptionalString(input.userName),
             description: input.description,
+            ...(input.tags !== undefined ? { tags: [...input.tags] } : {}),
+            ...(input.authorNote !== undefined ? { authorNote: normalizeOptionalString(input.authorNote) } : {}),
+            ...(input.cardVersion !== undefined ? { cardVersion: normalizeOptionalString(input.cardVersion) } : {}),
             promptResourceIds: [],
             media: normalizeCardMedia(input.media),
             preset: normalizePreset(input.preset),
@@ -370,6 +348,7 @@ export function createCardsRuntimeMethods(ctx: CardsRuntimeContext) {
             lore: normalizeLore(input.lore),
             ...(input.macros !== undefined ? { macros: normalizeMacros(input.macros, 'Card') } : {}),
             ...(input.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(input.macroOptions) } : {}),
+            ...(input.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(input.macroDefaultLabels) } : {}),
             createdAt: timestamp,
             updatedAt: timestamp,
           },
@@ -589,6 +568,9 @@ export function createCardsRuntimeMethods(ctx: CardsRuntimeContext) {
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(input.userName !== undefined ? { userName: normalizeOptionalString(input.userName) } : {}),
             ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.tags !== undefined ? { tags: [...input.tags] } : {}),
+            ...(input.authorNote !== undefined ? { authorNote: normalizeOptionalString(input.authorNote) } : {}),
+            ...(input.cardVersion !== undefined ? { cardVersion: normalizeOptionalString(input.cardVersion) } : {}),
             ...(input.preset !== undefined ? { preset: input.preset } : {}),
             ...(input.opening !== undefined ? { opening: input.opening } : {}),
             ...(input.lore !== undefined ? { lore: input.lore } : {}),
@@ -603,6 +585,7 @@ export function createCardsRuntimeMethods(ctx: CardsRuntimeContext) {
             ...(input.timelineStateBindings !== undefined ? { timelineStateBindings: structuredClone(input.timelineStateBindings) } : {}),
             ...(input.macros !== undefined ? { macros: normalizeMacros(input.macros, 'Card') } : {}),
             ...(input.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(input.macroOptions) } : {}),
+            ...(input.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(input.macroDefaultLabels) } : {}),
             updatedAt: ctx.now(),
           }),
         })

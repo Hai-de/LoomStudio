@@ -42,26 +42,42 @@ export function usePromptResourceCommands(input: UsePromptResourceCommandsInput)
     })
   }
 
-  async function updatePresetMacros(resourceId: string, config: { expectedVersion?: number; macros: Record<string, string>; macroOptions?: import('@loom-studio/shared').MacroOptions }) {
+  async function updatePresetMacros(resourceId: string, config: { expectedVersion?: number; macros: Record<string, string>; macroOptions?: import('@loom-studio/shared').MacroOptions; macroDefaultLabels?: import('@loom-studio/shared').MacroDefaultLabels }) {
     const previous = promptResources.find(resource => resource.id === resourceId)
     const previousMacros = { ...(previous?.macros ?? {}) }
     const previousMacroOptions = previous?.macroOptions
+    const previousMacroDefaultLabels = previous?.macroDefaultLabels
     const result = await api.promptResources.updateMacros({ resourceId, ...config })
     recordEdit({
       id: result.mutation.changesetId,
       label: t('history.context.update'),
       anchor: { documentId: resourceId },
       undo: async () => {
-        const restored = await api.promptResources.updateMacros({ resourceId, macros: previousMacros, macroOptions: previousMacroOptions })
+        const restored = await api.promptResources.updateMacros({
+          resourceId,
+          macros: previousMacros,
+          macroOptions: previousMacroOptions,
+          ...(previousMacroDefaultLabels !== undefined ? { macroDefaultLabels: previousMacroDefaultLabels } : {}),
+        })
         setPromptResources(current => current.map(resource => resource.id === restored.resource.id ? restored.resource : resource))
       },
       redo: async () => {
-        const reapplied = await api.promptResources.updateMacros({ resourceId, macros: config.macros, macroOptions: config.macroOptions })
+        const reapplied = await api.promptResources.updateMacros({
+          resourceId,
+          macros: config.macros,
+          macroOptions: config.macroOptions,
+          ...(config.macroDefaultLabels !== undefined ? { macroDefaultLabels: config.macroDefaultLabels } : {}),
+        })
         setPromptResources(current => current.map(resource => resource.id === reapplied.resource.id ? reapplied.resource : resource))
       },
     })
     setPromptResources(current => current.map(resource => resource.id === result.resource.id && resource.version <= result.resource.version ? result.resource : resource))
-    return { version: result.resource.version, macros: result.resource.macros ?? {}, macroOptions: result.resource.macroOptions }
+    return {
+      version: result.resource.version,
+      macros: result.resource.macros ?? {},
+      macroOptions: result.resource.macroOptions,
+      macroDefaultLabels: result.resource.macroDefaultLabels,
+    }
   }
 
   async function createPromptResource(resourceKind: PromptResource['resourceKind']): Promise<string | undefined> {

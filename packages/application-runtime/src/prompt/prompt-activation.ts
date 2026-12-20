@@ -15,10 +15,58 @@ export type ActivationCondition =
   | { anyOf: ActivationCondition[] }
   | { not: ActivationCondition }
 
+export const DEFAULT_KEYWORD_SCAN_DEPTH = 4
+export const MAX_KEYWORD_REGEX_LENGTH = 256
+
+export type KeywordMatchMode = 'literal' | 'regex'
+export type KeywordSecondaryLogic = 'and-any' | 'and-all' | 'not-any'
+
+export type KeywordRegexSpec = {
+  pattern: string
+  caseSensitive: boolean
+}
+
+export function keywordRegexKey(pattern: string, caseSensitive: boolean): string {
+  return `${caseSensitive ? 'cs' : 'ci'}:${pattern}`
+}
+
+export function collectKeywordRegexPatterns(
+  activations: Iterable<PromptActivation | undefined>,
+): KeywordRegexSpec[] {
+  const seen = new Set<string>()
+  const collected: KeywordRegexSpec[] = []
+  const visit = (activation: PromptActivation | undefined): void => {
+    if (!activation) return
+    if (activation.kind === 'all') {
+      for (const item of activation.activations) visit(item)
+      return
+    }
+    if (activation.kind !== 'keyword' || (activation.matchMode ?? 'literal') !== 'regex') return
+    const caseSensitive = Boolean(activation.caseSensitive)
+    const candidates = [...activation.keywords, ...(activation.secondaryKeywords ?? [])]
+    for (const pattern of candidates) {
+      if (!pattern || pattern.length > MAX_KEYWORD_REGEX_LENGTH) continue
+      const key = keywordRegexKey(pattern, caseSensitive)
+      if (seen.has(key)) continue
+      seen.add(key)
+      collected.push({ pattern, caseSensitive })
+    }
+  }
+  for (const activation of activations) visit(activation)
+  return collected
+}
+
 export type PromptActivation =
   | { kind: 'always' }
   | { kind: 'manual' }
-  | { kind: 'keyword'; keywords: string[]; caseSensitive?: boolean }
+  | {
+      kind: 'keyword'
+      keywords: string[]
+      caseSensitive?: boolean
+      matchMode?: KeywordMatchMode
+      secondaryKeywords?: string[]
+      secondaryLogic?: KeywordSecondaryLogic
+    }
   | { kind: 'condition'; conditions: ActivationCondition[] }
   | { kind: 'all'; activations: PromptActivation[] }
 
@@ -38,6 +86,7 @@ export function evaluatePromptActivation(input: {
   currentInput?: string
   lowerCurrentInput?: string
   facts?: ActivationFacts
+  regexCache?: ReadonlyMap<string, boolean>
 }): ActivationEvaluation {
   const activation = input.activation ?? { kind: 'always' }
 
@@ -50,6 +99,7 @@ export function evaluatePromptActivation(input: {
         currentInput: input.currentInput,
         lowerCurrentInput: input.lowerCurrentInput,
         facts: input.facts,
+        regexCache: input.regexCache,
       })
       if (!evaluation.active) {
         return { active: false, reason: `activation: all blocked (${evaluation.reason})` }
@@ -58,13 +108,44 @@ export function evaluatePromptActivation(input: {
     return { active: true, reason: 'activation: all matched' }
   }
   if (activation.kind === 'keyword') {
-    const text = activation.caseSensitive
-      ? input.currentInput ?? ''
-      : input.lowerCurrentInput ?? (input.currentInput ?? '').toLocaleLowerCase()
-    const hit = activation.keywords.some(keyword => text.includes(activation.caseSensitive ? keyword : keyword.toLocaleLowerCase()))
+    const rawText = input.currentInput ?? ''
+    const matchMode = activation.matchMode ?? 'literal'
+    const caseSensitive = Boolean(activation.caseSensitive)
+    const normalizedText = caseSensitive ? rawText : (input.lowerCurrentInput ?? rawText.toLocaleLowerCase())
+    const matchesOne = (keyword: string) => {
+      if (!keyword) return false
+      if (matchMode === 'regex') {
+        if (keyword.length > MAX_KEYWORD_REGEX_LENGTH) return false
+        if (input.regexCache) {
+          return input.regexCache.get(keywordRegexKey(keyword, caseSensitive)) ?? false
+        }
+        try {
+          return new RegExp(keyword, caseSensitive ? '' : 'i').test(rawText)
+        } catch {
+          return false
+        }
+      }
+      return normalizedText.includes(caseSensitive ? keyword : keyword.toLocaleLowerCase())
+    }
+    const primaryHit = activation.keywords.some(matchesOne)
+    if (!primaryHit) {
+      return { active: false, reason: 'activation: keyword not matched' }
+    }
+    const secondary = activation.secondaryKeywords?.filter(Boolean) ?? []
+    if (secondary.length > 0) {
+      const logic = activation.secondaryLogic ?? 'and-any'
+      const secondaryPass = logic === 'and-all'
+        ? secondary.every(matchesOne)
+        : logic === 'not-any'
+          ? !secondary.some(matchesOne)
+          : secondary.some(matchesOne)
+      if (!secondaryPass) {
+        return { active: false, reason: `activation: keyword secondary blocked (${logic})` }
+      }
+    }
     return {
-      active: hit,
-      reason: hit ? 'activation: keyword matched' : 'activation: keyword not matched',
+      active: true,
+      reason: 'activation: keyword matched',
     }
   }
 
@@ -101,6 +182,9 @@ export function isPromptActivation(value: JsonValue | undefined): value is Promp
     return Array.isArray(value.keywords)
       && value.keywords.every(keyword => typeof keyword === 'string')
       && (value.caseSensitive === undefined || typeof value.caseSensitive === 'boolean')
+      && (value.matchMode === undefined || value.matchMode === 'literal' || value.matchMode === 'regex')
+      && (value.secondaryKeywords === undefined || (Array.isArray(value.secondaryKeywords) && value.secondaryKeywords.every(keyword => typeof keyword === 'string')))
+      && (value.secondaryLogic === undefined || value.secondaryLogic === 'and-any' || value.secondaryLogic === 'and-all' || value.secondaryLogic === 'not-any')
   }
   if (value.kind === 'all') {
     return Array.isArray(value.activations)

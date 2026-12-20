@@ -77,7 +77,7 @@ export const messages = {
   'sessions.untitledAgentSession': '제목 없는 Agent 세션',
   'sessions.boundTimeline': '타임라인',
   'sessions.standalone': '독립형',
-  'sessions.agentCurrentOnly': '현재 프런트엔드 실행 중에 활성화된 세션만 표시됩니다. 전체 기록을 보려면 Session 조회가 필요합니다.',
+  'sessions.agentCurrentOnly': '현재 실행 중 활성화된 세션만 표시합니다.',
   'sessions.filterAll': '전체',
   'sessions.filterTimelines': '스토리',
   'sessions.filterSessions': '세션',

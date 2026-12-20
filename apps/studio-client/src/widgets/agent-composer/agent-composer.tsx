@@ -2,7 +2,7 @@ import type { AttachmentComposerProps } from '../../features/attachments/use-att
 import { ContextWindowInfo } from './context-window-info.js'
 import { useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import type { Translator } from '../../shared/i18n/index.js'
-import { ChatComposer, type ChatComposerQuickAction } from '../chat-composer/chat-composer.js'
+import { ChatComposer, type ChatComposerQuickAction } from '../../features/attachments/chat-composer/chat-composer.js'
 import { useComposerDraftStore } from '../../features/narrative-runtime/model/composer-draft-store.js'
 import styles from './agent-composer.module.scss'
 import type { RunRecoveryControlsProps } from '../../features/narrative-runtime/ui/run-recovery-controls.js'

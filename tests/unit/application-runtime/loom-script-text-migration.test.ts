@@ -77,7 +77,7 @@ describe('Text rules become Script contributions', () => {
     expect(effective.diagnostics.filter(diagnostic => diagnostic.code === 'text.use_unresolved')).toEqual([])
     const exported = (await f.runtime.exportPromptResource({ resourceId: resource.id })).artifact
     expect(exported.scriptAttachments).toBeUndefined()
-    expect(exported.textUses).toBeUndefined()
+    expect(exported).not.toHaveProperty('textUses')
   })
 
   it('imports package rules directly as Scripts and preserves their address across a package update', async () => {
@@ -92,7 +92,8 @@ describe('Text rules become Script contributions', () => {
     expect((await f.documents.list({ type: 'airp.textTransformRule' })).items).toEqual([])
     const ruleId = first.transformRules[0]!.ruleId
     const initialMount = (await f.runtime.listLoomScriptMounts()).mounts[0]!
-    expect(initialMount).toMatchObject({ enabled: true, adoptedDocumentVersion: 1, adoptedSettings: {}, runtimeRevision: 1 })
+    expect(initialMount).toMatchObject({ enabled: true, adoptedSettings: {}, runtimeRevision: 1 })
+    expect(initialMount.adoptedSourceDigest).toBeTruthy()
     expect(initialMount.origin).not.toHaveProperty('legacyRuleId')
     expect(initialMount.origin).not.toHaveProperty('legacyPresetInheritance')
     const initial = (await f.runtime.getTextTransformRule({ ruleId })).rule
@@ -104,8 +105,8 @@ describe('Text rules become Script contributions', () => {
       transformRules: [{ ...input.transformRules[0]!, artifact: { ...artifact, effect: { kind: 'replace', replacement: 'updated' } } }] })
     const retained = (await f.runtime.listLoomScriptMounts()).mounts.find(mount => mount.id === adopted.id)!
     expect(retained).toMatchObject({ enabled: true, runtimeRevision: adopted.runtimeRevision,
-      adoptedDocumentVersion: adopted.adoptedDocumentVersion, adoptedSettings: adopted.adoptedSettings, settings: adopted.settings })
-    expect((await f.runtime.getLoomScript({ scriptDocumentId: retained.scriptDocumentId })).script.version).toBeGreaterThan(retained.adoptedDocumentVersion!)
+      adoptedSourceDigest: adopted.adoptedSourceDigest, adoptedSettings: adopted.adoptedSettings, settings: adopted.settings })
+    expect((await f.runtime.getLoomScript({ scriptDocumentId: retained.scriptDocumentId })).script.sourceDigest).toBe(retained.adoptedSourceDigest)
     expect(updated.transformRules[0]!.ruleId).toBe(ruleId)
     const latest = (await f.runtime.getTextTransformRule({ ruleId })).rule
     expect(latest.scriptDocumentId).toBe(initial.scriptDocumentId)

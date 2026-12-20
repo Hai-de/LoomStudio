@@ -48,6 +48,9 @@ export async function resolveAgentToolReference(input: {
   if (reference.kind === 'external' && packageId === input.packageId) {
     throw new Error('Use a package Tool reference for tools from the current package')
   }
+  if (reference.kind === 'external' && input.dependencies?.find(item => item.id === packageId)?.optional) {
+    throw new Error(`External Agent Tool requires a non-optional dependency: ${packageId}`)
+  }
   const { installation } = await resolvePackageDependency({ packageId, target, consumerPackageId: input.packageId,
     consumerTarget: input.target, dependencies: input.dependencies, documents: input.documents })
   const toolId = installedExtensionContributionId(packageId, target, reference.contributionId)
@@ -84,26 +87,28 @@ export async function assertToolDependencyConsumers(input: {
   for (const consumer of installations) {
     if (consumer.id === changingId) continue
     const dependency = consumer.content.dependencies?.find(item => item.id === input.packageId)
+    const isOptional = dependency?.optional === true
+    const requiredDependency = isOptional ? undefined : dependency
     const references = input.mounts.filter(mount => (mount.origin.consumerInstallationId ?? mount.origin.installationId) === consumer.id).flatMap(mount => {
       const parsed = toolReferenceSchema.safeParse(mount.origin.toolReference)
       return parsed.success && parsed.data.kind === 'external' && parsed.data.packageId === input.packageId
         && extensionInstallationId(input.packageId, parsed.data.target === 'global' ? { kind: 'global' } : consumer.content.target) === changingId ? [parsed.data] : []
     })
     const sameTarget = extensionInstallationId(input.packageId, consumer.content.target) === changingId
-    const iconReferences = (input.resources ?? []).filter(resource => {
+    const iconReferences = isOptional ? [] : (input.resources ?? []).filter(resource => {
       const origin = resource.metadata.origin as { packageId?: string; installationId?: string } | undefined
       const icon = resource.metadata.icon as { packageId?: string; target?: ExtensionInstallationTarget; path?: string } | undefined
       return origin?.packageId && (origin.installationId ?? extensionInstallationId(origin.packageId, { kind: 'global' })) === consumer.id
         && icon?.packageId === input.packageId && extensionInstallationId(icon.packageId, icon.target ?? { kind: 'global' }) === changingId
     })
-    if (!dependency && !references.length && !iconReferences.length) continue
-    const declaredTarget = dependency?.target
-    const declaredConsumer = dependency && (declaredTarget === 'global' ? input.target.kind === 'global'
+    if (!requiredDependency && !references.length && !iconReferences.length) continue
+    const declaredTarget = requiredDependency?.target
+    const declaredConsumer = requiredDependency && (declaredTarget === 'global' ? input.target.kind === 'global'
       : declaredTarget === 'card' ? sameTarget && input.target.kind === 'card'
         : input.target.kind === 'global' || sameTarget)
     if (!declaredConsumer && !references.length && !iconReferences.length) continue
-    if (!input.nextVersion || (dependency && (!validRange(dependency.version) || !satisfies(input.nextVersion, dependency.version)))) {
-      throw new Error(`Extension ${consumer.content.packageId} requires ${input.packageId}@${dependency?.version ?? 'referenced assets'}; dependency cannot be ${input.nextVersion ? 'updated' : 'uninstalled'}`)
+    if (!input.nextVersion || (requiredDependency && (!validRange(requiredDependency.version) || !satisfies(input.nextVersion, requiredDependency.version)))) {
+      throw new Error(`Extension ${consumer.content.packageId} requires ${input.packageId}@${requiredDependency?.version ?? 'referenced assets'}; dependency cannot be ${input.nextVersion ? 'updated' : 'uninstalled'}`)
     }
     if (input.nextVersion && iconReferences.length) {
       if (!input.validatePackageAsset) throw new Error('Package asset validation is unavailable for dependent icons')
@@ -123,7 +128,7 @@ export async function assertToolDependencyConsumers(input: {
         && !input.nextPresetContributions.has(card.content.defaultPreset.contributionId)) {
         throw new Error(`Card ${card.content.name} (${card.id}) requires Preset ${card.content.defaultPreset.contributionId}; contribution cannot be removed`)
       }
-      if (dependency && (!input.nextVersion || !validRange(dependency.version) || !satisfies(input.nextVersion, dependency.version))) {
+      if (dependency && !dependency.optional && (!input.nextVersion || !validRange(dependency.version) || !satisfies(input.nextVersion, dependency.version))) {
         throw new Error(`Card ${card.content.name} (${card.id}) requires ${input.packageId}@${dependency.version}; dependency cannot be ${input.nextVersion ? 'updated' : 'uninstalled'}`)
       }
     }

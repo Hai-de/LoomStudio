@@ -5,21 +5,24 @@
 // @version      1.0.0
 // @runtime      client-sandbox
 // @capability   state.read
-// @contribution {"kind":"renderer","id":"status-panel","surface":"narrative.entry.inline","scope":"node","inputs":["match:character-status"]}
-// @contribution {"kind":"renderer","id":"status-summary","surface":"narrative.timeline.tail","scope":"timeline","inputs":["artifact:loom.character-status"]}
+// @contribution {"kind":"text-transform","id":"character-status","rule":{"name":"Character Status Marker","enabled":true,"orderIndex":100,"matcher":{"kind":"regex","pattern":"<CharacterStatus>(?<body>[\\s\\S]*?)</CharacterStatus>","flags":"g"},"effect":{"kind":"mark","markerType":"character-status"},"targets":["narrative"],"phases":["display"],"roles":["assistant"]}}
+// @contribution {"kind":"renderer","id":"status-panel","name":"Character Status Panel","surface":"narrative.entry.inline","scope":"node","inputs":["match:character-status"]}
 // ==/LoomScript==
 
-function values(context, kind) {
-  return context.inputs.filter(input => input.kind === kind).map(input => input.value)
+function readMatchedBodies(context) {
+  return context.inputs
+    .filter(input => input.kind === 'match')
+    .map(input => input.value?.namedCaptures?.body?.trim() || input.value?.match || '')
+    .filter(Boolean)
 }
 
-function mountStatus(root, context, label, kind) {
-  const items = values(context, kind)
+function mountStatus(root, context) {
+  const items = readMatchedBodies(context)
   const section = globalThis.document.createElement('section')
   const heading = globalThis.document.createElement('strong')
-  heading.textContent = label
+  heading.textContent = 'Character status'
   const content = globalThis.document.createElement('pre')
-  content.textContent = items.length > 0 ? items.map(item => typeof item === 'string' ? item : JSON.stringify(item, null, 2)).join('\n') : 'No character status data is available.'
+  content.textContent = items.length > 0 ? items.join('\n\n') : 'No character status data is available.'
   section.append(heading, content)
   root.replaceChildren(section)
 }
@@ -27,12 +30,7 @@ function mountStatus(root, context, label, kind) {
 export const renderers = {
   'status-panel': {
     mount(root, context) {
-      mountStatus(root, context, 'Character status', 'match')
-    },
-  },
-  'status-summary': {
-    mount(root, context) {
-      mountStatus(root, context, 'Latest character status', 'artifact')
+      mountStatus(root, context)
     },
   },
 }

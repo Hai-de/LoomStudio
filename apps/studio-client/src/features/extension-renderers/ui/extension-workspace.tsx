@@ -13,12 +13,13 @@ import { ExtensionCharacterCatalog } from './extension-character-catalog.js'
 import { ExtensionIcon } from '../../../shared/ui/extension-icon/extension-icon.js'
 import type { JsonValue as ClientJsonValue } from '@loom-studio/shared'
 import type { ClientActionPlacement, ClientCommandDeclaration, ExtensionInstallationTarget, RendererContributionDefinition } from '@loom-studio/extension-sdk'
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpCircle, Component, ExternalLink, Loader2, MoreHorizontal, Package, PackageMinus, PackageOpen, PackagePlus, Power, RefreshCw, TerminalSquare, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react'
-import type { ResourceUpdateRecord } from '../../../../../studio-server/src/resource-downloads/types.js'
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpCircle, Check, Component, ExternalLink, ListFilter, Loader2, MoreHorizontal, Package, PackageMinus, PackageOpen, PackagePlus, Power, RefreshCw, TerminalSquare, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react'
+import type { ResourceUpdateRecord } from '@loom-studio/shared'
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { buildStudioLogPath } from '../../../shared/studio-shell/studio-route.js'
 import { notify } from '../../../shared/notifications/index.js'
+import { normalizeSearchText } from '../../../shared/lib/text.js'
 import type { Card, ListExtensionInstallationsResult, ManagedExtensionModule, ManagedExtensionPackage, PromptResource } from '../../../entities/index.js'
 import type { StudioApi } from '../../../shared/api/studio-api.js'
 import type { Translator } from '../../../shared/i18n/index.js'
@@ -35,8 +36,7 @@ import { toggleExtensionPackage } from '../model/toggle-extension-package.js'
 import { ExtensionRemoteControls, RemoteExtensionInstall } from './remote-extension-install.js'
 import { ExtensionEnableDialog } from './extension-enable-dialog.js'
 import { confirm } from '../../../shared/ui/confirm-dialog/index.js'
-import { Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@loom-studio/ui'
-import { PanelTabs } from '../../../shared/ui/panel-tabs/index.js'
+import { Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, SearchField, Tabs, Checkbox } from '@loom-studio/ui'
 import { TimelineExtensionPanel, type TimelineExtensionPanelProps } from './timeline-extension-panel.js'
 import styles from './extension-workspace.module.scss'
 
@@ -107,6 +107,9 @@ export function ExtensionWorkspace(props: {
   const [actionError, setActionError] = useState<string>()
   const [busyKey, setBusyKey] = useState<string>()
   const [removal, setRemoval] = useState<{ packageId: string; version: string }>()
+  const lastRemovalRef = useRef(removal)
+  if (removal) lastRemovalRef.current = removal
+  const activeRemoval = removal ?? lastRemovalRef.current
   const [deleteData, setDeleteData] = useState(false)
   const [installOpen, setInstallOpen] = useState(false)
   const requestedView = searchParams.get('extensionView')
@@ -127,9 +130,12 @@ export function ExtensionWorkspace(props: {
     title: string; fromVersion: string; input: Parameters<StudioApi['extensions']['previewPackageResources']>[0]
     apply(fingerprint: string, keepPromptResourceIds: string[]): Promise<unknown>
   }>()
-  const resourceUpdateDialog = resourceUpdate ? <PackageResourceReviewDialog api={props.extensionApi}
-    title={resourceUpdate.title} fromVersion={resourceUpdate.fromVersion} input={resourceUpdate.input}
-    onApply={resourceUpdate.apply} onSaveCopy={props.onSaveResourceCopy} onOpenCopy={props.onOpenResourceCopy} t={props.t}
+  const lastResourceUpdateRef = useRef(resourceUpdate)
+  if (resourceUpdate) lastResourceUpdateRef.current = resourceUpdate
+  const activeResourceUpdate = resourceUpdate ?? lastResourceUpdateRef.current
+  const resourceUpdateDialog = activeResourceUpdate ? <PackageResourceReviewDialog open={Boolean(resourceUpdate)} api={props.extensionApi}
+    title={activeResourceUpdate.title} fromVersion={activeResourceUpdate.fromVersion} input={activeResourceUpdate.input}
+    onApply={activeResourceUpdate.apply} onSaveCopy={props.onSaveResourceCopy} onOpenCopy={props.onOpenResourceCopy} t={props.t}
     onClose={() => setResourceUpdate(undefined)} /> : null
 
   const [pendingEnable, setPendingEnable] = useState<{
@@ -137,15 +143,20 @@ export function ExtensionWorkspace(props: {
     target: ExtensionInstallationTarget
     key: string
   } | null>(null)
-  const enableConfirmationDialog = pendingEnable ? (
+  const lastPendingEnableRef = useRef(pendingEnable)
+  if (pendingEnable) lastPendingEnableRef.current = pendingEnable
+  const activePendingEnable = pendingEnable ?? lastPendingEnableRef.current
+  const enableConfirmationDialog = activePendingEnable ? (
     <ExtensionEnableDialog
-      open
-      extensionPackage={pendingEnable.extensionPackage}
+      open={Boolean(pendingEnable)}
+      extensionPackage={activePendingEnable.extensionPackage}
       t={props.t}
       busy={Boolean(busyKey)}
       onClose={() => setPendingEnable(null)}
       onConfirm={() => {
-        const { extensionPackage, target, key } = pendingEnable
+        const targetPending = pendingEnable
+        if (!targetPending) return
+        const { extensionPackage, target, key } = targetPending
         setPendingEnable(null)
         void executeToggle(extensionPackage, target, key, true)
       }}
@@ -155,6 +166,8 @@ export function ExtensionWorkspace(props: {
   const [updates, setUpdates] = useState<ResourceUpdateRecord[]>([])
   const [updatingPackageId, setUpdatingPackageId] = useState<string>()
   const [checkingUpdates, setCheckingUpdates] = useState(false)
+  const [packageQuery, setPackageQuery] = useState('')
+  const [packageFilter, setPackageFilter] = useState<'all' | 'enabled' | 'disabled' | 'updates' | 'unavailable'>('all')
 
   useEffect(() => {
     if (!props.resourceDownloadsApi) return
@@ -487,22 +500,109 @@ export function ExtensionWorkspace(props: {
     return () => { active = false }
   }, [view, storyId, props.timelineParticipation.api, props.timelineParticipation.refreshToken])
 
+  const availableUpdateIds = new Set(updates.filter(u => u.status === 'available').map(u => u.packageId))
+  const availableUpdateCount = availableUpdateIds.size
+  const normalizedPackageQuery = normalizeSearchText(packageQuery)
+  const filteredPackages = props.packages.filter(extensionPackage => {
+    const isEnabled = extensionPackage.modules.length > 0 && extensionPackage.modules.every(module => module.desired.enabled)
+    const hasUpdate = availableUpdateIds.has(extensionPackage.packageId)
+    if (packageFilter === 'enabled' && !isEnabled) return false
+    if (packageFilter === 'disabled' && (extensionPackage.modules.length === 0 || isEnabled)) return false
+    if (packageFilter === 'updates' && !hasUpdate) return false
+    if (packageFilter === 'unavailable' && extensionPackage.available) return false
+    if (!normalizedPackageQuery) return true
+    return normalizeSearchText(`${extensionPackage.displayName} ${extensionPackage.packageId}`).includes(normalizedPackageQuery)
+  })
+  const batchEnableTargets = filteredPackages.filter(extensionPackage =>
+    extensionPackage.available && extensionPackage.modules.length > 0 && !extensionPackage.modules.every(module => module.desired.enabled),
+  )
+  const batchDisableTargets = filteredPackages.filter(extensionPackage =>
+    extensionPackage.modules.length > 0 && extensionPackage.modules.some(module => module.desired.enabled),
+  )
+
+  async function handleBatchToggle(enabled: boolean) {
+    const targets = enabled ? batchEnableTargets : batchDisableTargets
+    if (targets.length === 0 || busyKey) return
+    const confirmed = await confirm({
+      title: enabled ? `批量启用 ${targets.length} 个扩展` : `批量停用 ${targets.length} 个扩展`,
+      message: enabled
+        ? '启用后将直接激活所选扩展的模块及其声明的权限，是否继续？'
+        : '停用后所选扩展将停止运行，可随时重新启用。',
+      danger: !enabled,
+    })
+    if (!confirmed) return
+    setActionError(undefined)
+    setBusyKey('batch')
+    let succeeded = 0
+    const failed: string[] = []
+    try {
+      for (const extensionPackage of targets) {
+        const target = extensionPackage.target ?? { kind: 'global' as const }
+        try {
+          await toggleExtensionPackage({
+            packageId: extensionPackage.packageId,
+            target,
+            modules: extensionPackage.modules,
+            enabled,
+            start: props.extensionApi.startModuleBatch,
+          })
+          succeeded += 1
+        } catch {
+          failed.push(extensionPackage.displayName)
+        }
+      }
+      setBatchRevision(value => value + 1)
+      if (failed.length === 0) {
+        notify.success(enabled ? `已开始启用 ${succeeded} 个扩展` : `已开始停用 ${succeeded} 个扩展`)
+      } else if (succeeded > 0) {
+        notify.warning(`已提交 ${succeeded} 个，${failed.length} 个失败`, { description: failed.join('、') })
+      } else {
+        notify.failure(enabled ? '批量启用失败' : '批量停用失败', failed.join('、'))
+      }
+      void (async () => {
+        await new Promise(resolve => setTimeout(resolve, 600))
+        void props.onRefreshExtensions()
+      })()
+    } finally {
+      setBusyKey(undefined)
+    }
+  }
+
+  const checkUpdatesButton = props.resourceDownloadsApi ? (
+    <button
+      type="button"
+      className={styles.headerActionBtn}
+      disabled={checkingUpdates}
+      onClick={() => void handleCheckUpdates()}
+      title={availableUpdateCount > 0 ? `${props.t('renderer.remote.check')}（${availableUpdateCount} 个可更新）` : props.t('renderer.remote.check')}
+      aria-label={props.t('renderer.remote.check')}
+    >
+      <RefreshCw size={14} className={checkingUpdates ? 'animate-spin' : undefined} aria-hidden="true" />
+      {availableUpdateCount > 0 ? <span className={styles.headerActionDot} aria-hidden="true" /> : null}
+    </button>
+  ) : null
+
   const mobileTabs = <div data-loom-primary-tabs="" className={styles.packageTreeHeader}>
-    <PanelTabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
+    <Tabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
       { id: 'packages', label: props.t('renderer.packages') },
       { id: 'scripts', label: props.t('renderer.workspace.tabScripts') },
       { id: 'rules', label: props.t('renderer.workspace.tabRules') },
     ]} />
-    {view === 'packages' ? props.headerActions : null}
-    {view === 'packages' ? <button type="button" className={styles.installPackageBtn}
-      onClick={() => setInstallOpen(true)} title={props.t('renderer.install')} aria-label={props.t('renderer.install')}>
-      <PackagePlus size={14} aria-hidden="true" />
-    </button> : null}
+    {view === 'packages' ? (
+      <div className={styles.headerActionGroup}>
+        {props.headerActions}
+        {checkUpdatesButton}
+        <button type="button" className={styles.installPackageBtn}
+          onClick={() => setInstallOpen(true)} title={props.t('renderer.install')} aria-label={props.t('renderer.install')}>
+          <PackagePlus size={14} aria-hidden="true" />
+        </button>
+      </div>
+    ) : null}
   </div>
 
   const scriptsPage = (category: 'rules' | 'runtime') => <section className={`${styles.panel} ${styles.management}`} data-runtime-error={Boolean(props.runtimeError || actionError)} data-loom-component="renderer-workspace-panel" data-loom-mobile-page="">
     {runtimeAlert}
-    {props.renderScripts(<div data-mobile-tab-inline-header="" data-loom-primary-tabs="" className={styles.packageTreeHeader}><PanelTabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
+    {props.renderScripts(<div data-mobile-tab-inline-header="" data-loom-primary-tabs="" className={styles.packageTreeHeader}><Tabs activeId={view} onChange={setView} ariaLabel={props.t('renderer.workspaceTitle')} items={[
       { id: 'packages', label: props.t('renderer.packages') },
       { id: 'scripts', label: props.t('renderer.workspace.tabScripts') },
       { id: 'rules', label: props.t('renderer.workspace.tabRules') },
@@ -514,16 +614,16 @@ export function ExtensionWorkspace(props: {
       {runtimeAlert}
       {resourceUpdateDialog}
       {enableConfirmationDialog}
-      {view === 'packages' && installOpen ? <RemoteExtensionInstall api={props.extensionApi} downloadsApi={props.resourceDownloadsApi} t={props.t}
-        onClose={() => setInstallOpen(false)} onInstalled={props.onRefreshExtensions} /> : null}
-      {view === 'packages' && removal ? <Dialog closeLabel={defaultDialogT('common.close')} open title={props.t('renderer.uninstall')} dismissible={!busyKey} onClose={() => setRemoval(undefined)}
+      <RemoteExtensionInstall open={view === 'packages' && installOpen} api={props.extensionApi} downloadsApi={props.resourceDownloadsApi} t={props.t}
+        onClose={() => setInstallOpen(false)} onInstalled={props.onRefreshExtensions} />
+      {activeRemoval ? <Dialog closeLabel={defaultDialogT('common.close')} open={Boolean(view === 'packages' && removal)} title={props.t('renderer.uninstall')} dismissible={!busyKey} onClose={() => setRemoval(undefined)}
         actions={<>
           <Button disabled={!!busyKey} onClick={() => setRemoval(undefined)}>{props.t('renderer.remote.cancel')}</Button>
           <Button variant="danger" disabled={!!busyKey} onClick={() => void confirmUninstall()}><Trash2 size={16} aria-hidden="true" />{props.t('renderer.uninstall')}</Button>
         </>}>
         {actionError ? <p role="alert">{actionError}</p> : null}
-        <p>{removal.packageId} · {removal.version}</p>
-        <label><input type="checkbox" checked={deleteData} disabled={!!busyKey} onChange={event => setDeleteData(event.target.checked)} /> {props.t('renderer.remote.deleteData')}</label>
+        <p>{activeRemoval.packageId} · {activeRemoval.version}</p>
+        <label><Checkbox checked={deleteData} disabled={!!busyKey} onChange={event => setDeleteData(event.target.checked)} /> {props.t('renderer.remote.deleteData')}</label>
       </Dialog> : null}
       <MasterDetailWorkbench
       t={props.t}
@@ -534,7 +634,7 @@ export function ExtensionWorkspace(props: {
         master={(
           <nav aria-label={props.t('renderer.workspaceTitle')} data-loom-mobile-tab-scope="" className={styles.packageTree}>
             <div data-mobile-tab-inline-header="" data-loom-primary-tabs="" className={styles.packageTreeHeader}>
-              <PanelTabs
+              <Tabs
                 activeId={view}
                 onChange={setView}
                 ariaLabel={props.t('renderer.workspaceTitle')}
@@ -547,6 +647,7 @@ export function ExtensionWorkspace(props: {
               {view === 'packages' ? (
                 <div className={styles.headerActionGroup}>
                   {props.headerActions}
+                  {checkUpdatesButton}
                   <button
                     type="button"
                     className={styles.headerActionBtn}
@@ -559,8 +660,86 @@ export function ExtensionWorkspace(props: {
                 </div>
               ) : null}
             </div>
+            {view === 'packages' && props.packages.length > 0 ? (
+              <div className={styles.packageListToolbar}>
+                <SearchField
+                  aria-label="搜索扩展"
+                  className={styles.packageSearchField}
+                  clearLabel="清除搜索"
+                  placeholder="搜索扩展…"
+                  value={packageQuery}
+                  onChange={event => setPackageQuery(event.target.value)}
+                  onClear={() => setPackageQuery('')}
+                />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className={styles.packageToolbarBtn}
+                      data-active={packageFilter !== 'all' ? 'true' : undefined}
+                      title="筛选扩展状态"
+                      aria-label="筛选扩展状态"
+                    >
+                      <ListFilter aria-hidden="true" />
+                      {packageFilter !== 'all' ? <span className={styles.headerActionDot} aria-hidden="true" /> : null}
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" sideOffset={4}>
+                    {([
+                      { id: 'all', label: '全部' },
+                      { id: 'enabled', label: '已启用' },
+                      { id: 'disabled', label: '已停用' },
+                      { id: 'updates', label: availableUpdateCount > 0 ? `有更新 (${availableUpdateCount})` : '有更新' },
+                      { id: 'unavailable', label: '不可用' },
+                    ] as const).map(item => (
+                      <DropdownMenuItem
+                        key={item.id}
+                        icon={packageFilter === item.id ? <Check /> : undefined}
+                        inset={packageFilter !== item.id}
+                        onSelect={() => setPackageFilter(item.id)}
+                      >
+                        {item.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className={styles.packageToolbarBtn}
+                      disabled={Boolean(busyKey)}
+                      title="批量操作"
+                      aria-label="批量操作"
+                    >
+                      <MoreHorizontal aria-hidden="true" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" sideOffset={4}>
+                    <DropdownMenuItem
+                      disabled={batchEnableTargets.length === 0 || Boolean(busyKey)}
+                      icon={<ToggleRight />}
+                      onSelect={() => void handleBatchToggle(true)}
+                    >
+                      {`批量启用${batchEnableTargets.length > 0 ? ` (${batchEnableTargets.length})` : ''}`}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={batchDisableTargets.length === 0 || Boolean(busyKey)}
+                      icon={<ToggleLeft />}
+                      onSelect={() => void handleBatchToggle(false)}
+                    >
+                      {`批量停用${batchDisableTargets.length > 0 ? ` (${batchDisableTargets.length})` : ''}`}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ) : null}
             <div className={styles.packageTreeBody}>
-              {props.packages.length === 0 ? <p className={styles.empty}>{props.t('renderer.workspaceEmpty')}</p> : props.packages.map(extensionPackage => {
+              {props.packages.length === 0 ? (
+                <p className={styles.empty}>{props.t('renderer.workspaceEmpty')}</p>
+              ) : filteredPackages.length === 0 ? (
+                <p className={styles.empty}>没有匹配的扩展</p>
+              ) : filteredPackages.map(extensionPackage => {
               const isEnabled = extensionPackage.modules.length > 0 && extensionPackage.modules.every(module => module.desired.enabled)
               const isSelected = !storyDetails && !cardTargetSelection && extensionPackage.packageId === selected?.packageId
               const updateRecord = updates.find(u => u.packageId === extensionPackage.packageId && u.status === 'available')
@@ -792,18 +971,6 @@ export function ExtensionWorkspace(props: {
                     </div>
                     <div className={styles.packageToolbarRow}>
                       {props.serverDiagnostics.length > 0 && <InfoDialog title={`${props.t('renderer.serverDiagnostics')} · ${props.serverDiagnostics.length}`}><pre>{JSON.stringify(props.serverDiagnostics, null, 2)}</pre></InfoDialog>}
-                      {props.resourceDownloadsApi ? (
-                        <button
-                          type="button"
-                          className={styles.actionBtn}
-                          disabled={checkingUpdates}
-                          onClick={() => void handleCheckUpdates()}
-                          title={props.t('renderer.remote.check')}
-                          aria-label={props.t('renderer.remote.check')}
-                        >
-                          <RefreshCw size={15} className={checkingUpdates ? 'animate-spin' : undefined} aria-hidden="true" />
-                        </button>
-                      ) : null}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button type="button" className={styles.actionBtn} title={props.t('renderer.moreActions')} aria-label={props.t('renderer.moreActions')}>
@@ -811,13 +978,16 @@ export function ExtensionWorkspace(props: {
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" sideOffset={4}>
-                          <DropdownMenuItem onSelect={() => navigate(buildStudioLogPath({ packageId: selected.packageId }))}>
-                            <TerminalSquare size={14} aria-hidden="true" />
-                            <span>{props.t('logs.viewExtension')}</span>
+                          <DropdownMenuItem
+                            icon={<TerminalSquare />}
+                            onSelect={() => navigate(buildStudioLogPath({ packageId: selected.packageId }))}
+                          >
+                            {props.t('logs.viewExtension')}
                           </DropdownMenuItem>
                           {props.settingScopeContext.cardId ? (
                             <DropdownMenuItem
                               disabled={Boolean(busyKey) || !selected.available}
+                              icon={<PackagePlus />}
                               onSelect={() => {
                                 void (async () => {
                                   const cardId = props.settingScopeContext.cardId
@@ -829,25 +999,24 @@ export function ExtensionWorkspace(props: {
                                 })()
                               }}
                             >
-                              <PackagePlus size={14} aria-hidden="true" />
-                              <span>{props.t('renderer.attachPackage')}</span>
+                              {props.t('renderer.attachPackage')}
                             </DropdownMenuItem>
                           ) : null}
                           {packageResourceCount(selected) > 0 ? (
                             <>
                               <DropdownMenuItem
                                 disabled={busyKey === `${selected.packageId}/resources`}
+                                icon={<PackageOpen />}
                                 onSelect={() => void run(`${selected.packageId}/resources`, () => importResources(selected.packageId))}
                               >
-                                <PackageOpen size={14} aria-hidden="true" />
-                                <span>{props.t('renderer.importResources')}</span>
+                                {props.t('renderer.importResources')}
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 disabled={busyKey === `${selected.packageId}/resources`}
+                                icon={<Trash2 />}
                                 onSelect={() => void run(`${selected.packageId}/resources`, () => removeResources(selected.packageId))}
                               >
-                                <Trash2 size={14} aria-hidden="true" />
-                                <span>{props.t('renderer.removeResources')}</span>
+                                {props.t('renderer.removeResources')}
                               </DropdownMenuItem>
                             </>
                           ) : null}
@@ -856,10 +1025,10 @@ export function ExtensionWorkspace(props: {
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
                                 disabled={busyKey === `${selected.packageId}/uninstall`}
+                                icon={<PackageMinus />}
                                 onSelect={() => void run(`${selected.packageId}/uninstall`, () => uninstallPackage(selected.packageId, selected.version))}
                               >
-                                <PackageMinus size={14} aria-hidden="true" />
-                                <span>{props.t('renderer.uninstall')}</span>
+                                {props.t('renderer.uninstall')}
                               </DropdownMenuItem>
                             </>
                           ) : null}
@@ -1090,19 +1259,19 @@ function PackageControls(props: {
       </div>
       {modules.map(module => <div key={`${module.moduleId}:grants`}>
         {module.desired.enabled && (module.runtimeKind === 'client' || module.runtimeKind === 'client-worker') && module.requestedUiCapabilities?.includes('ui.notify') ? <label>
-          <input type="checkbox" disabled={props.busy} checked={module.desired.grants?.ui?.includes('ui.notify') ?? false}
+          <Checkbox disabled={props.busy} checked={module.desired.grants?.ui?.includes('ui.notify') ?? false}
             onChange={event => void props.onGrant(module, { ui: event.currentTarget.checked ? ['ui.notify'] : [] })} />
           {module.moduleId}: {props.t('renderer.allowNotifications')}
         </label> : null}
         {module.desired.enabled && (module.requestedEventCapabilities ?? []).map(capability => <label key={capability}>
-          <input type="checkbox" disabled={props.busy} checked={module.desired.grants?.['events.subscribe']?.includes(capability) ?? false}
+          <Checkbox disabled={props.busy} checked={module.desired.grants?.['events.subscribe']?.includes(capability) ?? false}
             onChange={event => void props.onGrant(module, { 'events.subscribe': event.currentTarget.checked
               ? [...(module.desired.grants?.['events.subscribe'] ?? []), capability]
               : (module.desired.grants?.['events.subscribe'] ?? []).filter(item => item !== capability) })} />
           {module.moduleId}: {capability === 'usage' ? props.t('renderer.eventGrantUsage') : `events.subscribe: ${capability}`}
         </label>)}
         {module.desired.enabled && (module.requestedAssetCapabilities ?? []).map(capability => <label key={capability}>
-          <input type="checkbox" disabled={props.busy} checked={module.desired.grants?.assets?.includes(capability) ?? false}
+          <Checkbox disabled={props.busy} checked={module.desired.grants?.assets?.includes(capability) ?? false}
             onChange={event => void props.onGrant(module, { assets: event.currentTarget.checked
               ? [...(module.desired.grants?.assets ?? []), capability]
               : (module.desired.grants?.assets ?? []).filter(item => item !== capability) })} />

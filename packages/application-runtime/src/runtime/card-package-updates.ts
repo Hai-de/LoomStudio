@@ -16,7 +16,7 @@ import type { PromptResourceArtifact, PromptResourceNode } from '../prompt/promp
 import type { ApplyCardPackageUpdateInput, CardPackageEditableField, CardSourceContent, PreviewCardPackageUpdateInput, PreviewCardPackageUpdateResult, RuntimeRequestContext, UpdateCardResult } from '../types.js'
 import { promptResourceWriteContext, requireDocumentParticipant } from './context.js'
 
-const fields: CardPackageEditableField[] = ['name', 'userName', 'description', 'preset', 'opening', 'lore', 'macros', 'macroOptions']
+const fields: CardPackageEditableField[] = ['name', 'userName', 'description', 'tags', 'authorNote', 'cardVersion', 'preset', 'opening', 'lore', 'macros', 'macroOptions', 'macroDefaultLabels']
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value ?? null)) as JsonValue
 const equal = (left: unknown, right: unknown) => isDeepStrictEqual(json(left), json(right))
 function canonical(value: unknown): unknown {
@@ -97,11 +97,31 @@ export function createCardPackageUpdateMethods(ctx: Context) {
       const settings = candidate.contextAssetSettings?.[sourceId]
       const next: PromptResourceArtifact | undefined = root ? { format: 'loom.promptResource', schemaVersion: 2,
         resourceKind: root.category ?? 'prompt', rootNode: remap(root, mapping.nodes, implicit), macros: settings?.macros ?? {}, macroOptions: settings?.macroOptions ?? {} } : undefined
+      const localStored = stored && !stored.tombstoned ? fromStoredResource(stored) : undefined
+      const localExtraSettings = localStored ? {
+        macroDefaultLabels: localStored.macroDefaultLabels,
+        useCardLore: localStored.useCardLore,
+        useGlobalLore: localStored.useGlobalLore,
+        useCardText: localStored.useCardText,
+        useGlobalText: localStored.useGlobalText,
+        historyPolicy: localStored.historyPolicy,
+        textUses: localStored.textUses,
+      } : undefined
+      const nextExtraSettings = root ? {
+        macroDefaultLabels: settings?.macroDefaultLabels,
+        useCardLore: settings?.useCardLore,
+        useGlobalLore: settings?.useGlobalLore,
+        useCardText: settings?.useCardText,
+        useGlobalText: settings?.useGlobalText,
+        historyPolicy: settings?.historyPolicy,
+        textUses: settings?.textUses,
+      } : undefined
+      const sameEntry = equal(local, next) && equal(localExtraSettings, nextExtraSettings)
       if (local && next && local.resourceKind !== next.resourceKind) blockingChanges.push(`${sourceId}: resource kind cannot change in place`)
-      if ((old.externalContextAssetIds ?? []).includes(sourceId) && !equal(local, next)) blockingChanges.push(`${sourceId}: external resource cannot be overwritten by a card update`)
+      if ((old.externalContextAssetIds ?? []).includes(sourceId) && !sameEntry) blockingChanges.push(`${sourceId}: external resource cannot be overwritten by a card update`)
       items.push({ sourceId, ...(resourceId ? { resourceId } : {}), ...(local ? { local, localVersion: stored!.version } : {}), ...(next ? { incoming: next } : {}),
         kind: next?.resourceKind ?? local!.resourceKind, name: next?.rootNode.label ?? local!.rootNode.label,
-        action: !local ? 'add' : !next ? 'remove' : equal(local, next) ? 'unchanged' : 'update' })
+        action: !local ? 'add' : !next ? 'remove' : sameEntry ? 'unchanged' : 'update' })
     }
     const attachments = await captureCardAttachments(documents, card.id, bundle.content, candidate, mapping)
     const archives = captureCardArchives(card.content.extensionPackages ?? [], old, candidate, mapping)
@@ -150,11 +170,19 @@ export function createCardPackageUpdateMethods(ctx: Context) {
               continue
             }
             const previous = local ? fromStoredResource(local) : undefined
+            const settings = candidate.contextAssetSettings?.[root.id]
             const draft = toStoredResourceInput({ ...(local ? { id: local.id } : {}), content: {
               ...(previous ?? {}), resourceKind: root.category ?? 'prompt', rootNode: remap(root, mapping.nodes, current.implicit),
-              ...(candidate.contextAssetSettings?.[root.id]?.metadata ? { metadata: structuredClone(candidate.contextAssetSettings[root.id]!.metadata) } : {}),
-              macros: structuredClone(candidate.contextAssetSettings?.[root.id]?.macros ?? {}),
-              macroOptions: structuredClone(candidate.contextAssetSettings?.[root.id]?.macroOptions ?? {}),
+              ...(settings?.metadata ? { metadata: structuredClone(settings.metadata) } : {}),
+              macros: structuredClone(settings?.macros ?? {}),
+              macroOptions: structuredClone(settings?.macroOptions ?? {}),
+              ...(settings?.macroDefaultLabels !== undefined ? { macroDefaultLabels: structuredClone(settings.macroDefaultLabels) } : {}),
+              ...(settings?.useCardLore !== undefined ? { useCardLore: settings.useCardLore } : {}),
+              ...(settings?.useGlobalLore !== undefined ? { useGlobalLore: settings.useGlobalLore } : {}),
+              ...(settings?.useCardText !== undefined ? { useCardText: settings.useCardText } : {}),
+              ...(settings?.useGlobalText !== undefined ? { useGlobalText: settings.useGlobalText } : {}),
+              ...(settings?.historyPolicy !== undefined ? { historyPolicy: settings.historyPolicy } : {}),
+              ...(settings?.textUses !== undefined ? { textUses: structuredClone(settings.textUses) } : {}),
               sourceArtifactRef,
               createdAt: previous?.createdAt ?? ctx.now(), updatedAt: ctx.now(),
             } })

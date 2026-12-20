@@ -9,7 +9,7 @@ export const messages = {
   "renderer.flow.codeCommitted": "コードは反映済みです。後続の手順が未完了です。",
   "renderer.flow.codeNotCommitted": "コードはまだ反映されていません。",
   "renderer.flow.commitUnknown": "コードの反映状態は不明です。インストール状態と復旧記録を確認してください。",
-  "renderer.flow.manualGuide": "記録とディレクトリを保全し、パッケージのバージョン、バックアップ、現在の状態を確認したうえで、管理者が拡張機能の復旧手順に従って対応してください。ここではコードや権限を自動復旧しません。",
+  "renderer.flow.manualGuide": "これらの記録とフォルダを保持したまま、バージョンやバックアップを確認し、復旧手順に沿って手動で対処してください。",
   "renderer.flow.recoveryTitle": "手動対応が必要な拡張機能の復旧記録",
   "renderer.flow.refresh": "更新",
   "renderer.flow.loading": "復旧記録を読み込み中…",

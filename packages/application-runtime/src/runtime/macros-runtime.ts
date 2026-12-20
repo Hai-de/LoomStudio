@@ -1,10 +1,16 @@
-import type { JsonObject, MacroInspection, MacroSelectionMap, MacroOptions } from '@loom-studio/shared'
+import type { JsonObject, MacroDefaultLabels, MacroInspection, MacroSelectionMap, MacroOptions } from '@loom-studio/shared'
 import { normalizeMacroSelections, macroSelectionMatches } from '@loom-studio/shared'
 import type { ApplicationRuntimeContext } from '../foundation/application-context.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { readDocument, writeDocument } from '../foundation/document-store.js'
 import { narrativeWriteContext, requireDocumentParticipant } from './context.js'
-import { readTimelinePresetConfig, timelinePresetConfigId } from '../prompt/timeline-preset-config.js'
+import {
+  readEffectiveTimelineMacroSelections,
+  readTimelinePresetConfig,
+  splitMacroSelectionsByScope,
+  timelineCardMacroPresetKey,
+  timelinePresetConfigId,
+} from '../prompt/timeline-preset-config.js'
 import type { TimelinePresetConfigContent } from '../prompt/timeline-preset-config.js'
 import type { RuntimeRequestContext } from '../types.js'
 import { readMappedResource } from '../prompt/prompt-resource-mapper.js'
@@ -27,22 +33,29 @@ type MacroRuntimeContext = ApplicationStateContext & Pick<ApplicationRuntimeCont
 export function createMacroConfigurationRuntimeMethods(ctx: MacroRuntimeContext) {
   async function assertTarget(input: { timelineId: string; presetId: string }) {
     if (!ctx.narratives || !await ctx.narratives.getTimeline(input.timelineId)) throw new Error(`Narrative timeline not found: ${input.timelineId}`)
+    if (input.presetId === timelineCardMacroPresetKey) return
     const resource = await readMappedResource(ctx.promptResources, input.presetId)
     if (resource.resourceKind !== 'preset') throw new Error('Macro configuration requires a Preset')
   }
   return {
     getTimelinePresetConfig: async (input: { timelineId: string; presetId: string }) => {
       await assertTarget(input)
-      return { config: await readTimelinePresetConfig(ctx.documents, input.timelineId, input.presetId) }
+      const isCardOnly = input.presetId === timelineCardMacroPresetKey
+      const presetConfig = await readTimelinePresetConfig(ctx.documents, input.timelineId, input.presetId)
+      const macroSelections = await readEffectiveTimelineMacroSelections(ctx.documents, input.timelineId, isCardOnly ? undefined : input.presetId)
+      return { config: { ...presetConfig, macroSelections } }
     },
     updateTimelinePresetConfig: async (
       input: { timelineId: string; presetId: string; expectedVersion?: number; macroSelections: MacroSelectionMap },
       context?: RuntimeRequestContext,
     ) => {
       await assertTarget(input)
+      const isCardOnly = input.presetId === timelineCardMacroPresetKey
       const macroSelections = normalizeMacroSelections(input.macroSelections)
       const { macroInspection } = await inspectApplicationMacros(ctx, {
-        presetId: input.presetId, timelineTarget: { timelineId: input.timelineId }, macroSelections,
+        ...(isCardOnly ? {} : { presetId: input.presetId }),
+        timelineTarget: { timelineId: input.timelineId },
+        macroSelections,
       })
       for (const [name, selection] of Object.entries(macroSelections)) {
         const entry = macroInspection.entries.find(entry => entry.name.toLowerCase() === name)
@@ -50,18 +63,32 @@ export function createMacroConfigurationRuntimeMethods(ctx: MacroRuntimeContext)
           throw new Error(`Macro candidate is unavailable: ${name}`)
         }
       }
+      const { cardSelections, presetSelections } = splitMacroSelectionsByScope(macroSelections)
       const result = await ctx.dataEngine.transact(
         narrativeWriteContext(context, 'application.updateTimelinePresetConfig'),
         dataTx => requireDocumentParticipant(ctx).participateTransaction(dataTx, async documents => {
           if (!ctx.narratives!.transaction(dataTx).getTimeline(input.timelineId)) throw new Error(`Narrative timeline not found: ${input.timelineId}`)
+          const writtenCard = await writeDocument<TimelinePresetConfigContent>(documents, {
+            id: timelinePresetConfigId(input.timelineId, timelineCardMacroPresetKey),
+            type: applicationDocumentTypes.timelinePresetConfig,
+            content: { timelineId: input.timelineId, presetId: timelineCardMacroPresetKey, macroSelections: cardSelections },
+          })
+          if (isCardOnly) return writtenCard
           return writeDocument<TimelinePresetConfigContent>(documents, {
             id: timelinePresetConfigId(input.timelineId, input.presetId),
             type: applicationDocumentTypes.timelinePresetConfig,
-            content: { timelineId: input.timelineId, presetId: input.presetId, macroSelections },
+            content: { timelineId: input.timelineId, presetId: input.presetId, macroSelections: presetSelections },
           })
         }),
       )
-      return { config: { ...result.value.value.content, version: result.value.value.version }, mutation: { changesetId: result.commit.changesetId } }
+      return {
+        config: {
+          ...result.value.value.content,
+          macroSelections: { ...cardSelections, ...presetSelections },
+          version: result.value.value.version,
+        },
+        mutation: { changesetId: result.commit.changesetId },
+      }
     },
   }
 }
@@ -104,21 +131,42 @@ export async function inspectApplicationMacros(
       ...(preset ? { presetId: preset.id } : {}),
     }
     if (card && (card.macros || card.macroOptions)) {
-      staticSources.push({ sourceId: `card:${cardId}`, sourceKind: 'card', sourceLabel: card.name, macros: card.macros ?? {}, macroOptions: card.macroOptions })
+      staticSources.push({
+        sourceId: `card:${cardId}`,
+        sourceKind: 'card',
+        sourceLabel: card.name,
+        macros: card.macros ?? {},
+        macroOptions: card.macroOptions,
+        ...(card.macroDefaultLabels ? { macroDefaultLabels: card.macroDefaultLabels } : {}),
+      })
     }
   } else if (input.cardId) {
     const card = await readDocument<CardSourceContent>(ctx.documents, input.cardId, applicationDocumentTypes.cardSource)
     base = await readAgentTurnVariables(ctx, undefined, card.content.name)
     context = { global: base.snapshot.global, cardId: card.id, ...(preset ? { presetId: preset.id } : {}) }
-    if (card.content.macros || card.content.macroOptions) staticSources.push({ sourceId: `card:${card.id}`, sourceKind: 'card', sourceLabel: card.content.name, macros: card.content.macros ?? {}, macroOptions: card.content.macroOptions })
+    if (card.content.macros || card.content.macroOptions) staticSources.push({
+      sourceId: `card:${card.id}`,
+      sourceKind: 'card',
+      sourceLabel: card.content.name,
+      macros: card.content.macros ?? {},
+      macroOptions: card.content.macroOptions,
+      ...(card.content.macroDefaultLabels ? { macroDefaultLabels: card.content.macroDefaultLabels } : {}),
+    })
   } else {
     base = await readAgentTurnVariables(ctx, undefined)
     context = { global: base.snapshot.global, ...(preset ? { presetId: preset.id } : {}) }
   }
 
-  if (preset && (preset.macros || preset.macroOptions)) staticSources.push({ sourceId: `preset:${preset.id}`, sourceKind: 'preset', sourceLabel: preset.rootNode.label, macros: preset.macros ?? {}, macroOptions: preset.macroOptions })
-  const savedSelections = input.timelineTarget && input.presetId
-    ? (await readTimelinePresetConfig(ctx.documents, input.timelineTarget.timelineId, input.presetId)).macroSelections
+  if (preset && (preset.macros || preset.macroOptions)) staticSources.push({
+    sourceId: `preset:${preset.id}`,
+    sourceKind: 'preset',
+    sourceLabel: preset.rootNode.label,
+    macros: preset.macros ?? {},
+    macroOptions: preset.macroOptions,
+    ...(preset.macroDefaultLabels ? { macroDefaultLabels: preset.macroDefaultLabels } : {}),
+  })
+  const savedSelections = input.timelineTarget
+    ? await readEffectiveTimelineMacroSelections(ctx.documents, input.timelineTarget.timelineId, input.presetId)
     : undefined
   const macroInspection = await ctx.macroProviders.inspect({
     snapshot: base.snapshot,
@@ -143,11 +191,28 @@ export async function inspectPreparedMacros(input: {
   presetMacros?: Record<string, string>
   cardMacroOptions?: MacroOptions
   presetMacroOptions?: MacroOptions
+  cardMacroDefaultLabels?: MacroDefaultLabels
+  presetMacroDefaultLabels?: MacroDefaultLabels
   macroSelections?: MacroSelectionMap
+  referencedNames?: ReadonlySet<string>
 }): Promise<MacroInspection> {
   const staticSources: MacroStaticSource[] = []
-  if (input.cardId && (input.cardMacros || input.cardMacroOptions)) staticSources.push({ sourceId: `card:${input.cardId}`, sourceKind: 'card', sourceLabel: input.cardLabel ?? 'Card', macros: input.cardMacros ?? {}, macroOptions: input.cardMacroOptions })
-  if (input.presetId && (input.presetMacros || input.presetMacroOptions)) staticSources.push({ sourceId: `preset:${input.presetId}`, sourceKind: 'preset', sourceLabel: input.presetLabel ?? 'Preset', macros: input.presetMacros ?? {}, macroOptions: input.presetMacroOptions })
+  if (input.cardId && (input.cardMacros || input.cardMacroOptions)) staticSources.push({
+    sourceId: `card:${input.cardId}`,
+    sourceKind: 'card',
+    sourceLabel: input.cardLabel ?? 'Card',
+    macros: input.cardMacros ?? {},
+    macroOptions: input.cardMacroOptions,
+    ...(input.cardMacroDefaultLabels ? { macroDefaultLabels: input.cardMacroDefaultLabels } : {}),
+  })
+  if (input.presetId && (input.presetMacros || input.presetMacroOptions)) staticSources.push({
+    sourceId: `preset:${input.presetId}`,
+    sourceKind: 'preset',
+    sourceLabel: input.presetLabel ?? 'Preset',
+    macros: input.presetMacros ?? {},
+    macroOptions: input.presetMacroOptions,
+    ...(input.presetMacroDefaultLabels ? { macroDefaultLabels: input.presetMacroDefaultLabels } : {}),
+  })
   return await input.ctx.macroProviders.inspect({
     snapshot: input.variables.snapshot,
     context: {
@@ -159,6 +224,7 @@ export async function inspectPreparedMacros(input: {
     },
     staticSources,
     macroSelections: input.macroSelections,
+    ...(input.referencedNames ? { referencedNames: input.referencedNames } : {}),
     capturedAt: input.ctx.now(),
   })
 }

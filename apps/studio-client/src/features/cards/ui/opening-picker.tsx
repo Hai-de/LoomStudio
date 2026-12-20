@@ -1,7 +1,7 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useId, useState } from 'react'
 import { Check } from 'lucide-react'
-import { Dialog, Textarea } from '@loom-studio/ui'
+import { Dialog, Textarea, Radio } from '@loom-studio/ui'
 import type { Card } from '../../../entities/card.js'
 import type { Translator } from '../../../shared/i18n/index.js'
 import { SwipeControl } from '../../../shared/ui/swipe-control/swipe-control.js'
@@ -44,7 +44,7 @@ export function OpeningPicker(props: {
           const selected = choice.kind === props.choice.kind
             && (choice.kind !== 'card' || (props.choice.kind === 'card' && choice.id === props.choice.id))
           return <label className={styles.option} key={choice.kind === 'card' ? choice.id : choice.kind}>
-            <input type="radio" name={groupId} checked={selected} disabled={props.disabled}
+            <Radio name={groupId} checked={selected} disabled={props.disabled}
               onChange={() => {
                 props.onChange(choice)
                 if (choice.kind !== 'custom') setOpen(false)

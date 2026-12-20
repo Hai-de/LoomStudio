@@ -55,7 +55,7 @@ import {
   requireDocumentParticipant,
 } from './context.js'
 import { normalizeMacros } from '../cards/card.js'
-import { normalizeMacroOptions, canPlacePromptNode, promptAnchorOutput } from '@loom-studio/shared'
+import { normalizeMacroDefaultLabels, normalizeMacroOptions, canPlacePromptNode, promptAnchorOutput } from '@loom-studio/shared'
 import { parseLoomScriptSource } from '../scripts/loom-script-codec.js'
 import type { LoomScriptAttachmentArtifact, LoomScriptContent, LoomScriptMountContent } from '../scripts/loom-script-contracts.js'
 import { allocateImportedTextResourceIds, importedTextResourceReferences, prepareTextTransformScript, rebaseScriptTextResourceReferences, remapImportedTextUses, writePreparedTextTransformScript } from '../scripts/script-text-resources.js'
@@ -102,7 +102,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
         const resourceTx = ctx.promptResources.transaction(dataTx)
         const resource = resourceTx.createResource(toStoredResourceInput({ content }))
         if (content.resourceKind === 'preset') {
-          for (const [orderIndex, definition] of ctx.agentTools.list().entries()) {
+          for (const [orderIndex, definition] of ctx.agentTools.list().filter(tool => tool.id.startsWith('official/')).entries()) {
             resourceTx.addPresetToolMount({
               presetResourceId: resource.id,
               toolId: definition.id,
@@ -141,12 +141,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
         reason: 'application.duplicatePromptResource',
       }, async dataTx => {
         const resourceTx = ctx.promptResources.transaction(dataTx)
-        let page = resourceTx.listResources({ limit: 100 })
-        let current = page.resources.find(resource => resource.id === source.id)
-        while (!current && page.nextCursor) {
-          page = resourceTx.listResources({ limit: 100, cursor: page.nextCursor })
-          current = page.resources.find(resource => resource.id === source.id)
-        }
+        const current = resourceTx.getResource(source.id)
         if (!current || current.version !== source.version) throw new Error('Prompt resource changed; review it again before saving a copy')
         if (JSON.stringify(resourceTx.listLoreMounts({ source: { kind: 'preset', id: source.id } })) !== JSON.stringify(sourceMounts)
           || JSON.stringify(resourceTx.listPresetToolMounts({ presetResourceId: source.id })) !== JSON.stringify(sourceToolMounts)) throw new Error('Preset bindings changed; review it again before saving a copy')
@@ -194,22 +189,15 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
     deletePromptResource: async (input: DeletePromptResourceInput, requestContext?: RuntimeRequestContext): Promise<DeletePromptResourceResult> => {
       const resource = await readMappedResource(ctx.promptResources, input.resourceId)
       if (!input.permanent && (resource.resourceKind === 'preset' || resource.resourceKind === 'lore')) {
-        const deletedAt = ctx.now()
         const transaction = await ctx.dataEngine.transact({
           ...promptResourceWriteContext(requestContext),
           reason: 'application.deletePromptResource',
         }, async dataTx => {
-          dataTx.database.prepare(`
-            UPDATE prompt_resources
-            SET version = version + 1, updated_at = ?, tombstoned = 1, deleted_at = ?, deleted_by_json = ?, delete_reason = ?
-            WHERE id = ? AND tombstoned = 0
-          `).run(deletedAt, deletedAt, JSON.stringify(dataTx.actor), dataTx.reason ?? null, resource.id)
-          dataTx.recordOperations([{
-            store: 'prompt-resources',
-            kind: 'delete',
-            entityId: resource.id,
-            entityType: 'prompt-resource',
-          }])
+          ctx.promptResources.transaction(dataTx).deleteResource({
+            resourceId: resource.id,
+            preserveMounts: true,
+            deletedAt: ctx.now(),
+          })
         })
         return {
           deleted: true as const,
@@ -281,15 +269,15 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
         ...(artifact.resourceKind === 'preset' ? { historyPolicy: 'persistent' as const } : {}),
         ...(artifact.macros !== undefined ? { macros: normalizeMacros(artifact.macros, 'Preset') } : {}),
         ...(artifact.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(artifact.macroOptions) } : {}),
+        ...(artifact.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(artifact.macroDefaultLabels) } : {}),
         ...(artifact.useCardLore !== undefined ? { useCardLore: artifact.useCardLore } : {}),
         ...(artifact.useCardText !== undefined ? { useCardText: artifact.useCardText } : {}),
         ...(artifact.useGlobalLore !== undefined ? { useGlobalLore: artifact.useGlobalLore } : {}),
         ...(artifact.useGlobalText !== undefined ? { useGlobalText: artifact.useGlobalText } : {}),
-        ...(artifact.textUses !== undefined ? { textUses: structuredClone(artifact.textUses) } : {}),
         createdAt: ctx.now(),
         updatedAt: ctx.now(),
       }
-      const result = await importPromptResourceContent(ctx, content, artifact.scriptAttachments ?? [], requestContext, artifact.textTransformRules, artifact.loreMounts, artifact.defaultToolsEnabled)
+      const result = await importPromptResourceContent(ctx, content, artifact.scriptAttachments ?? [], requestContext, artifact.textTransformRules, undefined, artifact.defaultToolsEnabled)
       return { resource: fromStoredResource(result.resource), mutation: { changesetId: result.commit.changesetId } }
     },
 
@@ -304,6 +292,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
           ...(resource.metadata ? { metadata: structuredClone(resource.metadata) } : {}),
           ...(resource.macros !== undefined ? { macros: structuredClone(resource.macros) } : {}),
           ...(resource.macroOptions !== undefined ? { macroOptions: structuredClone(resource.macroOptions) } : {}),
+          ...(resource.macroDefaultLabels !== undefined ? { macroDefaultLabels: structuredClone(resource.macroDefaultLabels) } : {}),
           ...(resource.useCardLore !== undefined ? { useCardLore: resource.useCardLore } : {}),
           ...(resource.useCardText !== undefined ? { useCardText: resource.useCardText } : {}),
           ...(resource.useGlobalLore !== undefined ? { useGlobalLore: resource.useGlobalLore } : {}),
@@ -422,6 +411,7 @@ export function createPromptRuntimeMethods(ctx: PromptRuntimeContext) {
               ...current.metadata,
               macros,
               ...(input.macroOptions !== undefined ? { macroOptions: normalizeMacroOptions(input.macroOptions) } : {}),
+              ...(input.macroDefaultLabels !== undefined ? { macroDefaultLabels: normalizeMacroDefaultLabels(input.macroDefaultLabels) } : {}),
             },
           },
         }],
@@ -456,7 +446,7 @@ async function importPromptResourceContent(
   attachments: LoomScriptAttachmentArtifact[],
   requestContext?: RuntimeRequestContext,
   textTransformRules?: Array<Omit<TextTransformRuleDraft, 'owner'>>,
-  loreMounts?: NonNullable<import('../prompt/prompt-resource-types.js').PromptResourceArtifact['loreMounts']>,
+  loreMounts?: Array<NonNullable<import('@loom-studio/shared').LoreMount['reference']>>,
   defaultToolsEnabled = true,
 ): Promise<PromptResourceMutationResult> {
   if ((attachments.length > 0 || textTransformRules?.length) && !ctx.blobs) throw new Error('Blob Store is required to import Loom Script attachments')

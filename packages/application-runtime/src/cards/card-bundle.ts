@@ -1,6 +1,6 @@
 import type { PortableExtensionPayloadArtifact, PortableExtensionPayloadContent } from '../extensions/portable-payload-types.js'
 import type { PromptResourceContent, PromptResourceNode } from '../prompt/prompt-resource-types.js'
-import { resolveTextTransformContributionRule, resolveLoomScriptSettings } from '@loom-studio/shared/loom-scripts'
+import { pruneLoomScriptSettings, resolveTextTransformContributionRule, resolveLoomScriptSettings } from '@loom-studio/shared/loom-scripts'
 import { parseCardFrameworkFields, withCardFramework } from './card-framework.js'
 import { loomScriptMediaType } from '@loom-studio/shared/loom-scripts'
 import type { DocumentRecord, DocumentStore, DocumentTransaction, SqliteDocumentStore } from '@loom-studio/kernel/document-store'
@@ -371,6 +371,7 @@ export async function exportCardArtifact(input: {
     ...(resource.metadata ? { metadata: resource.metadata } : {}),
     ...(resource.macros !== undefined ? { macros: resource.macros } : {}),
     ...(resource.macroOptions !== undefined ? { macroOptions: resource.macroOptions } : {}),
+    ...(resource.macroDefaultLabels !== undefined ? { macroDefaultLabels: resource.macroDefaultLabels } : {}),
     ...(resource.useCardLore !== undefined ? { useCardLore: resource.useCardLore } : {}),
     ...(resource.useCardText !== undefined ? { useCardText: resource.useCardText } : {}),
     ...(resource.useGlobalLore !== undefined ? { useGlobalLore: resource.useGlobalLore } : {}),
@@ -409,7 +410,7 @@ export async function exportCardArtifact(input: {
     .sort((left, right) => left.content.orderIndex - right.content.orderIndex || left.id.localeCompare(right.id))
   if (mounts.length > 0 && !input.blobs) throw new Error('Blob Store is required to export Loom Script attachments')
   const scriptAttachments = await Promise.all(mounts.map(async (mount): Promise<LoomScriptAttachmentArtifact> => {
-    const script = await readLoomScriptRevision(input.documents, mount.content.scriptDocumentId, mount.content.pinnedDocumentVersion)
+    const script = await readLoomScript(input.documents, mount.content.scriptDocumentId)
     // A Card adoption exports a portable snapshot; importing it creates a new Card-owned copy.
     // Exporting never changes the active Script's owner or uses Metadata to resolve its identity.
     // ponytail: retaining a package contribution binding after import needs an explicit reference attachment protocol.
@@ -428,7 +429,7 @@ export async function exportCardArtifact(input: {
       ...(mount.content.rendererUsage ? { rendererUsage: mount.content.rendererUsage } : {}),
       ...(script.content.loreNodeReferences ? { loreNodeReferences: script.content.loreNodeReferences } : {}),
       loreResourceReferences: Object.fromEntries(script.content.contributions.flatMap(contribution => contribution.kind === 'text-transform'
-        ? resolveTextTransformContributionRule(contribution, resolveLoomScriptSettings(script.content.settings ?? [], mount.content.adoptedSettings ?? {})).loreRefs?.map(ref => {
+        ? resolveTextTransformContributionRule(contribution, resolveLoomScriptSettings(script.content.settings ?? [], pruneLoomScriptSettings(script.content.settings ?? [], mount.content.adoptedSettings ?? {}))).loreRefs?.map(ref => {
           const current = script.content.loreResourceReferences?.[ref.resourceId] ?? ref.resourceId
           return [ref.resourceId, resources.find(resource => resource.id === current)?.rootNode.id ?? current]
         }) ?? [] : [])),
@@ -473,13 +474,12 @@ export async function exportCardArtifact(input: {
   }
 }
 
-async function readLoomScriptRevision(
+async function readLoomScript(
   documents: DocumentStore,
   scriptDocumentId: string,
-  version?: number,
 ): Promise<DocumentRecord<LoomScriptContent>> {
   const script = await documents.get(scriptDocumentId)
-  if (!script) throw new Error(`Loom Script revision not found: ${scriptDocumentId}${version === undefined ? '' : `@${version}`}`)
+  if (!script) throw new Error(`Loom Script not found: ${scriptDocumentId}`)
   if (script.type !== applicationDocumentTypes.loomScript) throw new Error(`Unexpected document type for ${scriptDocumentId}: ${script.type}`)
   return script as DocumentRecord<LoomScriptContent>
 }

@@ -27,6 +27,7 @@ vi.mock('react', async original => ({
   useId: () => 'test-id',
   useCallback: (callback: unknown) => callback,
   useMemo: (fn: () => unknown) => fn(),
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useState: (initial: unknown) => {
     const index = hooks.cursor++
     const values = hooks.values
@@ -46,6 +47,13 @@ vi.mock('../../../../apps/studio-client/src/shared/studio-shell/studio-layout-st
   return { ...actual, useStudioLayoutStore: Object.assign(
     (selector: (state: unknown) => unknown) => selector(actual.useStudioLayoutStore.getState()),
     { getState: actual.useStudioLayoutStore.getState },
+  ) }
+})
+vi.mock('../../../../apps/studio-client/src/features/themes/model/theme-store.js', async original => {
+  const actual = await original<typeof import('../../../../apps/studio-client/src/features/themes/model/theme-store.js')>()
+  return { ...actual, useThemeStore: Object.assign(
+    (selector: (state: unknown) => unknown) => selector(actual.useThemeStore.getState()),
+    { getState: actual.useThemeStore.getState },
   ) }
 })
 vi.mock('../../../../apps/studio-client/src/features/state-variables/ui/macro-authoring-panel.js', () => ({
@@ -165,8 +173,8 @@ describe('missing context projections', () => {
   function toolConfiguration() {
     const props = { ...common(), active: true } as unknown as ComponentProps<typeof PresetWorkbench>
     const root = instance(() => PresetWorkbench(props))
-    const catalog = child(root(), 'PresetLibraryCatalog')
-    ;(catalog.props.onConfigure as (id: string) => void)('preset')
+    const arrangement = child(root(), 'PresetArrangementWorkbench')
+    ;(arrangement.props.onConfigure as (id: string) => void)('preset')
     const overview = child(root(), 'AgentPresetOverview')
     const renderOverview = instance(() => renderElement(overview))
     const directory = elements(renderOverview()).find(item => item.props.ariaLabel === t('preset.workbench.toolSourceTreeAria'))!
@@ -256,26 +264,19 @@ describe('missing context projections', () => {
     expect(child(tree, 'ContextAssetEditor').props.node).toMatchObject({ id: 'lore-root' })
   })
 
-  it('keeps missing Card bindings visible and does not substitute the resource library', async () => {
+  it('keeps missing Card bindings visible and removes them only on explicit action', async () => {
     const props = {
       ...common(),
       card: { id: 'card', version: 1, promptResourceIds: ['gone', 'also-gone'] },
     } as unknown as ComponentProps<typeof ContextWorkbench>
     const root = instance(() => ContextWorkbench(props))
-    let tree = root()
+    const tree = root()
     expect(child(tree, 'ContextAssetExplorer').props.displayNodes).toEqual([])
     expect(elements(tree).filter(item => item.props.role === 'status').map(text)).toEqual([
       t('context.bindings.unavailable', { id: 'gone' }), t('context.bindings.unavailable', { id: 'also-gone' }),
     ])
-    ;(child(tree, 'PromptResourceToolbar').props.onBindResources as () => void)()
-    tree = root()
-    const dialog = child(tree, 'ResourceBindingDialog')
-    expect(dialog.props.open).toBe(true)
-    const renderDialog = instance(() => renderElement(dialog))
-    const dialogTree = renderDialog()
-    expect(text(dialogTree)).toContain(t('context.bindings.unavailable', { id: 'gone' }))
     expect(props.onReplaceCardResources).not.toHaveBeenCalled()
-    click(dialogTree, t('context.bindings.removeUnavailable'))
+    click(tree, t('context.bindings.removeUnavailable'))
     await Promise.resolve()
     expect(props.onReplaceCardResources).toHaveBeenCalledExactlyOnceWith('card', [], 1)
     expect(props.card?.promptResourceIds).toEqual(['gone', 'also-gone'])
@@ -292,8 +293,7 @@ describe('missing context projections', () => {
     expect(elements(tree).filter(item => item.props.role === 'status').map(text)).toEqual([
       t('context.bindings.unavailable', { id: 'gone' }),
     ])
-    const dialog = child(tree, 'ResourceBindingDialog')
-    click(instance(() => renderElement(dialog))(), t('context.bindings.removeUnavailable'))
+    click(tree, t('context.bindings.removeUnavailable'))
     await Promise.resolve()
     expect(props.onReplaceCardResources).toHaveBeenCalledExactlyOnceWith('card', ['lore', 'logic'], 1)
     expect(props.card?.promptResourceIds).toEqual(['gone', 'lore', 'logic'])
@@ -305,14 +305,14 @@ describe('missing context projections', () => {
       card: { id: 'card', version: 1, promptResourceIds: ['gone', 'lore'] },
     } as unknown as ComponentProps<typeof ContextWorkbench>
     vi.mocked(props.onReplaceCardResources).mockRejectedValue(new Error('Binding conflict'))
-    const tree = instance(() => ContextWorkbench(props))()
-    const dialog = child(tree, 'ResourceBindingDialog')
-    const renderDialog = instance(() => renderElement(dialog))
-    click(renderDialog(), t('context.bindings.removeUnavailable'))
+    const root = instance(() => ContextWorkbench(props))
+    click(root(), t('context.bindings.removeUnavailable'))
     await Promise.resolve()
-    const failed = renderDialog()
+    const failed = root()
     expect(elements(failed).find(item => item.props.role === 'alert')?.props.children).toBe('Binding conflict')
-    expect(text(failed)).toContain(t('context.bindings.unavailable', { id: 'gone' }))
+    expect(elements(failed).filter(item => item.props.role === 'status').map(text)).toEqual([
+      t('context.bindings.unavailable', { id: 'gone' }),
+    ])
     expect(props.card?.promptResourceIds).toEqual(['gone', 'lore'])
   })
 })

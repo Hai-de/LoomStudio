@@ -46,10 +46,17 @@ export function Dialog(props: DialogProps) {
   const openRef = useRef(props.open)
   openRef.current = props.open
   const releaseFrame = useRef<number | undefined>(undefined)
+  const closeTimerRef = useRef<number | undefined>(undefined)
   const sheetDrag = useRef<{ id: number; y: number; initial: number; position: number; lastY: number; time: number; velocity: number; opening?: boolean } | undefined>(undefined)
   const suppressOpenClickUntil = useRef(0)
   const sheetAnimation = useRef<Animation | undefined>(undefined)
   const sheet = props.layout !== 'media' && props.role !== 'alertdialog'
+  const isReducedMotion = () => {
+    const mode = document.documentElement.dataset.loomMotion
+    if (mode === 'reduce') return true
+    if (mode === 'full') return false
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  }
   const settleSheet = (target: number, done?: () => void) => {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -134,17 +141,45 @@ export function Dialog(props: DialogProps) {
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
-    if (props.open && !dialog.open) {
-      delete dialog.dataset.sheetDragging
-      dialog.style.removeProperty('--loom-sheet-offset')
-      dialog.showModal()
-    } else if (!props.open && dialog.open) {
+    if (closeTimerRef.current !== undefined) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = undefined
+    }
+    if (props.open) {
+      delete dialog.dataset.closing
+      if (!dialog.open) {
+        delete dialog.dataset.sheetDragging
+        dialog.style.removeProperty('--loom-sheet-offset')
+        dialog.showModal()
+      }
+      return
+    }
+    if (dialog.open) {
       // History navigation can close a workbench while a nested confirmation is open.
       for (const child of [...dialog.querySelectorAll<HTMLDialogElement>('dialog[open]')].reverse()) child.close()
-      if (sheet && window.innerWidth <= 768 && document.documentElement.dataset.loomMotion !== 'reduce' && (document.documentElement.dataset.loomMotion === 'full' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      if (sheet && window.innerWidth <= 768 && !isReducedMotion()) {
         settleSheet(dialog.clientHeight, () => { dialog.close(); dialog.style.removeProperty('--loom-sheet-offset') })
         return () => { sheetAnimation.current?.cancel() }
       }
+      if (!isReducedMotion()) {
+        dialog.dataset.closing = 'true'
+        closeTimerRef.current = window.setTimeout(() => {
+          closeTimerRef.current = undefined
+          delete dialog.dataset.closing
+          if (dialog.open && !openRef.current) {
+            dialog.close()
+            dialog.style.removeProperty('--loom-sheet-offset')
+          }
+        }, 380)
+        return () => {
+          if (closeTimerRef.current !== undefined) {
+            window.clearTimeout(closeTimerRef.current)
+            closeTimerRef.current = undefined
+          }
+          delete dialog.dataset.closing
+        }
+      }
+      delete dialog.dataset.closing
       dialog.close()
       dialog.style.removeProperty('--loom-sheet-offset')
     }
@@ -152,6 +187,7 @@ export function Dialog(props: DialogProps) {
 
   useEffect(() => () => {
     if (releaseFrame.current !== undefined) cancelAnimationFrame(releaseFrame.current)
+    if (closeTimerRef.current !== undefined) window.clearTimeout(closeTimerRef.current)
     sheetAnimation.current?.cancel()
     if (dialogRef.current?.open) dialogRef.current.close()
   }, [])

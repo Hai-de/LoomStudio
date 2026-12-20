@@ -23,6 +23,7 @@ export type ResourceCopyInput = { resourceId: string; name: string; expectedVers
 function reviewId(item: PreviewItem): string { return `${item.kind}/${item.resourceId ?? item.contributionId}` }
 
 export function PackageResourceReviewDialog(props: {
+  open?: boolean
   title: string
   fromVersion: string
   input: PreviewInput
@@ -33,6 +34,7 @@ export function PackageResourceReviewDialog(props: {
   onClose(): void
   t?: Translator
 }) {
+  const open = props.open ?? true
   const t = props.t ?? defaultT
   const actionLabels: Record<PreviewItem['action'], string> = { add: t('downloads.review.action.add'), update: t('downloads.review.action.update'), remove: t('downloads.review.action.remove'), unchanged: t('downloads.review.action.unchanged') }
   const [preview, setPreview] = useState<PackageResourceReviewPreview>()
@@ -45,6 +47,7 @@ export function PackageResourceReviewDialog(props: {
   const [resolutions, setResolutions] = useState<Record<string, Resolution>>({})
   const committing = useRef(false)
   useEffect(() => {
+    if (!open) return
     let active = true
     setPreview(undefined); setError(''); setResolutions({}); setQuery('')
     void props.api.previewPackageResources(props.input).then(value => {
@@ -54,7 +57,7 @@ export function PackageResourceReviewDialog(props: {
       setSelected(first ? reviewId(first) : '')
     }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { active = false }
-  }, [props.api, props.input, revision])
+  }, [open, props.api, props.input, revision])
   const contentItems = preview?.items.filter(item => item.content) ?? []
   const items: ReviewItem[] = contentItems.map(item => ({
     id: reviewId(item), kind: item.content?.local?.resourceKind === 'lore' || item.content?.incoming?.resourceKind === 'lore' ? 'Lore' : t('downloads.review.resourceKind.preset'),
@@ -79,7 +82,7 @@ export function PackageResourceReviewDialog(props: {
     finally { setCopyBusy(false) }
   }
   const summaries = preview?.items.filter(item => !item.content && item.action !== 'unchanged') ?? []
-  return <Dialog closeLabel={defaultDialogT('common.close')} open title={`${props.title} · ${t('downloads.review.action.update')}`} layout="workbench" className={styles.dialog} dismissible={!busy && !copyBusy} onClose={props.onClose} actions={<>
+  return <Dialog closeLabel={defaultDialogT('common.close')} open={open} title={`${props.title} · ${t('downloads.review.action.update')}`} layout="workbench" className={styles.dialog} dismissible={!busy && !copyBusy} onClose={props.onClose} actions={<>
     <span className={styles.result}>{unresolved ? t('downloads.review.pendingSelection', { count: unresolved }) : t('downloads.review.selectionHint')}</span>
     <Button variant="ghost" disabled={busy || copyBusy} onClick={props.onClose}>{t('downloads.review.cancelUpdate')}</Button>
     <Button disabled={busy || copyBusy || !preview || unresolved > 0} onClick={() => void apply()}>{busy ? t('downloads.review.updating') : t('downloads.review.finishUpdate')}</Button>

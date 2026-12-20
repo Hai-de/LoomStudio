@@ -120,7 +120,7 @@
   transition: border-bottom-color 0.15s ease;
 
   &:hover:not(:disabled) {
-    border-bottom-color: var(--loom-color-border-hover, var(--loom-color-text-muted));
+    border-bottom-color: var(--loom-color-border-strong);
   }
 
   &:focus {
@@ -164,8 +164,9 @@
   stroke-width: 1.5;
 }
 
-.uriCopyBadgeSuccess {
-  color: #10b981 !important;
+.uriCopyBadgeSuccess,
+.uriCopyBadgeSuccess:hover {
+  color: var(--loom-color-success);
 }
 
 .metadataToggle {

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Button } from '@loom-studio/ui'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
@@ -23,6 +24,8 @@ export function StudioDashboard(props: {
   api: StudioApi
   endpoint: string
   open: boolean
+  embedded?: boolean
+  headerActionsHost?: HTMLElement | null
   rendererHost?: ClientRendererHost
   onClose(): void
   onAction(action: DashboardAction): void
@@ -88,16 +91,20 @@ export function StudioDashboard(props: {
       notify.failure('清空回收站失败', error)
     }
   }
-  return <DashboardDialog open={props.open} onClose={props.onClose} view={view} data={dashboard.data} period={dashboard.period}
-    views={views} extensionContent={extensionContent}
-    onPeriodChange={dashboard.setPeriod} onViewChange={setView} onAction={onAction}
-    onCreateBackup={handleCreateBackup} creatingBackup={dashboard.creatingBackup}
-    onRestoreTrash={handleRestoreTrash} onDeleteTrash={handleDeleteTrash} onEmptyTrash={handleEmptyTrash} trashBusy={dashboard.trashBusy}
-    detailContent={providerId && <DashboardCalls api={props.api} endpoint={props.endpoint} open={props.open}
-      providerId={providerId} range={dashboard.range} rangeLabel={dashboard.data.rangeLabel}
-      providerName={dashboard.data.usage.find(row => row.providerProfileId === providerId)?.provider}
-      onBack={() => setProviderId(undefined)} t={t} />}
-    headerActions={isDashboardExtensionView(view) ? undefined : <Button aria-label={t('dashboard.refresh')} title={t('dashboard.refresh')} disabled={dashboard.refreshing} onClick={dashboard.refresh}><RefreshCw size={15} /></Button>} t={t} />
+  const headerActions = isDashboardExtensionView(view) ? undefined : <Button aria-label={t('dashboard.refresh')} title={t('dashboard.refresh')} disabled={dashboard.refreshing} onClick={dashboard.refresh}><RefreshCw size={15} /></Button>
+  return <>
+    {props.embedded && props.open && props.headerActionsHost && headerActions ? createPortal(headerActions, props.headerActionsHost) : null}
+    <DashboardDialog embedded={props.embedded} open={props.open} onClose={props.onClose} view={view} data={dashboard.data} period={dashboard.period}
+      views={views} extensionContent={extensionContent}
+      onPeriodChange={dashboard.setPeriod} onViewChange={setView} onAction={onAction}
+      onCreateBackup={handleCreateBackup} creatingBackup={dashboard.creatingBackup}
+      onRestoreTrash={handleRestoreTrash} onDeleteTrash={handleDeleteTrash} onEmptyTrash={handleEmptyTrash} trashBusy={dashboard.trashBusy}
+      detailContent={providerId && <DashboardCalls api={props.api} endpoint={props.endpoint} open={props.open}
+        providerId={providerId} range={dashboard.range} rangeLabel={dashboard.data.rangeLabel}
+        providerName={dashboard.data.usage.find(row => row.providerProfileId === providerId)?.provider}
+        onBack={() => setProviderId(undefined)} t={t} />}
+      headerActions={props.embedded ? undefined : headerActions} t={t} />
+  </>
 }
 
 function DashboardCalls(props: {

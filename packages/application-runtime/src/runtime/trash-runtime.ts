@@ -1,8 +1,11 @@
+import type { SqliteDataTransaction } from '@loom-studio/kernel/data-engine'
+import type { DocumentTransaction } from '@loom-studio/kernel/document-store'
 import { forgetDeletedSessionSummaries } from '../agents/session-summary.js'
 import type { ApplicationRuntimeContext } from '../foundation/application-context.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { listDocuments } from '../foundation/document-store.js'
 import { timelineRuntimeContextId } from '../narrative/timeline-runtime-context.js'
+import { resolveTimelineOperationScope } from '../data/scope.js'
 import { deleteTimelinePresetConfigs } from '../prompt/timeline-preset-config.js'
 import type { LoomScriptContent, LoomScriptMountContent } from '../scripts/loom-script-contracts.js'
 import type {
@@ -139,6 +142,70 @@ export function hardDeleteNarrativeTimelineRows(
   db.prepare('DELETE FROM narrative_nodes WHERE timeline_id = ?').run(timelineId)
   db.prepare('DELETE FROM narrative_branches WHERE timeline_id = ?').run(timelineId)
   db.prepare('DELETE FROM narrative_timelines WHERE id = ?').run(timelineId)
+}
+
+function hardDeleteAgentSessionRows(
+  db: import('node:sqlite').DatabaseSync,
+  sessionIds: ReadonlySet<string>,
+): void {
+  if (sessionIds.size === 0 || !hasTable(db, 'agent_sessions')) return
+  for (const sessionId of sessionIds) {
+    if (hasTable(db, 'agent_summary_tasks')) {
+      db.prepare('DELETE FROM agent_summary_tasks WHERE agent_session_id = ?').run(sessionId)
+    }
+    if (hasTable(db, 'agent_tool_invocations')) {
+      db.prepare('DELETE FROM agent_tool_invocations WHERE agent_session_id = ?').run(sessionId)
+    }
+    if (hasTable(db, 'agent_transcript_entries')) {
+      db.prepare('UPDATE agent_transcript_entries SET parent_entry_id = NULL WHERE agent_session_id = ?').run(sessionId)
+      db.prepare('DELETE FROM agent_transcript_entries WHERE agent_session_id = ?').run(sessionId)
+    }
+    db.prepare('DELETE FROM agent_sessions WHERE id = ?').run(sessionId)
+  }
+}
+
+export async function purgeTimelineDataInTransaction(
+  ctx: Pick<ApplicationRuntimeContext, 'agents' | 'states' | 'swipes'>,
+  dataTx: SqliteDataTransaction,
+  documents: DocumentTransaction,
+  timelineId: string,
+  scopeId: string | undefined,
+  deletedSessionIds: Set<string>,
+): Promise<void> {
+  deletedSessionIds.add(timelineId)
+  const sessionsToPurge = new Set<string>([timelineId])
+  ctx.swipes.transaction(dataTx).deleteTimeline(timelineId, { permanent: true })
+  if (ctx.agents) {
+    const agentsTx = ctx.agents.transaction(dataTx)
+    if (agentsTx.getSession(timelineId)) agentsTx.deleteSession({ agentSessionId: timelineId })
+    let page
+    do {
+      // Deletion invalidates cursors; consume the first live page again.
+      page = agentsTx.listSessions({ timelineId, limit: 100, includeTombstonedTimeline: true })
+      for (const session of page.sessions) {
+        agentsTx.deleteSession({ agentSessionId: session.id })
+        deletedSessionIds.add(session.id)
+        sessionsToPurge.add(session.id)
+        await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: session.id })
+      }
+    } while (page.nextCursor)
+  }
+  if (hasTable(dataTx.database, 'agent_sessions')) {
+    const extraRows = dataTx.database.prepare('SELECT id FROM agent_sessions WHERE timeline_id = ?').all(timelineId) as Array<{ id: string }>
+    for (const row of extraRows) sessionsToPurge.add(row.id)
+  }
+  await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: timelineId })
+  if (scopeId) ctx.states.transaction(dataTx).tombstoneScope({ scopeId })
+  const runtimeContext = await documents.get(timelineRuntimeContextId(timelineId))
+  if (runtimeContext && !runtimeContext.meta.tombstone) {
+    await documents.delete({ id: runtimeContext.id })
+  }
+  await deleteTimelinePresetConfigs(documents, timelineId)
+  await tombstoneExtensionStorageScope(documents, { kind: 'timeline', timelineId })
+  const timelineScope = resolveTimelineOperationScope(dataTx.database, timelineId)
+  hardDeleteNarrativeTimelineRows(dataTx.database, timelineId)
+  hardDeleteAgentSessionRows(dataTx.database, sessionsToPurge)
+  dataTx.recordOperations([{ store: 'narrative', kind: 'delete', entityId: timelineId, entityType: 'narrative.timeline', scope: timelineScope }])
 }
 
 function computeExpiresAt(deletedAt: string): string {
@@ -316,30 +383,7 @@ async function purgeSingleEntity(
     await ctx.dataEngine.transact(
       narrativeWriteContext(requestContext, 'application.trash.purgeTimeline'),
       async dataTx => documentParticipant.participateTransaction(dataTx, async documents => {
-        ctx.swipes.transaction(dataTx).deleteTimeline(entityId)
-        if (ctx.agents) {
-          const agentsTx = ctx.agents.transaction(dataTx)
-          if (agentsTx.getSession(entityId)) agentsTx.deleteSession({ agentSessionId: entityId })
-          let page
-          do {
-            page = agentsTx.listSessions({ timelineId: entityId, limit: 100 })
-            for (const session of page.sessions) {
-              agentsTx.deleteSession({ agentSessionId: session.id })
-              deletedSessionIds.add(session.id)
-              await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: session.id })
-            }
-          } while (page.nextCursor)
-        }
-        await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: entityId })
-        if (scope) ctx.states.transaction(dataTx).tombstoneScope({ scopeId: scope.id })
-        const runtimeContext = await documents.get(timelineRuntimeContextId(entityId))
-        if (runtimeContext && !runtimeContext.meta.tombstone) {
-          await documents.delete({ id: runtimeContext.id})
-        }
-        await deleteTimelinePresetConfigs(documents, entityId)
-        await tombstoneExtensionStorageScope(documents, { kind: 'timeline', timelineId: entityId })
-        hardDeleteNarrativeTimelineRows(dataTx.database, entityId)
-        dataTx.recordOperations([{ store: 'narrative', kind: 'delete', entityId, entityType: 'narrative.timeline' }])
+        await purgeTimelineDataInTransaction(ctx, dataTx, documents, entityId, scope?.id, deletedSessionIds)
       }, { allowEmpty: true }),
     )
     forgetDeletedSessionSummaries(ctx.agents, deletedSessionIds)

@@ -9,7 +9,7 @@ export const messages = {
   "renderer.flow.codeCommitted": "코드는 반영되었지만 후속 단계가 완료되지 않았습니다.",
   "renderer.flow.codeNotCommitted": "코드가 아직 반영되지 않았습니다.",
   "renderer.flow.commitUnknown": "코드 반영 상태를 알 수 없습니다. 설치 상태와 복구 기록을 확인하세요.",
-  "renderer.flow.manualGuide": "이 기록과 디렉터리를 보존하고 패키지 버전, 백업 및 현재 설치 상태를 확인한 다음 관리자가 확장 복구 지침에 따라 수동으로 처리해야 합니다. 여기서는 코드나 권한을 자동 복구하지 않습니다.",
+  "renderer.flow.manualGuide": "이 기록과 폴더를 보존한 채 패키지 버전과 백업을 확인하고, 복구 안내에 따라 수동으로 처리하세요.",
   "renderer.flow.recoveryTitle": "수동 처리가 필요한 확장 복구 기록",
   "renderer.flow.refresh": "새로고침",
   "renderer.flow.loading": "복구 기록을 불러오는 중…",

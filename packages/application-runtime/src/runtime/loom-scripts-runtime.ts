@@ -21,7 +21,7 @@ import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { listDocuments, readDocument, toVersioned, writeDocument } from '../foundation/document-store.js'
 import { executeBlobDocumentMutation, executeDocumentMutation } from '../foundation/mutation.js'
 import { parseLoomScriptSource } from '../scripts/loom-script-codec.js'
-import { readLoomScriptInstallation, readLoomScriptRevision, resolveLoomScriptRendererMounts } from '../scripts/loom-script-resolution.js'
+import { readLoomScript, readLoomScriptInstallation, resolveLoomScriptRendererMounts } from '../scripts/loom-script-resolution.js'
 import { narrativeWriteContext, requireDocumentParticipant, requireNarratives } from './context.js'
 import type {
   LoomScriptArtifact,
@@ -92,8 +92,6 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
 
     updateLoomScript: async (input: {
       scriptDocumentId: string
-      /** @deprecated */
-      expectedVersion?: number
       fileName: string
       source: string
     }, requestContext?: RuntimeRequestContext) => {
@@ -127,43 +125,45 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
               updatedAt: timestamp,
             },
           })
-          if (document.content.runtime === 'declarative') {
-            const mounts = (await listDocuments<LoomScriptMountContent>(documents, applicationDocumentTypes.loomScriptMount))
-              .filter(mount => mount.content.scriptDocumentId === document.id && mount.content.pinnedDocumentVersion === undefined)
-              .sort((left, right) => (left.content.target.kind === 'user' ? 0 : 1) - (right.content.target.kind === 'user' ? 0 : 1))
-            for (const mount of mounts) {
-              const prunedSettings = pruneLoomScriptSettings(document.content.settings ?? [], mount.content.settings ?? {})
-              const adoptedSettings = await adoptSettings(documents, mount.content, document.content, prunedSettings)
-              const prunedUsages = pruneLoomScriptMountUsages(
-                document.content,
-                adoptedSettings,
-                mount.content.ruleUsage,
-                mount.content.rendererUsage,
-              )
-              const settingsChanged = JSON.stringify(prunedSettings) !== JSON.stringify(mount.content.settings ?? {})
-              const usageChanged = JSON.stringify(prunedUsages.ruleUsage ?? {}) !== JSON.stringify(mount.content.ruleUsage ?? {})
-                || JSON.stringify(prunedUsages.rendererUsage ?? {}) !== JSON.stringify(mount.content.rendererUsage ?? {})
-              if (!mount.content.enabled && !settingsChanged && !usageChanged) continue
-              const nextContent: LoomScriptMountContent = {
-                ...mount.content,
-                settings: prunedSettings,
-                ...(prunedUsages.ruleUsage ? { ruleUsage: prunedUsages.ruleUsage } : {}),
-                ...(prunedUsages.rendererUsage ? { rendererUsage: prunedUsages.rendererUsage } : {}),
-                ...(mount.content.enabled ? {
-                  adoptedDocumentVersion: document.version,
-                  adoptedSettings,
-                  runtimeRevision: mount.content.runtimeRevision + 1,
-                } : {}),
-                updatedAt: timestamp,
-              }
-              if (!prunedUsages.ruleUsage) delete nextContent.ruleUsage
-              if (!prunedUsages.rendererUsage) delete nextContent.rendererUsage
-              await writeDocument<LoomScriptMountContent>(documents, {
-                id: mount.id,
-                type: applicationDocumentTypes.loomScriptMount,
-                content: nextContent,
-              })
+          const mounts = (await listDocuments<LoomScriptMountContent>(documents, applicationDocumentTypes.loomScriptMount))
+            .filter(mount => mount.content.scriptDocumentId === document.id)
+            .sort((left, right) => (left.content.target.kind === 'user' ? 0 : 1) - (right.content.target.kind === 'user' ? 0 : 1))
+          for (const mount of mounts) {
+            const shouldAdopt = mount.content.enabled && (
+              document.content.runtime === 'declarative'
+              || canAutoAdoptRuntimeScript(document.content, mount.content.grantedCapabilities)
+            )
+            const prunedSettings = pruneLoomScriptSettings(document.content.settings ?? [], mount.content.settings ?? {})
+            const previewSettings = await adoptSettings(documents, mount.content, document.content, prunedSettings)
+            const prunedUsages = pruneLoomScriptMountUsages(
+              document.content,
+              previewSettings,
+              mount.content.ruleUsage,
+              mount.content.rendererUsage,
+            )
+            const settingsChanged = JSON.stringify(prunedSettings) !== JSON.stringify(mount.content.settings ?? {})
+            const usageChanged = JSON.stringify(prunedUsages.ruleUsage ?? {}) !== JSON.stringify(mount.content.ruleUsage ?? {})
+              || JSON.stringify(prunedUsages.rendererUsage ?? {}) !== JSON.stringify(mount.content.rendererUsage ?? {})
+            if (!shouldAdopt && !settingsChanged && !usageChanged) continue
+            const nextContent: LoomScriptMountContent = {
+              ...mount.content,
+              settings: prunedSettings,
+              ...(prunedUsages.ruleUsage ? { ruleUsage: prunedUsages.ruleUsage } : {}),
+              ...(prunedUsages.rendererUsage ? { rendererUsage: prunedUsages.rendererUsage } : {}),
+              ...(shouldAdopt ? {
+                adoptedSourceDigest: document.content.sourceDigest,
+                adoptedSettings: previewSettings,
+                runtimeRevision: mount.content.runtimeRevision + 1,
+              } : {}),
+              updatedAt: timestamp,
             }
+            if (!prunedUsages.ruleUsage) delete nextContent.ruleUsage
+            if (!prunedUsages.rendererUsage) delete nextContent.rendererUsage
+            await writeDocument<LoomScriptMountContent>(documents, {
+              id: mount.id,
+              type: applicationDocumentTypes.loomScriptMount,
+              content: nextContent,
+            })
           }
           return toVersioned(document)
         },
@@ -171,7 +171,7 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
       return { script: result.value, mutation: result.mutation }
     },
 
-    deleteLoomScript: async (input: { scriptDocumentId: string; /** @deprecated */ expectedVersion?: number }, requestContext?: RuntimeRequestContext) => {
+    deleteLoomScript: async (input: { scriptDocumentId: string }, requestContext?: RuntimeRequestContext) => {
       const result = await executeDocumentMutation(ctx.documents, requestContext, 'application.deleteLoomScript', async documents => {
         const script = await readDocument<LoomScriptContent>(documents, input.scriptDocumentId, applicationDocumentTypes.loomScript)
         await documents.delete({ id: script.id })
@@ -254,7 +254,7 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
     createLoomScriptMount: async (input: CreateLoomScriptMountInput, requestContext?: RuntimeRequestContext) => {
       const result = await executeDocumentMutation(ctx.documents, requestContext, 'application.createLoomScriptMount', async documents => {
         const script = await readDocument<LoomScriptContent>(documents, input.scriptDocumentId, applicationDocumentTypes.loomScript)
-        if (script.content.owner.kind === 'extension' && input.pinnedDocumentVersion !== undefined) throw new Error('Installed Loom Scripts follow package updates and cannot pin an old revision')
+        if (!script) throw new Error(`Loom Script unavailable: ${input.scriptDocumentId}`)
         const existingMounts = await listDocuments<LoomScriptMountContent>(documents, applicationDocumentTypes.loomScriptMount)
         if (existingMounts.some(mount => mount.content.scriptDocumentId === input.scriptDocumentId && sameOwner(mount.content.target, input.target))) {
           throw new Error('This script already has an adoption in this scope')
@@ -268,7 +268,6 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
             scriptDocumentId: input.scriptDocumentId,
             enabled: false,
             orderIndex: input.orderIndex,
-            ...(input.pinnedDocumentVersion !== undefined ? { pinnedDocumentVersion: input.pinnedDocumentVersion } : {}),
             grantedCapabilities: [],
             settings: {},
             runtimeRevision: 0,
@@ -287,24 +286,17 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
       const result = await executeDocumentMutation(ctx.documents, requestContext, 'application.updateLoomScriptMount', async documents => {
         const existing = await readDocument<LoomScriptMountContent>(documents, input.mountId, applicationDocumentTypes.loomScriptMount)
         const script = await readDocument<LoomScriptContent>(documents, existing.content.scriptDocumentId, applicationDocumentTypes.loomScript)
-        if (script.content.owner.kind === 'extension' && input.pinnedDocumentVersion !== undefined) throw new Error('Installed Loom Scripts follow package updates and cannot pin an old revision')
-        const adoptedVersion = existing.content.enabled
-          ? existing.content.adoptedDocumentVersion!
-          : input.pinnedDocumentVersion ?? existing.content.pinnedDocumentVersion ?? script.version
-        const adopted = await readLoomScriptRevision(documents, script.id, adoptedVersion)
-        if (!adopted) throw new Error(`Loom Script revision unavailable: ${script.id}@${adoptedVersion}`)
-        // Allow grants for the saved replacement while retaining the running revision's permissions.
-        const requested = new Set([...script.content.requestedCapabilities, ...adopted.content.requestedCapabilities, ...existing.content.grantedCapabilities])
+        const adopted = await readLoomScript(documents, script.id)
+        if (!adopted) throw new Error(`Loom Script unavailable: ${script.id}`)
+        const requested = new Set([...script.content.requestedCapabilities, ...existing.content.grantedCapabilities])
         if (new Set(input.grantedCapabilities).size !== input.grantedCapabilities.length
           || input.grantedCapabilities.some(capability => !requested.has(capability))) {
           throw new Error('Loom Script Mount grants must be unique requested capabilities')
         }
-        const configured = await readLoomScriptRevision(documents, script.id, input.pinnedDocumentVersion ?? existing.content.pinnedDocumentVersion ?? script.version)
-        if (!configured) throw new Error(`Loom Script revision unavailable: ${script.id}@${input.pinnedDocumentVersion}`)
-        if (input.settings !== undefined) resolveLoomScriptSettings(configured.content.settings ?? [], input.settings)
+        if (input.settings !== undefined) resolveLoomScriptSettings(adopted.content.settings ?? [], input.settings)
         if (input.ruleUsage !== undefined) {
           textRuleUsagesSchema.parse(input.ruleUsage)
-          const defaults = existing.content.enabled ? existing.content.adoptedSettings! : resolveLoomScriptSettings(adopted.content.settings ?? [], {})
+          const defaults = resolveScriptRuleSettings(adopted.content, existing.content)
           for (const [id, usage] of Object.entries(input.ruleUsage)) {
             const contribution = adopted.content.contributions.find(item => item.kind === 'text-transform' && item.id === id)
             if (!contribution || contribution.kind !== 'text-transform') throw new Error(`Unknown text rule: ${id}`)
@@ -334,9 +326,8 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
           content: {
             ...existing.content,
             enabled: input.enabled,
-            ...(input.enabled ? { adoptedDocumentVersion: adoptedVersion } : {}),
+            ...(input.enabled ? { adoptedSourceDigest: existing.content.enabled ? (existing.content.adoptedSourceDigest ?? adopted.content.sourceDigest) : adopted.content.sourceDigest } : {}),
             orderIndex: input.orderIndex,
-            ...(input.pinnedDocumentVersion !== undefined ? { pinnedDocumentVersion: input.pinnedDocumentVersion } : {}),
             grantedCapabilities: [...input.grantedCapabilities],
             settings: structuredClone(settings),
             ...(input.ruleUsage !== undefined ? { ruleUsage: structuredClone(input.ruleUsage) } : {}),
@@ -351,15 +342,14 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
       return { mount: result.value, mutation: result.mutation }
     },
 
-    refreshLoomScriptMount: async (input: { mountId: string; /** @deprecated */ expectedVersion?: number }, requestContext?: RuntimeRequestContext) => {
+    refreshLoomScriptMount: async (input: { mountId: string }, requestContext?: RuntimeRequestContext) => {
       const result = await executeDocumentMutation(ctx.documents, requestContext, 'application.refreshLoomScriptMount', async documents => {
         const existing = await readDocument<LoomScriptMountContent>(documents, input.mountId, applicationDocumentTypes.loomScriptMount)
         if (!existing.content.enabled) throw new Error('Enable the script before refreshing its running instance')
         const script = await readDocument<LoomScriptContent>(documents, existing.content.scriptDocumentId, applicationDocumentTypes.loomScript)
         if (script.content.owner.kind === 'extension') await readLoomScriptInstallation(documents, script.content.owner)
-        const adoptedVersion = existing.content.pinnedDocumentVersion ?? script.version
-        const adopted = await readLoomScriptRevision(documents, script.id, adoptedVersion)
-        if (!adopted) throw new Error(`Loom Script revision unavailable: ${script.id}@${adoptedVersion}`)
+        const adopted = await readLoomScript(documents, script.id)
+        if (!adopted) throw new Error(`Loom Script unavailable: ${script.id}`)
         assertRuntimeTrust(adopted.content, existing.content.grantedCapabilities)
         const prunedSettings = pruneLoomScriptSettings(adopted.content.settings ?? [], existing.content.settings ?? {})
         const adoptedSettings = await adoptSettings(documents, existing.content, adopted.content, prunedSettings)
@@ -374,7 +364,7 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
           settings: prunedSettings,
           ...(prunedUsages.ruleUsage ? { ruleUsage: prunedUsages.ruleUsage } : {}),
           ...(prunedUsages.rendererUsage ? { rendererUsage: prunedUsages.rendererUsage } : {}),
-          adoptedDocumentVersion: adoptedVersion,
+          adoptedSourceDigest: adopted.content.sourceDigest,
           adoptedSettings,
           runtimeRevision: existing.content.runtimeRevision + 1,
           updatedAt: ctx.now(),
@@ -391,7 +381,7 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
       return { mount: result.value, mutation: result.mutation }
     },
 
-    deleteLoomScriptMount: async (input: { mountId: string; /** @deprecated */ expectedVersion?: number }, requestContext?: RuntimeRequestContext) => {
+    deleteLoomScriptMount: async (input: { mountId: string }, requestContext?: RuntimeRequestContext) => {
       const result = await executeDocumentMutation(ctx.documents, requestContext, 'application.deleteLoomScriptMount', async documents => {
         const existing = await readDocument<LoomScriptMountContent>(documents, input.mountId, applicationDocumentTypes.loomScriptMount)
         await documents.delete({ id: existing.id })
@@ -412,12 +402,12 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
 
     getLoomScriptSettings: async (input: { mountId: string }) => {
       const mount = await readDocument<LoomScriptMountContent>(ctx.documents, input.mountId, applicationDocumentTypes.loomScriptMount)
-      const script = await readLoomScriptRevision(ctx.documents, mount.content.scriptDocumentId, mount.content.pinnedDocumentVersion)
-      if (!script) throw new Error(`Loom Script revision unavailable: ${mount.content.scriptDocumentId}`)
-      const adopted = await readLoomScriptRevision(ctx.documents, mount.content.scriptDocumentId, mount.content.enabled ? mount.content.adoptedDocumentVersion! : mount.content.pinnedDocumentVersion)
-      if (!adopted) throw new Error('Adopted Script revision unavailable')
+      const script = await readLoomScript(ctx.documents, mount.content.scriptDocumentId)
+      if (!script) throw new Error(`Loom Script unavailable: ${mount.content.scriptDocumentId}`)
+      const adopted = script
+      const ruleSettings = resolveScriptRuleSettings(adopted.content, mount.content)
       const ruleDefaults = adopted.content.contributions.flatMap(contribution => contribution.kind === 'text-transform'
-        ? [{ id: contribution.id, rule: resolveTextTransformContributionRule(contribution, mount.content.enabled ? mount.content.adoptedSettings! : resolveLoomScriptSettings(adopted.content.settings ?? [], {})) }] : [])
+        ? [{ id: contribution.id, rule: resolveTextTransformContributionRule(contribution, ruleSettings) }] : [])
       const saved = structuredClone(mount.content.settings ?? {})
       let effective: LoomScriptSettings | undefined
       let validationError: string | undefined
@@ -431,7 +421,8 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
         definitions: structuredClone(script.content.settings ?? []), saved,
         adopted: structuredClone(mount.content.enabled ? mount.content.adoptedSettings! : mount.content.adoptedSettings ?? {}),
         inherited, effective, validationError, documentVersion: script.version,
-        adoptedDocumentVersion: mount.content.adoptedDocumentVersion,
+        sourceDigest: script.content.sourceDigest,
+        adoptedSourceDigest: mount.content.adoptedSourceDigest,
       }
     },
 
@@ -454,7 +445,6 @@ export function createLoomScriptsRuntimeMethods(ctx: LoomScriptsRuntimeContext) 
         cardId,
         currentTargets: [
           { kind: 'user' },
-          ...(input?.workspaceId ? [{ kind: 'workspace' as const, workspaceId: input.workspaceId }] : []),
           ...(input?.presetId ? [{ kind: 'preset' as const, presetId: input.presetId }] : []),
           ...(cardId ? [{ kind: 'card' as const, cardId }] : []),
         ],
@@ -468,6 +458,27 @@ export function assertRuntimeTrust(script: LoomScriptContent, grants: readonly s
   if (script.runtime !== 'declarative' && script.runtime !== 'client-sandbox' && !independentDeclarations && !grants.includes(`runtime.${script.runtime}`)) {
     throw new Error(`Explicit trust is required for ${script.runtime} ${script.runtime === 'client-worker' ? 'browser worker' : 'in-process'} code`)
   }
+}
+
+function canAutoAdoptRuntimeScript(script: LoomScriptContent, grants: readonly string[]): boolean {
+  // Direct author save auto-adopts only when runtime trust and requested capabilities remain covered by existing grants.
+  if (!script.requestedCapabilities.every(capability => grants.includes(capability))) return false
+  try {
+    assertRuntimeTrust(script, grants)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function resolveScriptRuleSettings(script: LoomScriptContent, mount: LoomScriptMountContent): LoomScriptSettings {
+  if (mount.enabled && mount.adoptedSettings !== undefined && mount.adoptedSourceDigest === script.sourceDigest) {
+    return mount.adoptedSettings
+  }
+  const preserved = mount.enabled && mount.adoptedSettings
+    ? pruneLoomScriptSettings(script.settings ?? [], mount.adoptedSettings)
+    : {}
+  return resolveLoomScriptSettings(script.settings ?? [], preserved)
 }
 
 function sameOwner(left: LoomScriptOwner | LoomScriptMountTarget, right: LoomScriptOwner | LoomScriptMountTarget): boolean {

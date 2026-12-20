@@ -25,6 +25,9 @@
       "@loom-studio/application-runtime/data": [
         "../packages/application-runtime/src/data/index.ts"
       ],
+      "@loom-studio/authoring-cli": [
+        "../packages/authoring-cli/src/index.ts"
+      ],
       "@loom-studio/extension-sdk": [
         "../packages/extension-sdk/src/index.ts"
       ],
