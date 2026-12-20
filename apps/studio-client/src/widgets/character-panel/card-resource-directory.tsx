@@ -12,7 +12,6 @@ import { TokenSnapshotControl, TokenSnapshotSummary } from '../../features/promp
 import { useResourceTokenSnapshot } from '../../features/prompt-resources/model/use-resource-token-snapshot.js'
 import { LoomScriptSourceFields } from '../../features/loom-scripts/ui/loom-script-source-fields.js'
 import { MacroEntryDetail } from '../../features/state-variables/ui/macro-entry-detail.js'
-import { objectToYaml, yamlToObject } from '../../features/state-variables/model/state-variable-editor.js'
 import { ExtensionSettingsForm } from '../../features/extension-renderers/ui/extension-settings-form.js'
 import type { LongTextEditorMode } from '../../shared/ui/long-text-editor/long-text-editor-model.js'
 import { cardMediaUrl, useCardMediaRevision } from '../../shared/lib/card-media.js'

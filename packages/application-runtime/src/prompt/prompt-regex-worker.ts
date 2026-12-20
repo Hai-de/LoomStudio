@@ -8,7 +8,7 @@ export type PromptRegexWorkerInput = {
 const input = workerData as PromptRegexWorkerInput
 const results: Array<[string, boolean]> = []
 for (const entry of input.patterns) {
-  let matched = false
+  let matched: boolean
   try {
     matched = new RegExp(entry.pattern, entry.caseSensitive ? '' : 'i').test(input.text)
   } catch {
