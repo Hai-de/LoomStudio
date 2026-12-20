@@ -1,8 +1,8 @@
 .dialogBody {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: min(520px, 100%);
+  gap: 18px;
+  width: min(500px, 100%);
   min-width: 0;
 }
 
@@ -12,24 +12,24 @@
   gap: 12px;
   padding: 12px 14px;
   border-radius: var(--loom-radius-control, 8px);
-  background: rgba(234, 179, 8, 0.1);
-  border: 1px solid rgba(234, 179, 8, 0.25);
+  background: color-mix(in srgb, var(--loom-color-warning, #eab308) 9%, transparent);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.6;
 
   p {
     margin: 0;
-    color: var(--loom-color-text-muted, #cbd5e1);
+    color: var(--loom-color-text-muted);
 
     strong {
-      color: var(--loom-color-text, #f8fafc);
+      color: var(--loom-color-text);
+      font-weight: 600;
     }
   }
 }
 
 .warningIcon {
   flex-shrink: 0;
-  color: #eab308;
+  color: var(--loom-color-warning, #eab308);
   margin-top: 2px;
 }
 
@@ -42,7 +42,7 @@
 .sectionTitle {
   font-size: 12px;
   font-weight: 600;
-  color: var(--loom-color-text-subtle, #94a3b8);
+  color: var(--loom-color-text-subtle);
   margin: 0;
 }
 
@@ -57,11 +57,10 @@
 .moduleCard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--loom-radius-control, 6px);
-  background: var(--loom-color-surface-subtle, rgba(255, 255, 255, 0.03));
-  border: 1px solid var(--loom-color-divider, rgba(255, 255, 255, 0.08));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--loom-radius-control, 8px);
+  background: var(--loom-color-surface-subtle);
 }
 
 .moduleHeader {
@@ -74,7 +73,7 @@
 .moduleName {
   font-weight: 600;
   font-size: 13px;
-  color: var(--loom-color-text, #f1f5f9);
+  color: var(--loom-color-text);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -82,12 +81,10 @@
 
 .runtimeBadge {
   font-size: 11px;
-  font-family: monospace;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--loom-color-surface-emphasis, rgba(255, 255, 255, 0.08));
-  color: var(--loom-color-text-muted, #cbd5e1);
-  border: 1px solid var(--loom-color-divider, rgba(255, 255, 255, 0.1));
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--loom-color-surface-emphasis, rgba(255, 255, 255, 0.06));
+  color: var(--loom-color-text-muted);
 }
 
 .capabilitiesList {
@@ -99,19 +96,25 @@
 .capabilityBadge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: rgba(99, 102, 241, 0.12);
-  color: #a5b4fc;
-  border: 1px solid rgba(99, 102, 241, 0.25);
-  font-family: monospace;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--loom-color-accent) 14%, transparent);
+  color: var(--loom-color-accent);
 }
 
 .noCapabilities {
   font-size: 12px;
-  color: var(--loom-color-text-subtle, #94a3b8);
-  font-style: italic;
+  color: var(--loom-color-text-subtle);
   margin: 0;
+}
+
+.confirmBtn {
+  background: var(--loom-color-accent);
+  color: var(--loom-color-on-accent, #14151a);
+  font-weight: 600;
+
+  &:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--loom-color-accent) 88%, #ffffff);
+  }
 }

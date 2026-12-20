@@ -11,6 +11,8 @@ import {
   type AiGatewayCapabilityRegistry,
   type AiGatewayInvocationContext,
   type AiGatewayInvokeResult,
+  type FakeDebugController,
+  type FakeDebugMetadata,
   type ProfiledAiGateway,
   type ProviderAdapterRegistry,
   type AiGatewayEvent,
@@ -79,6 +81,7 @@ export type AiGatewayLogEvent =
       providerCallId?: string
       finishReason?: string
       usage?: TokenUsage
+      debug?: FakeDebugMetadata
       correlationId?: string
       callId?: string
       parentCallId?: string
@@ -101,6 +104,7 @@ export type AiGatewayLogEvent =
       firstOutputMs?: number
       durationMs: number
       error: unknown
+      debug?: FakeDebugMetadata
       correlationId?: string
       callId?: string
       parentCallId?: string
@@ -115,6 +119,7 @@ export type UnifiedAiGatewayOptions = {
   documents: DocumentStore
   secrets?: SecretStore
   fallback?: AiGateway
+  fakeDebug?: FakeDebugController
   resolveProxyUrl?: () => string | undefined
   providerAdapters?: ProviderAdapterRegistry
   aiCapabilities?: AiGatewayCapabilityRegistry
@@ -178,6 +183,7 @@ export function createProviderLoggerGatewayHook(logger: Logger): AiGatewayLogHoo
               ...(event.usage.outputTokens === undefined ? {} : { outputTokens: event.usage.outputTokens }),
             },
           } : {}),
+          ...(event.debug ? { debug: event.debug } : {}),
           durationMs: event.durationMs,
         },
         ...logContext,
@@ -193,6 +199,7 @@ export function createProviderLoggerGatewayHook(logger: Logger): AiGatewayLogHoo
         durationMs: event.durationMs,
         outcome: event.phase,
         ...failure,
+        ...(event.debug ? { debug: event.debug } : {}),
         ...(event.firstOutputMs === undefined ? {} : { firstOutputMs: event.firstOutputMs }),
       },
       ...logContext,
@@ -459,8 +466,18 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
           }
         : undefined
 
+      let fakeDebugMeta: FakeDebugMetadata | undefined
       try {
         let result: GatewayChatResult
+        const dispatchFake = async (): Promise<GatewayChatResult> => {
+          const executed = await invokeFakeChat(
+            { ...input, ...(trackedOnEvent ? { onEvent: trackedOnEvent } : {}) },
+            options.fakeDebug,
+            timelineId,
+          )
+          fakeDebugMeta = executed.debug
+          return executed.result
+        }
         if (!input.model) {
           result = await fallback.invokeChat({
             ...input,
@@ -490,7 +507,7 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
                 credential: secret.values,
                 fetch: proxiedFetch,
               })
-              if (resolved.provider.kind === 'fake') return await invokeFakeChat(input)
+              if (resolved.provider.kind === 'fake') return await dispatchFake()
               const sanitizedMessages = sanitizeChatMessages(input.request.messages)
               const actualProvider = resolved.provider
               const providerKind = actualProvider.kind
@@ -537,7 +554,7 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
           } else {
             const resolved = providerAdapters.resolve(providerExtensionId, { config: providerProfile.content.config })
             if (resolved.provider.kind !== 'fake') throw new Error('Provider credential is not configured')
-            result = await invokeFakeChat(input)
+            result = await dispatchFake()
           }
         }
 
@@ -545,12 +562,14 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
         options.observations?.capture(() => options.observations!.patch(observationId, {
           status: 'completed',
           durationMs,
+          ...(fakeDebugMeta ? { debug: fakeDebugMeta } : {}),
           request: {
             phase: 'completed',
             usage: result.usage,
             finishReason: result.finishReason,
             providerCallId: result.providerCallId,
             firstOutputMs,
+            ...(fakeDebugMeta ? { debug: fakeDebugMeta } : {}),
             response: {
               message: result.message,
               reasoning: result.reasoning,
@@ -572,6 +591,7 @@ export function createUnifiedAiGateway(options: UnifiedAiGatewayOptions): Unifie
           ...(result.providerCallId ? { providerCallId: result.providerCallId } : {}),
           ...(result.finishReason ? { finishReason: result.finishReason } : {}),
           ...(result.usage ? { usage: result.usage } : {}),
+          ...(fakeDebugMeta ? { debug: fakeDebugMeta } : {}),
           ...(input.context?.correlationId ? { correlationId: input.context.correlationId } : {}),
           ...(input.context?.callId ? { callId: input.context.callId } : {}),
           ...(input.context?.parentCallId ? { parentCallId: input.context.parentCallId } : {}),
@@ -631,9 +651,9 @@ export function createDocumentBackedProfiledAiGateway(options: {
   }
 }
 
-export function createFakeAiGateway(): AiGateway {
+export function createFakeAiGateway(fakeDebug?: FakeDebugController): AiGateway {
   return {
-    invokeChat: input => invokeFakeChat(input),
+    invokeChat: async input => (await invokeFakeChat(input, fakeDebug, resolveChatTimelineId(input))).result,
   }
 }
 
@@ -642,6 +662,7 @@ export function createDocumentBackedAiGateway(options: {
   documents: DocumentStore
   secrets?: SecretStore
   fallback?: AiGateway
+  fakeDebug?: FakeDebugController
   resolveProxyUrl?: () => string | undefined
   providerAdapters?: ProviderAdapterRegistry
   statistics?: StatisticsStore
@@ -740,21 +761,41 @@ function readDurationMs(startedAt: number): number {
 
 async function invokeFakeChat(
   input: Parameters<AiGateway['invokeChat']>[0],
-) {
+  fakeDebug?: FakeDebugController,
+  timelineId?: string,
+): Promise<{ result: GatewayChatResult; debug?: FakeDebugMetadata }> {
+  if (fakeDebug) {
+    const executed = await fakeDebug.executeChat({
+      runId: input.runId,
+      sessionId: input.sessionId,
+      timelineId,
+      modelId: input.model?.modelId,
+      messages: input.request.messages,
+      tools: input.request.tools,
+      delivery: input.delivery,
+      onEvent: input.onEvent,
+      abortSignal: input.abortSignal,
+    })
+    if (executed) {
+      return { result: executed.result, debug: executed.debug }
+    }
+  }
   const providerCallId = createId('provider-call')
   const { completion, text } = createOfficialFakeChatCompletion({
     id: providerCallId,
     messages: input.request.messages,
   })
   return {
-    provider: 'fake',
-    model: input.model?.modelId ?? officialFakeModelId,
-    message: { role: 'assistant' as const, content: text },
-    text,
-    finishReason: 'stop' as const,
-    usage: { inputTokens: 0, outputTokens: 0 },
-    providerCallId,
-    raw: completion,
+    result: {
+      provider: 'fake',
+      model: input.model?.modelId ?? officialFakeModelId,
+      message: { role: 'assistant' as const, content: text },
+      text,
+      finishReason: 'stop' as const,
+      usage: { inputTokens: 0, outputTokens: 0 },
+      providerCallId,
+      raw: completion,
+    },
   }
 }
 

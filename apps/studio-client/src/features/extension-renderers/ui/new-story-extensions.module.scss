@@ -40,7 +40,30 @@
 .field textarea { resize: vertical; }
 .list { list-style: none; padding: 0; margin: 0; }
 .choiceRow { padding: 12px 0; border-bottom: 1px solid var(--loom-color-divider); }
-.choiceRow > label { width: 100%; align-items: flex-start; }
+.choiceRowInner { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.choiceRowInner > label { flex: 1; min-width: 0; align-items: flex-start; }
+.inlineActionBtn {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--loom-radius-control, 6px);
+  background: var(--loom-color-accent);
+  color: var(--loom-color-on-accent, #14151a);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+
+  &:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
 .identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .identity small,
 .hint { color: var(--loom-color-text-muted); font-size: 12px; line-height: 1.6; }

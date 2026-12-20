@@ -26,7 +26,7 @@ export const officialAppendNarrativeTool: ToolDefinition = {
 
 export const officialAppendNarrativeRegistration: ToolRuntimeRegistration = {
   toolId: officialAppendNarrativeTool.id,
-  execute: async ({ invocation, scope, signal }) => {
+  execute: async ({ invocation, scope }) => {
     if (!scope?.narrative) {
       throw new Error('Narrative access is not available in this Agent turn')
     }
@@ -35,27 +35,6 @@ export const officialAppendNarrativeRegistration: ToolRuntimeRegistration = {
       : ''
     if (!content) {
       throw new Error('Narrative content cannot be empty')
-    }
-    if (scope.approveMutation) {
-      const decision = await scope.approveMutation({
-        action: 'create',
-        kind: 'narrative',
-        path: '/narrative/append.md',
-        before: '',
-        after: content,
-      }, signal)
-      if (decision.decision !== 'allow') {
-        return {
-          invocationId: invocation.id,
-          toolId: invocation.toolId,
-          status: 'denied',
-          content: [],
-          error: {
-            code: 'tool.approval_denied',
-            message: decision.reason ?? 'Narrative append was denied by approval policy.',
-          },
-        }
-      }
     }
     const result = await scope.narrative.appendNode({ content })
     return {

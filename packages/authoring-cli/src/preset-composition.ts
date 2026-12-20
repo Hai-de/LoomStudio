@@ -17,10 +17,12 @@ export function projectPresetComposition(nodes: AuthoringNode[], writeEntry: (no
     const properties = structuredClone(rest)
     const capabilities = { ...properties.capabilities }
     let attrs = attr('id', id) + attr('name', label)
-    for (const key of ['enabled', 'category', 'meta'] as const) {
-      if (properties[key] !== undefined) attrs += attr(key, String(properties[key]))
-      delete properties[key]
-    }
+    if (properties.enabled === false) attrs += attr('enabled', 'false')
+    delete properties.enabled
+    if (properties.category !== undefined && properties.category !== 'preset') attrs += attr('category', String(properties.category))
+    delete properties.category
+    if (properties.meta !== undefined && !(kind === 'virtual' && properties.meta === 'preset.virtual')) attrs += attr('meta', String(properties.meta))
+    delete properties.meta
     if (kind === 'message') {
       const role = capabilities.roleHint ?? 'system'
       attrs += attr('role', String(role))
@@ -92,9 +94,9 @@ export function restorePresetComposition(text: string, metadata: Metadata, readE
       if (attrs.enabled !== undefined && attrs.enabled !== 'true' && attrs.enabled !== 'false') fail('enabled must be true or false', line)
       usedMetadata.add(attrs.id!)
       node = { ...properties,
-        ...(attrs.enabled !== undefined ? { enabled: attrs.enabled === 'true' } : {}),
-        ...(attrs.category !== undefined ? { category: attrs.category } : {}),
-        ...(attrs.meta !== undefined ? { meta: attrs.meta } : {}), id: attrs.id!, label: attrs.name!, kind: tag === 'Message' ? 'message' : tag === 'Group' ? 'folder' : 'virtual',
+        enabled: attrs.enabled === undefined ? true : attrs.enabled === 'true',
+        category: attrs.category ?? 'preset',
+        ...(attrs.meta !== undefined ? { meta: attrs.meta } : (tag === 'Slot' ? { meta: 'preset.virtual' } : {})), id: attrs.id!, label: attrs.name!, kind: tag === 'Message' ? 'message' : tag === 'Group' ? 'folder' : 'virtual',
         ...(Object.keys(capabilities).length || tag === 'Message' || attrs.anchor !== undefined ? { capabilities: { ...capabilities,
           ...(tag === 'Message' ? { roleHint: attrs.role! } : {}), ...(attrs.anchor !== undefined ? { targetAnchorId: attrs.anchor } : {}) } } : {}),
       } as AuthoringNode

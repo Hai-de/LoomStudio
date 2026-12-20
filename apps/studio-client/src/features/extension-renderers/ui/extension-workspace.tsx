@@ -789,118 +789,232 @@ export function ExtensionWorkspace(props: {
 
               </section>
             )})}
-            {view === 'packages' && props.embeddedPackageCard ? (
-              <section className={styles.characterSummary} key={props.embeddedPackageCard.id}>
-                <h3 className={styles.cardHeading}><UserIdentity name={props.embeddedPackageCard.name} avatarUrl={cardMediaUrl(props.embeddedPackageCard.id, 'avatar', props.embeddedPackageCard.media?.avatarAssetId, props.embeddedPackageCard.version, props.embeddedPackageCard.updatedAt ?? String(props.embeddedPackageCard.version))} /></h3>
-                <div className={styles.characterStory}>
-                  <p className={styles.storySummary}>{storyId ? props.timelineParticipation.timeline?.title || props.t('participation.timeline') : props.t('timelineQuick.opening')}</p>
-                  {storyId && <button type="button" className={styles.storyEntry} aria-current={storyDetails ? 'page' : undefined} onClick={() => { setStoryDetails(true); setMobilePane('detail') }}>
-                    <span>{props.t('renderer.workspace.storyExtensions')}</span>
-                    <small>{storyCount !== undefined ? props.t('renderer.workspace.storyEnabledCount', { count: storyCount }) : storyCountError ? props.t('renderer.workspace.storyReadFailed') : props.t('renderer.workspace.storyReading')}</small>
-                  </button>}
-                </div>
-                {(props.embeddedPackageCard.extensionPackages ?? []).map(archive => {
-                  const card = props.embeddedPackageCard!
-                  const installed = props.installations.find(item => item.packageId === archive.packageId && item.target.kind === 'card' && item.target.cardId === card.id)
-                  return (
-                  <div className={styles.embeddedPackage} key={archive.packageId}>
-                    <span>{archive.packageId}<small>{archive.version}</small></span>
-                    <button
-                      type="button"
-                      title={props.t('renderer.installCardPackage')}
-                      aria-label={props.t('renderer.installCardPackage')}
-                      disabled={Boolean(busyKey)}
-                      onClick={() => {
-                        const card = props.embeddedPackageCard!
-                        void run(`${card.id}/${archive.packageId}/import`, async () => {
-                          await props.onInstallCardPackage({ cardId: card.id, expectedCardVersion: card.version, packageId: archive.packageId })
-                          notify.success(props.t('renderer.installed'))
-                        })
-                      }}
-                    ><PackagePlus aria-hidden="true" size={16} /></button>
-                    {installed ? <>
-                      <button
-                        type="button" disabled={Boolean(busyKey)}
-                        title={props.t('renderer.updateCardPackage')} aria-label={props.t('renderer.updateCardPackage')}
-                        onClick={() => {
-                          const input = { cardId: card.id, packageId: archive.packageId, expectedCardVersion: card.version,
-                            packageVersion: archive.version, expectedInstallationVersion: installed.version }
-                          setResourceUpdate({ title: archive.packageId, fromVersion: installed.packageVersion,
-                            input: { ...input, target: { kind: 'card', cardId: card.id } },
-                            apply: (fingerprint: string, keepPromptResourceIds: string[]) => props.onUpdateCardPackage({ ...input, expectedPreviewFingerprint: fingerprint, keepPromptResourceIds }) })
-                        }}
-                      ><RefreshCw aria-hidden="true" size={16} /></button>
-                      <button
-                        type="button" disabled={Boolean(busyKey)}
-                        title={props.t('renderer.removeCardResources')} aria-label={props.t('renderer.removeCardResources')}
-                        onClick={() => {
-                          void (async () => {
-                            if (!await confirm({ title: props.t('renderer.removeCardResources'), message: props.t('renderer.removeCardResourcesConfirm', { name: archive.packageId }), danger: true })) return
-                            void run(`${card.id}/${archive.packageId}/remove`, async () => {
-                              await props.onRemoveCardResources({
-                                cardId: card.id, packageId: archive.packageId, expectedInstallationVersion: installed.version,
-                              })
-                              notify.success(props.t('renderer.resourcesRemoved'))
-                            })
-                          })()
-                        }}
-                      ><PackageMinus aria-hidden="true" size={16} /></button>
-                    </> : null}
-                    <button
-                      type="button"
-                      title={props.t('renderer.detachPackage')}
-                      aria-label={props.t('renderer.detachPackage')}
-                      disabled={Boolean(busyKey)}
-                      onClick={() => {
-                        void (async () => {
-                          const card = props.embeddedPackageCard!
-                          if (!await confirm({ title: props.t('renderer.detachPackage'), message: props.t('renderer.detachPackageConfirm', { name: archive.packageId }), danger: true })) return
-                          void run(`${card.id}/${archive.packageId}/detach`, async () => {
-                            await props.onDetachPackage(card.id, card.version, archive.packageId)
-                            notify.success(props.t('notify.success.deleted'))
-                          })
-                        })()
-                      }}
-                    ><Trash2 aria-hidden="true" size={16} /></button>
+            {view === 'packages' && props.embeddedPackageCard ? (() => {
+              const card = props.embeddedPackageCard
+              const embeddedArchives = card.extensionPackages ?? []
+              const installedCardPkgs = props.cardPackages.filter(
+                item => item.target?.kind === 'card' && item.target.cardId === card.id,
+              )
+              const mergedIds = Array.from(new Set([
+                ...embeddedArchives.map(item => item.packageId),
+                ...installedCardPkgs.map(item => item.packageId),
+              ]))
+              return (
+                <section className={styles.characterSummary} key={card.id}>
+                  <h3 className={styles.cardHeading}>
+                    <UserIdentity
+                      name={card.name}
+                      avatarUrl={cardMediaUrl(card.id, 'avatar', card.media?.avatarAssetId, card.version, card.updatedAt ?? String(card.version))}
+                    />
+                  </h3>
+                  <div className={styles.characterStory}>
+                    <p className={styles.storySummary}>{storyId ? props.timelineParticipation.timeline?.title || props.t('participation.timeline') : props.t('timelineQuick.opening')}</p>
+                    {storyId && <button type="button" className={styles.storyEntry} aria-current={storyDetails ? 'page' : undefined} onClick={() => { setStoryDetails(true); setMobilePane('detail') }}>
+                      <span>{props.t('renderer.workspace.storyExtensions')}</span>
+                      <small>{storyCount !== undefined ? props.t('renderer.workspace.storyEnabledCount', { count: storyCount }) : storyCountError ? props.t('renderer.workspace.storyReadFailed') : props.t('renderer.workspace.storyReading')}</small>
+                    </button>}
                   </div>
-                )})}
-                {!props.embeddedPackageCard.extensionPackages?.length ? <p className={styles.summaryEmpty}><Package size={14} aria-hidden="true" /><span>{props.t('renderer.noEmbeddedPackages')}</span></p> : null}
-              </section>
-            ) : null}
-            {props.cardPackages.length > 0 ? (
-              <details className={styles.embeddedPackages} open>
-                <summary>{props.t('renderer.cardInstallations')}</summary>
-                {(view === 'packages' ? props.cardPackages : []).filter(item => item.target?.kind === 'card' && item.target.cardId === props.embeddedPackageCard?.id).map(extensionPackage => {
-                  const target = extensionPackage.target
-                  if (target?.kind !== 'card') return null
-                  const installed = props.installations.find(item => item.packageId === extensionPackage.packageId
-                    && item.target.kind === 'card' && item.target.cardId === target.cardId)
-                  return (
-                    <section className={styles.treePackage} key={`${target.cardId}/${extensionPackage.packageId}`}>
-                      <div className={styles.embeddedPackage}>
-                        <span>{extensionPackage.displayName}<small>{extensionPackage.version}</small></span>
-                        <button type="button" disabled={Boolean(busyKey) || !installed} title={props.t('renderer.uninstall')} aria-label={props.t('renderer.uninstall')}
-                          onClick={() => {
-                            void (async () => {
-                              if (!installed || !await confirm({ title: props.t('renderer.uninstall'), message: props.t('renderer.uninstallCardConfirm', { name: extensionPackage.displayName }), danger: true })) return
-                              void run(`${target.cardId}/${extensionPackage.packageId}/uninstall`, async () => {
-                                await props.onUninstallCardPackage({
-                                  cardId: target.cardId, packageId: extensionPackage.packageId, expectedInstallationVersion: installed.version,
-                                })
-                                notify.success(props.t('renderer.uninstalled'))
-                              })
-                            })()
-                          }}><Trash2 aria-hidden="true" size={16} /></button>
-                      </div>
-                      <button className={styles.packageItem} type="button" onClick={() => select({ kind: 'card-package', packageId: extensionPackage.packageId, cardId: target.cardId })}>
-                        <Package aria-hidden="true" />{props.t('renderer.packageDetails')}
-                      </button>
-
-                    </section>
-                  )
-                })}
-              </details>
-            ) : null}
+                  {mergedIds.length > 0 ? (
+                    <div className={styles.cardExtensionList}>
+                      <div className={styles.cardSectionLabel}>角色卡扩展</div>
+                      {mergedIds.map(packageId => {
+                        const archive = embeddedArchives.find(item => item.packageId === packageId)
+                        const cardPkg = installedCardPkgs.find(item => item.packageId === packageId)
+                        const installed = props.installations.find(
+                          item => item.packageId === packageId && item.target.kind === 'card' && item.target.cardId === card.id,
+                        )
+                        const displayName = cardPkg?.displayName ?? archive?.packageId ?? packageId
+                        const displayVersion = cardPkg?.version ?? archive?.version ?? ''
+                        const hasUpdate = Boolean(archive && installed && archive.version !== installed.packageVersion)
+                        const isEnabled = Boolean(cardPkg && cardPkg.modules.length > 0 && cardPkg.modules.every(module => module.desired.enabled))
+                        const isSelected = Boolean(
+                          !storyDetails
+                          && cardTargetSelection
+                          && cardTargetSelection.cardId === card.id
+                          && cardTargetSelection.packageId === packageId,
+                        )
+                        return (
+                          <div
+                            key={packageId}
+                            className={styles.packageItemRow}
+                            data-selected={isSelected ? 'true' : undefined}
+                            data-muted={cardPkg && cardPkg.modules.length > 0 && !isEnabled ? 'true' : undefined}
+                          >
+                            <button
+                              type="button"
+                              className={styles.packageItem}
+                              aria-current={isSelected ? 'page' : undefined}
+                              disabled={!cardPkg}
+                              onClick={() => {
+                                if (cardPkg) select({ kind: 'card-package', packageId, cardId: card.id })
+                              }}
+                            >
+                              <ExtensionIcon iconUrl={cardPkg?.iconUrl} size={28} />
+                              <span>
+                                <strong>{displayName}</strong>
+                                <small>
+                                  {displayVersion ? `v${displayVersion}` : packageId}
+                                  {!cardPkg ? ' · 未安装' : null}
+                                  {hasUpdate && archive ? (
+                                    <span className={styles.updateBadge} title={props.t('renderer.workspace.canUpdateTo', { version: archive.version })}>
+                                      ↑ v{archive.version}
+                                    </span>
+                                  ) : null}
+                                </small>
+                              </span>
+                            </button>
+                            <div className={styles.cardExtensionActions}>
+                              {!cardPkg && archive ? (
+                                <button
+                                  type="button"
+                                  className={styles.inlineInstallBtn}
+                                  disabled={Boolean(busyKey)}
+                                  onClick={() => {
+                                    void run(`${card.id}/${archive.packageId}/import`, async () => {
+                                      await props.onInstallCardPackage({ cardId: card.id, expectedCardVersion: card.version, packageId: archive.packageId })
+                                      notify.success(props.t('renderer.installed'))
+                                    })
+                                  }}
+                                >
+                                  安装
+                                </button>
+                              ) : cardPkg && cardPkg.modules.length > 0 ? (
+                                <button
+                                  type="button"
+                                  className={styles.packageToggle}
+                                  title={props.t(isEnabled ? 'renderer.disablePackage' : 'renderer.enablePackage')}
+                                  aria-label={props.t(isEnabled ? 'renderer.disablePackage' : 'renderer.enablePackage')}
+                                  aria-pressed={isEnabled}
+                                  disabled={Boolean(busyKey) || !cardPkg.available}
+                                  onClick={event => {
+                                    event.stopPropagation()
+                                    void togglePackage(cardPkg)
+                                  }}
+                                >
+                                  {isEnabled ? <ToggleRight aria-hidden="true" /> : <ToggleLeft aria-hidden="true" />}
+                                </button>
+                              ) : null}
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <button
+                                    type="button"
+                                    className={styles.cardMoreBtn}
+                                    disabled={Boolean(busyKey)}
+                                    title={props.t('renderer.moreActions')}
+                                    aria-label={props.t('renderer.moreActions')}
+                                    onClick={event => event.stopPropagation()}
+                                  >
+                                    <MoreHorizontal aria-hidden="true" size={14} />
+                                  </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" sideOffset={4}>
+                                  {archive && installed ? (
+                                    <DropdownMenuItem
+                                      icon={<RefreshCw />}
+                                      onSelect={() => {
+                                        const input = {
+                                          cardId: card.id,
+                                          packageId: archive.packageId,
+                                          expectedCardVersion: card.version,
+                                          packageVersion: archive.version,
+                                          expectedInstallationVersion: installed.version,
+                                        }
+                                        setResourceUpdate({
+                                          title: displayName,
+                                          fromVersion: installed.packageVersion,
+                                          input: { ...input, target: { kind: 'card', cardId: card.id } },
+                                          apply: (fingerprint: string, keepPromptResourceIds: string[]) => props.onUpdateCardPackage({
+                                            ...input,
+                                            expectedPreviewFingerprint: fingerprint,
+                                            keepPromptResourceIds,
+                                          }),
+                                        })
+                                      }}
+                                    >
+                                      {hasUpdate ? `更新到 v${archive.version}` : props.t('renderer.updateCardPackage')}
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  {archive && cardPkg ? (
+                                    <DropdownMenuItem
+                                      icon={<PackagePlus />}
+                                      onSelect={() => {
+                                        void run(`${card.id}/${archive.packageId}/import`, async () => {
+                                          await props.onInstallCardPackage({ cardId: card.id, expectedCardVersion: card.version, packageId: archive.packageId })
+                                          notify.success(props.t('renderer.installed'))
+                                        })
+                                      }}
+                                    >
+                                      {props.t('renderer.installCardPackage')}
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  {archive && installed ? (
+                                    <DropdownMenuItem
+                                      icon={<PackageMinus />}
+                                      onSelect={() => {
+                                        void (async () => {
+                                          if (!await confirm({ title: props.t('renderer.removeCardResources'), message: props.t('renderer.removeCardResourcesConfirm', { name: displayName }), danger: true })) return
+                                          void run(`${card.id}/${archive.packageId}/remove`, async () => {
+                                            await props.onRemoveCardResources({
+                                              cardId: card.id, packageId: archive.packageId, expectedInstallationVersion: installed.version,
+                                            })
+                                            notify.success(props.t('renderer.resourcesRemoved'))
+                                          })
+                                        })()
+                                      }}
+                                    >
+                                      {props.t('renderer.removeCardResources')}
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  {installed ? (
+                                    <>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem
+                                        icon={<Trash2 />}
+                                        onSelect={() => {
+                                          void (async () => {
+                                            if (!await confirm({ title: props.t('renderer.uninstall'), message: props.t('renderer.uninstallCardConfirm', { name: displayName }), danger: true })) return
+                                            void run(`${card.id}/${packageId}/uninstall`, async () => {
+                                              await props.onUninstallCardPackage({
+                                                cardId: card.id, packageId, expectedInstallationVersion: installed.version,
+                                              })
+                                              notify.success(props.t('renderer.uninstalled'))
+                                            })
+                                          })()
+                                        }}
+                                      >
+                                        {props.t('renderer.uninstall')}
+                                      </DropdownMenuItem>
+                                    </>
+                                  ) : null}
+                                  {archive ? (
+                                    <DropdownMenuItem
+                                      icon={<Trash2 />}
+                                      onSelect={() => {
+                                        void (async () => {
+                                          if (!await confirm({ title: props.t('renderer.detachPackage'), message: props.t('renderer.detachPackageConfirm', { name: displayName }), danger: true })) return
+                                          void run(`${card.id}/${archive.packageId}/detach`, async () => {
+                                            await props.onDetachPackage(card.id, card.version, archive.packageId)
+                                            notify.success(props.t('notify.success.deleted'))
+                                          })
+                                        })()
+                                      }}
+                                    >
+                                      {props.t('renderer.detachPackage')}
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className={styles.summaryEmpty}><Package size={14} aria-hidden="true" /><span>{props.t('renderer.noEmbeddedPackages')}</span></p>
+                  )}
+                </section>
+              )
+            })() : null}
             </div>
           </nav>
         )}
@@ -921,23 +1035,55 @@ export function ExtensionWorkspace(props: {
             cardPackage && cardModule ? <ModuleDetail busyKey={busyKey} clientSummaries={clientSummaries}
               extensionPackage={cardPackage} module={cardModule} t={props.t} /> : <p className={styles.empty}>{props.t('renderer.moduleUnavailable')}</p>
 
-          ) : cardPackageSelection && cardPackage ? (
-            <>
-              <header className={styles.packageHeader}><h3>{cardPackage.displayName}</h3><code>{cardPackage.packageId}@{cardPackage.version}</code>
-                <Button disabled={Boolean(busyKey) || !cardPackage.available || !cardPackage.modules.length} onClick={() => void togglePackage(cardPackage)}>
-                  {props.t(cardPackage.modules.every(module => module.desired.enabled) ? 'renderer.disablePackage' : 'renderer.enablePackage')}
-                </Button>
-              </header>
-              <ExtensionPackageTabs key={`${cardPackage.target?.kind === 'card' ? cardPackage.target.cardId : ''}:${cardPackage.packageId}`} t={props.t}
-                resources={resourcePanel(cardPackage)} settings={settingsPanel(cardPackage)} overview={<>
-                  {cardPackage.description ? <p>{cardPackage.description}</p> : null}
-                  <PackageControls extensionPackage={cardPackage} clientSummaries={clientSummaries} busy={Boolean(busyKey)}
-                    onGrant={(module, grants) => run(`${cardPackage.packageId}/${module.moduleId}/grant`, () => props.onEnable(cardPackage.packageId, module.moduleId, grants, cardPackage.target))}
-                    onToggle={togglePackage} t={props.t} />
-                  <ModuleNavigation extensionPackage={cardPackage} select={select} t={props.t} />
-                </>} />
-            </>
-          ) : <>
+          ) : cardPackageSelection && cardPackage ? (() => {
+            const cardPkgEnabled = cardPackage.modules.length > 0 && cardPackage.modules.every(module => module.desired.enabled)
+            return (
+              <>
+                <header className={styles.packageHeader}>
+                  <div className={styles.packageTitleRow}>
+                    {cardPackage.modules.length > 0 ? (
+                      <button
+                        type="button"
+                        className={`${styles.powerBtn} ${cardPkgEnabled ? styles.powerBtnActive : styles.powerBtnInactive}`}
+                        title={props.t(cardPkgEnabled ? 'renderer.disablePackage' : 'renderer.enablePackage')}
+                        aria-label={props.t(cardPkgEnabled ? 'renderer.disablePackage' : 'renderer.enablePackage')}
+                        aria-pressed={cardPkgEnabled}
+                        disabled={Boolean(busyKey) || !cardPackage.available}
+                        onClick={() => void togglePackage(cardPackage)}
+                      >
+                        <Power size={18} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                    <div className={styles.packageTitleInfo}>
+                      <div className={styles.packageTitleHeading}>
+                        <h3>{cardPackage.displayName}</h3>
+                        <span className={cardPackage.available ? styles.statusBadgeAvailable : styles.statusBadgeUnavailable}>
+                          {cardPackage.available ? props.t('renderer.available') : props.t('renderer.unavailable')}
+                        </span>
+                      </div>
+                      <small className={styles.packageVersionLine}>v{cardPackage.version} · 角色卡扩展</small>
+                    </div>
+                  </div>
+                </header>
+                <ExtensionPackageTabs key={`${cardPackage.target?.kind === 'card' ? cardPackage.target.cardId : ''}:${cardPackage.packageId}`} t={props.t}
+                  resources={resourcePanel(cardPackage)} settings={settingsPanel(cardPackage)} overview={<>
+                    {cardPackage.description ? <p>{cardPackage.description}</p> : null}
+                    <PackageControls extensionPackage={cardPackage} clientSummaries={clientSummaries} busy={Boolean(busyKey)}
+                      onGrant={(module, grants) => run(`${cardPackage.packageId}/${module.moduleId}/grant`, () => props.onEnable(cardPackage.packageId, module.moduleId, grants, cardPackage.target))}
+                      onToggle={togglePackage} t={props.t} />
+                    <details className={styles.developerDetails}>
+                      <summary>{props.t('renderer.developerDetails')}</summary>
+                      <div className={styles.developerDetailsBody}>
+                        <div className={styles.developerMeta}>
+                          <code>{cardPackage.packageId}@{cardPackage.version}</code>
+                        </div>
+                        <ModuleNavigation extensionPackage={cardPackage} select={select} t={props.t} />
+                      </div>
+                    </details>
+                  </>} />
+              </>
+            )
+          })() : <>
           {selected && selectedItem?.kind === 'package' ? (
             <>
               {(() => {

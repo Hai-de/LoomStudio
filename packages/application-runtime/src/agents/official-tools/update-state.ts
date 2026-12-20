@@ -6,7 +6,7 @@ export const officialUpdateStateTool: ToolDefinition = {
   id: 'official/update_state',
   owner: { namespace: 'official' },
   name: 'update_state',
-  description: 'Update state variables in the active narrative timeline (or global scope). You can pass dictionaries like { set: { "affection": 30 }, increment: { "gold": -3 }, push: { "inventory": "rusty_key" } }, or structured operations. No file paths or revision IDs required.',
+  description: 'Update state variables in the active narrative timeline (or global scope) using shorthand maps (set, increment, push, remove) or structured operations.',
   input: {
     kind: 'structured',
     schema: {
@@ -14,7 +14,7 @@ export const officialUpdateStateTool: ToolDefinition = {
       properties: {
         set: {
           type: 'object',
-          description: 'Key-value map of properties to set using dot-notation (e.g. {"entities.characters.alice.components.vitals.hp": 90}).',
+          description: 'Key-value map of properties to set using dot-notation (e.g. {"player.hp": 90}).',
         },
         increment: {
           type: 'object',
@@ -32,23 +32,23 @@ export const officialUpdateStateTool: ToolDefinition = {
         operations: {
           type: 'array',
           items: { type: 'object' },
-          description: 'Optional structured operations array with op ("set"|"increment"|"push"|"remove") and key (e.g. "entities.characters.alice.components.vitals.hp").',
+          description: 'Optional structured operations array with op ("set"|"increment"|"push"|"remove") and key (e.g. "player.hp").',
         },
         scope: {
           type: 'string',
           enum: ['timeline', 'global'],
-          description: 'Optional scope. Defaults to active narrative turn.',
+          description: 'Optional scope. Defaults to the active narrative timeline.',
         },
         target: {
           type: 'object',
-          description: 'Advanced target object. Optional.',
+          description: 'Optional explicit target ({ scope: "global" } or { scope: "timeline", timelineId, branchId }).',
         },
         expectedRevisionId: {
           type: 'string',
           description: 'Optional revision ID for concurrency checks. Omit to apply to the latest state automatically.',
         },
       },
-      additionalProperties: true,
+      additionalProperties: false,
     } satisfies JsonObject,
   },
   prompt: { provider: { order: 40 } },
@@ -69,13 +69,20 @@ export const officialUpdateStateRegistration: ToolRuntimeRegistration = {
     }
 
     if (scope.approveMutation) {
+      let before = ''
+      try {
+        const current = await scope.state.read(target)
+        before = JSON.stringify(current.value, null, 2)
+      } catch {
+        before = ''
+      }
       const decision = await scope.approveMutation({
         action: 'patch',
         kind: 'state',
         path: target.scope === 'global' ? '/state/global' : '/state/timeline',
         target,
-        before: '',
-        after: JSON.stringify(normalizedOperations),
+        before,
+        after: JSON.stringify(normalizedOperations, null, 2),
       }, signal)
       if (decision.decision !== 'allow') {
         return {
@@ -117,7 +124,6 @@ export const officialUpdateStateRegistration: ToolRuntimeRegistration = {
           target,
           revisionId: result.revisionId,
           modifiedProperties: modifiedKeys,
-          modifiedPaths: normalizedOperations.map(operation => String(operation.path ?? '')),
         },
       }],
     }

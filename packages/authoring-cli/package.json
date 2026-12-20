@@ -1,8 +1,21 @@
 {
   "name": "@loom-studio/authoring-cli",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "private": false,
+  "description": "LoomStudio creator and Coding Agent authoring CLI (init, lint, inspect, preview, test, debug, dev, pack, unpack)",
+  "license": "MIT",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "files": [
+    "dist",
+    "templates",
+    "README.md"
+  ],
   "bin": {
     "loom-author": "./dist/cli.js"
   },
@@ -14,12 +27,20 @@
   },
   "scripts": {
     "build": "tsc -b",
+    "build:standalone": "node scripts/bundle-standalone.mjs",
+    "prepack": "pnpm run build && pnpm run build:standalone",
     "lint": "oxlint ."
   },
   "dependencies": {
-    "@loom-studio/kernel": "workspace:*",
-    "@loom-studio/shared": "workspace:*",
+    "fflate": "^0.8.3",
+    "gpt-tokenizer": "^4.0.0",
     "saxes": "6.0.0",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@loom-studio/application-runtime": "workspace:*",
+    "@loom-studio/kernel": "workspace:*",
+    "@loom-studio/shared": "workspace:*"
   }
 }

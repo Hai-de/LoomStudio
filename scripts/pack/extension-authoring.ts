@@ -4,7 +4,11 @@ import { parseExtensionManifest } from '../../packages/kernel/src/extension-host
 import { authoringResourceSchema } from '../../packages/shared/src/resource-authoring-contracts.js'
 import { isPromptResourceArtifact, normalizeCardBundleArtifact } from '../../packages/application-runtime/src/cards/card-bundle-codec.js'
 import type { CardBundleArtifact } from '../../packages/application-runtime/src/cards/card-bundle-types.js'
-import { compilePromptResourceArtifact, loadResourceAuthoring } from '../../packages/authoring-cli/src/index.js'
+import {
+  compilePromptResourceArtifact,
+  loadResourceAuthoring,
+  serializePresetContributionMounts,
+} from '../../packages/authoring-cli/src/index.js'
 import { encodeUnifiedCardPackageZip, readCardMediaType } from '../../apps/studio-server/src/codecs/unified-package-v3.js'
 import { defaultCardPng } from '../../apps/studio-server/src/codecs/card-png.js'
 import { exportExtensionPackageZip } from '../../packages/kernel/src/extension-manager/extension-package-installer.js'
@@ -64,13 +68,13 @@ export async function buildExtensionAuthoring(input: ExtensionAuthoringBuildInpu
       // Offline builds validate the portable declaration; the Server validates the selected installation and actual file.
       packagePath(icon.path)
     }
-    const { loreMounts, toolMounts } = resource
+    const { loreMounts, toolMounts } = serializePresetContributionMounts(resource)
     const artifact = compilePromptResourceArtifact(resource)
     if (!isPromptResourceArtifact(artifact)) throw new Error(`Invalid generated Prompt Resource: ${item.contributionId}`)
     generated.set(packagePath(contribution.source), JSON.stringify(artifact, null, 2) + '\n')
-    contribution.loreMounts = (loreMounts ?? []).map((reference, orderIndex) => ({ reference, orderIndex }))
+    contribution.loreMounts = loreMounts ?? []
     contribution.toolMounts = toolMounts ?? []
-    for (const mount of toolMounts ?? []) {
+    for (const mount of contribution.toolMounts) {
       const reference = mount.reference
       if (reference?.kind === 'package' && !manifest.contributes?.agentTools?.some(tool => tool.id === reference.contributionId)) {
         throw new Error(`Missing package Tool contribution: ${reference.contributionId}`)
@@ -79,7 +83,8 @@ export async function buildExtensionAuthoring(input: ExtensionAuthoringBuildInpu
         throw new Error(`Tool dependency is not declared: ${reference.packageId}`)
       }
     }
-    for (const reference of loreMounts ?? []) {
+    for (const mount of contribution.loreMounts) {
+      const reference = mount.reference
       if (reference.kind === 'package' && !contributions.some(value => value.id === reference.contributionId && value.resourceKind === 'lore')) throw new Error(`Missing package Lore contribution: ${reference.contributionId}`)
     }
   }

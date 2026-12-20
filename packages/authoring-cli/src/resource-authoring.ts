@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { parseDocument, stringify } from 'yaml'
 import { authoringNodeSchema, authoringResourceSchema, type AuthoringNode, type AuthoringResource } from '@loom-studio/shared'
 
+import { ValidationCliError } from './errors.js'
 import { projectPresetComposition, restorePresetComposition } from './preset-composition.js'
 import {
   MACROS_MANIFEST_PATH,
@@ -17,7 +18,7 @@ const maximumFiles = 10_000
 const roles = ['system', 'user', 'assistant']
 type ObjectValue = Record<string, unknown>
 
-function fail(path: string, message: string): never { throw new Error(`${path}: ${message}`) }
+function fail(path: string, message: string): never { throw new ValidationCliError(`${path}: ${message}`, 'authoring.validation_error') }
 function object(value: unknown, path: string): ObjectValue {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(path, 'Expected a YAML object')
   return value as ObjectValue
@@ -55,6 +56,92 @@ function nodeMetadata(node: AuthoringNode): ObjectValue {
   return metadata
 }
 
+const FLAT_LORE_KEYS = new Set(['anchor', 'trigger', 'keywords', 'secondary', 'secondaryLogic', 'matchMode', 'caseSensitive', 'conditions'])
+
+function flattenEntryHeader(header: ObjectValue): ObjectValue {
+  const out: ObjectValue = { ...header }
+  if (out.enabled === true) delete out.enabled
+  const caps = out.capabilities
+  if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return out
+  const remainingCaps: ObjectValue = { ...(caps as ObjectValue) }
+  if (typeof remainingCaps.targetAnchorId === 'string') {
+    out.anchor = remainingCaps.targetAnchorId
+    delete remainingCaps.targetAnchorId
+  }
+  const activation = remainingCaps.activation
+  if (activation && typeof activation === 'object' && !Array.isArray(activation)) {
+    const act = activation as Record<string, unknown>
+    if (act.kind === 'always') {
+      delete remainingCaps.activation
+    } else if (act.kind === 'manual') {
+      out.trigger = 'manual'
+      delete remainingCaps.activation
+    } else if (act.kind === 'keyword') {
+      out.trigger = 'keyword'
+      if (Array.isArray(act.keywords)) out.keywords = act.keywords
+      if (Array.isArray(act.secondaryKeywords) && act.secondaryKeywords.length > 0) out.secondary = act.secondaryKeywords
+      if (typeof act.secondaryLogic === 'string' && act.secondaryLogic !== 'and-any') out.secondaryLogic = act.secondaryLogic
+      if (typeof act.matchMode === 'string' && act.matchMode !== 'literal') out.matchMode = act.matchMode
+      if (act.caseSensitive === true) out.caseSensitive = true
+      delete remainingCaps.activation
+    } else if (act.kind === 'condition') {
+      out.trigger = 'condition'
+      if (Array.isArray(act.conditions)) out.conditions = act.conditions
+      delete remainingCaps.activation
+    }
+  }
+  if (Object.keys(remainingCaps).length > 0) out.capabilities = remainingCaps
+  else delete out.capabilities
+  return out
+}
+
+function foldFlatEntryHeader(raw: ObjectValue, path: string, resourceKind?: unknown): ObjectValue {
+  const hasFlat = Object.keys(raw).some(key => FLAT_LORE_KEYS.has(key))
+  const out: ObjectValue = { ...raw }
+  if (resourceKind === 'lore' && out.enabled === undefined) {
+    out.enabled = true
+  }
+  if (!hasFlat && resourceKind !== 'lore') return out
+  const caps: ObjectValue = out.capabilities && typeof out.capabilities === 'object' && !Array.isArray(out.capabilities)
+    ? { ...(out.capabilities as ObjectValue) }
+    : {}
+  if (typeof out.anchor === 'string') {
+    if ('targetAnchorId' in caps) fail(path, 'Cannot specify both flat "anchor" and "capabilities.targetAnchorId"')
+    caps.targetAnchorId = out.anchor
+    delete out.anchor
+  }
+  const trigger = typeof out.trigger === 'string'
+    ? out.trigger
+    : (out.keywords !== undefined ? 'keyword' : out.conditions !== undefined ? 'condition' : undefined)
+  if (trigger !== undefined) {
+    if ('activation' in caps) fail(path, 'Cannot specify both flat trigger/keywords and "capabilities.activation"')
+    if (trigger === 'always') {
+      caps.activation = { kind: 'always' }
+    } else if (trigger === 'manual') {
+      caps.activation = { kind: 'manual' }
+    } else if (trigger === 'keyword') {
+      const keywords = Array.isArray(out.keywords) ? out.keywords.map(String) : []
+      const activation: ObjectValue = { kind: 'keyword', keywords }
+      if (Array.isArray(out.secondary) && out.secondary.length > 0) activation.secondaryKeywords = out.secondary.map(String)
+      if (typeof out.secondaryLogic === 'string') activation.secondaryLogic = out.secondaryLogic
+      if (typeof out.matchMode === 'string') activation.matchMode = out.matchMode
+      if (typeof out.caseSensitive === 'boolean') activation.caseSensitive = out.caseSensitive
+      caps.activation = activation
+    } else if (trigger === 'condition') {
+      caps.activation = { kind: 'condition', conditions: Array.isArray(out.conditions) ? out.conditions : [] }
+    } else {
+      fail(path, `Unsupported flat trigger: ${trigger}`)
+    }
+    for (const key of ['trigger', 'keywords', 'secondary', 'secondaryLogic', 'matchMode', 'caseSensitive', 'conditions']) {
+      delete out[key]
+    }
+  } else if (resourceKind === 'lore' && !('activation' in caps)) {
+    caps.activation = { kind: 'always' }
+  }
+  if (Object.keys(caps).length > 0) out.capabilities = caps
+  return out
+}
+
 /** Project a domain snapshot to an editable directory, without creating another resource package. */
 export function projectResourceAuthoring(input: AuthoringResource): Map<string, Uint8Array> {
   const resource = authoringResourceSchema.parse(input)
@@ -83,7 +170,8 @@ export function projectResourceAuthoring(input: AuthoringResource): Map<string, 
       const metadata = nodeMetadata(node)
       if (node.kind === 'entry') {
         const { body: _body, ...header } = metadata
-        put(`${prefix}.md`, `---\n${stringify(header)}---\n${node.body ?? ''}`)
+        const projectedHeader = resource.resourceKind === 'lore' ? flattenEntryHeader(header) : header
+        put(`${prefix}.md`, `---\n${stringify(projectedHeader)}---\n${node.body ?? ''}`)
       } else if (node.kind === 'virtual') {
         put(`${prefix}.anchor.yaml`, stringify(metadata))
       } else if (node.kind === 'folder' || node.kind === 'message') {
@@ -184,7 +272,7 @@ export function restoreResourceAuthoring(input: ReadonlyMap<string, Uint8Array>)
         const text = readText(files, path)
         const frontmatter = /^---\r?\n([\s\S]*?)^---\r?\n/m.exec(text)
         if (!frontmatter || frontmatter.index !== 0) fail(path, 'Expected YAML Frontmatter with a closing --- line')
-        const metadata = yaml(frontmatter[1], path)
+        const metadata = foldFlatEntryHeader(yaml(frontmatter[1], path), path, header.resourceKind)
         for (const key of ['kind', 'label', 'children', 'body']) if (key in metadata) fail(path, `${key} is determined by the file`)
         node = parseNode({ ...metadata, kind: 'entry', label: decodeLabel(name.slice(0, -3), path), body: text.slice(frontmatter[0].length) }, path)
       } else fail(path, 'Unsupported authoring file')
@@ -208,7 +296,7 @@ export function restoreResourceAuthoring(input: ReadonlyMap<string, Uint8Array>)
       const text = readText(files, path)
       const frontmatter = /^---\r?\n([\s\S]*?)^---\r?\n/m.exec(text)
       if (!frontmatter || frontmatter.index !== 0) fail(path, 'Expected YAML Frontmatter with a closing --- line')
-      const properties = yaml(frontmatter[1], path)
+      const properties = foldFlatEntryHeader(yaml(frontmatter[1], path), path, header.resourceKind)
       for (const key of ['kind', 'label', 'children', 'body']) if (key in properties) fail(path, `${key} is determined by the file`)
       return parseNode({ ...properties, kind: 'entry', label: decodeLabel(name[2], path), body: text.slice(frontmatter[0].length) }, path)
     })

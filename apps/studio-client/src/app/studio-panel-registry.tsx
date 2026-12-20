@@ -571,6 +571,7 @@ export function createStudioPanels(input: {
         defaultModel={state.defaultModel}
         onChangeDefaultModel={state.setDefaultModel}
         backupSettingsApi={state.api.settings}
+        developerBridgeSettingsApi={state.api.settings}
         onCreateBackup={async () => {
           try {
             const result = await state.api.dashboard.createBackup()

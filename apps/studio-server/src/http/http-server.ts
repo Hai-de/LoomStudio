@@ -22,9 +22,9 @@ export function createStudioHttpServer(options: {
   }
   cardPng?: {
     export(cardId: string): Promise<Uint8Array>
-    import(source: Uint8Array, session: ApplicationSession): Promise<unknown>
+    import(source: Uint8Array, session: ApplicationSession, options?: { replaceCardId?: string; replaceByArtifactId?: boolean }): Promise<unknown>
     exportBundle(cardId: string): Promise<Uint8Array>
-    importBundle(source: Uint8Array, session: ApplicationSession): Promise<unknown>
+    importBundle(source: Uint8Array, session: ApplicationSession, options?: { replaceCardId?: string; replaceByArtifactId?: boolean }): Promise<unknown>
     exportPolyglot(cardId: string): Promise<Uint8Array>
   }
   extensionIcons?: {
@@ -87,9 +87,14 @@ export function createStudioHttpServer(options: {
     }
 
     if (request.method === 'POST' && request.url === '/auth/session') {
-      if (!options.auth.bootstrap(request, response)) {
-        options.logger?.warn('Application session origin rejected', {
-          event: 'auth.origin_forbidden',
+      const result = options.auth.bootstrapRequest
+        ? options.auth.bootstrapRequest(request, response)
+        : (options.auth.bootstrap(request, response)
+          ? { ok: true as const }
+          : { ok: false as const, failure: { status: 403 as const, code: 'auth.origin_forbidden', message: 'Request origin is not allowed' } })
+      if (!result.ok) {
+        options.logger?.warn('Application session bootstrap rejected', {
+          event: result.failure.code,
           data: {
             origin: request.headers.origin ?? null,
             host: request.headers.host ?? null,
@@ -97,7 +102,7 @@ export function createStudioHttpServer(options: {
             userAgent: request.headers['user-agent'] ?? null,
           },
         })
-        writeJson(response, 403, { error: { code: 'auth.origin_forbidden', message: 'Request origin is not allowed' } })
+        writeJson(response, result.failure.status, { error: { code: result.failure.code, message: result.failure.message } })
       }
       return
     }
@@ -116,11 +121,19 @@ export function createStudioHttpServer(options: {
 
     if (options.clientDirectory && await serveClientFile(options.clientDirectory, request, response, signal)) return
 
-    const session = options.auth.authenticate(request)
-    if (!session) {
-      writeJson(response, 401, { error: { code: 'auth.unauthorized', message: 'Application session required' } })
+    const authResult = options.auth.authenticateRequest
+      ? options.auth.authenticateRequest(request)
+      : (() => {
+        const legacySession = options.auth.authenticate(request)
+        return legacySession
+          ? { ok: true as const, session: legacySession }
+          : { ok: false as const, failure: { status: 401 as const, code: 'auth.unauthorized', message: 'Application session required' } }
+      })()
+    if (!authResult.ok) {
+      writeJson(response, authResult.failure.status, { error: { code: authResult.failure.code, message: authResult.failure.message } })
       return
     }
+    const session = authResult.session
     // Native clients and image/navigation requests may omit Origin; an explicit Origin must match.
     if (request.headers.origin !== undefined && !options.auth.hasAllowedOrigin(request)) {
       writeJson(response, 403, { error: { code: 'auth.origin_forbidden', message: 'Request origin is not allowed' } })
@@ -157,7 +170,8 @@ export function createStudioHttpServer(options: {
     }
 
     if (request.method === 'POST' && request.url === '/cards/import/loomcard' && options.cardPng) {
-      await handleCardFileImport(request, response, source => options.cardPng!.importBundle(source, session))
+      const importOptions = readCardImportOptions(request)
+      await handleCardFileImport(request, response, source => options.cardPng!.importBundle(source, session, importOptions))
       return
     }
 
@@ -321,6 +335,17 @@ async function handleCardFileImport(
   }
 }
 
+function readCardImportOptions(request: IncomingMessage): { replaceCardId?: string; replaceByArtifactId?: boolean } | undefined {
+  const replaceCardId = readOptionalHeader(request, 'x-loom-replace-card-id')
+  const dedupeRaw = readOptionalHeader(request, 'x-loom-dedupe-artifact')?.toLowerCase()
+  const replaceByArtifactId = dedupeRaw === '1' || dedupeRaw === 'true'
+  if (!replaceCardId && !replaceByArtifactId) return undefined
+  return {
+    ...(replaceCardId ? { replaceCardId } : {}),
+    ...(replaceByArtifactId ? { replaceByArtifactId: true } : {}),
+  }
+}
+
 async function handleCardPngImport(
   request: IncomingMessage,
   response: ServerResponse,
@@ -329,7 +354,7 @@ async function handleCardPngImport(
 ): Promise<void> {
   try {
     const source = await readBinaryRequestBody(request, maxCardPngBytes, 'Card PNG')
-    writeJson(response, 201, await cards.import(source, session))
+    writeJson(response, 201, await cards.import(source, session, readCardImportOptions(request)))
   } catch (error) {
     writeCardPngError(response, error)
   }

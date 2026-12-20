@@ -400,9 +400,9 @@ describe('bundled default preset', () => {
         'system', 'system', 'system', 'system', 'system', 'user', 'assistant', 'system', 'user',
       ])
       const contents = request.messages.map(message => message.content)
-      expect(contents[0]).toContain('清晰自然')
+      expect(contents[0]).toContain('语言自然流畅')
       expect(contents[1]).toContain('CONTENT_TOOL_DEFINITION')
-      expect(contents[2]).toContain('<lore>\n\nSTABLE_SETTING\n\n</lore>')
+      expect(contents[2]).toBe('STABLE_SETTING')
       expect(contents.slice(3)).toEqual([
         'NARRATIVE_PROJECTED', expect.stringContaining('共同工作记忆'), 'PREVIOUS_USER', 'SESSION_REPLY', 'DYNAMIC_SETTING', 'CURRENT_INPUT',
       ])
@@ -479,12 +479,12 @@ describe('bundled default preset', () => {
           })),
         },
       })
-      expect(result.messages.map(message => message.content).slice(2)).toEqual([
+      expect(result.messages.map(message => message.content).slice(1)).toEqual([
         '@memory.narrative', '@memory.session', '@runtime.state\n\n@memory.recalled\n\n@tools.dynamic',
         'LATEST_INPUT', '@prompt.tail\n\n@fresh.tail', '@runtime.workspace', '@runtime.notices',
       ])
       const empty = await composeAgentTurnPrompt({ preset, promptResources, contextResourceIds: [], agentMessages: [], userInput: 'LATEST_INPUT' })
-      expect(empty.messages).toHaveLength(3)
+      expect(empty.messages).toHaveLength(2)
     } finally {
       engine.close()
     }

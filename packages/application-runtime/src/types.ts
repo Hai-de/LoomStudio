@@ -1631,7 +1631,11 @@ export type UpdateAgentPresetInput = {
 
 export type ListAgentToolsResult = { tools: AgentToolEntry[] }
 
-export type ImportCardBundleInput = { newCardId?: string } & (
+export type ImportCardBundleInput = {
+  newCardId?: string
+  replaceCardId?: string
+  replaceByArtifactId?: boolean
+} & (
   {
     artifact: CardBundleArtifact
     source?: never
@@ -1647,6 +1651,7 @@ export type ImportCardBundleInput = { newCardId?: string } & (
 export type ImportCardBundleResult = {
   card: CardSourceContent & { id: string; version: number }
   importBundle: ImportBundleContent & { id: string; version: number }
+  replaced?: boolean
 }
 
 export type GetPromptResourceInput = {

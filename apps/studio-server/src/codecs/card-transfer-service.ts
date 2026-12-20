@@ -44,9 +44,19 @@ export function createCardTransferService({ applicationRuntime, assets, importCo
       background: await readCardMedia('background', artifact.card.media?.coverAssetId),
     }
   }
-  const importCardArchive = async (input: UnifiedCardPackageInput, clientId: string, newCardId?: string) => {
+  const importCardArchive = async (
+    input: UnifiedCardPackageInput,
+    clientId: string,
+    newCardId?: string,
+    options?: { replaceCardId?: string; replaceByArtifactId?: boolean },
+  ) => {
     input.artifact.card.media = await prepareUpdateMedia(input, clientId)
-    return applicationRuntime.importCardBundle({ artifact: input.artifact, newCardId }, { clientId })
+    return applicationRuntime.importCardBundle({
+      artifact: input.artifact,
+      newCardId,
+      ...(options?.replaceCardId ? { replaceCardId: options.replaceCardId } : {}),
+      ...(options?.replaceByArtifactId ? { replaceByArtifactId: true } : {}),
+    }, { clientId })
   }
   const prepareUpdateMedia = async (input: Pick<UnifiedCardPackageInput, 'avatar' | 'background'>, clientId: string) => {
     if (!assets) throw new Error('Assets unavailable')
@@ -64,16 +74,24 @@ export function createCardTransferService({ applicationRuntime, assets, importCo
     // immutable assets. Reclaim through the shared asset lifecycle, not by deleting blobs here.
     return { avatarAssetId, ...(coverAssetId ? { coverAssetId } : {}) }
   }
-  const importArchiveAndSave = async (input: UnifiedCardPackageInput, clientId: string) => {
-    return importCardArchive(input, clientId)
+  const importArchiveAndSave = async (
+    input: UnifiedCardPackageInput,
+    clientId: string,
+    options?: { replaceCardId?: string; replaceByArtifactId?: boolean },
+  ) => {
+    return importCardArchive(input, clientId, undefined, options)
   }
-  const importPng = async (source: Uint8Array, clientId: string) => {
+  const importPng = async (
+    source: Uint8Array,
+    clientId: string,
+    options?: { replaceCardId?: string; replaceByArtifactId?: boolean },
+  ) => {
     if (!assets) throw new Error('Assets unavailable')
 
     const unified = await inspectUnifiedPackageV3(source)
     if (unified) {
       if (unified.kind !== 'card') throw new Error('PNG package is not a Card package')
-      return await importArchiveAndSave(decodeUnifiedCardPackageV3(unified.files, unified.manifest), clientId)
+      return await importArchiveAndSave(decodeUnifiedCardPackageV3(unified.files, unified.manifest), clientId, options)
     }
     const converted = await importConversions.cardPng(source, { clientId: clientId })
     const artifact = converted.artifact
@@ -89,10 +107,18 @@ export function createCardTransferService({ applicationRuntime, assets, importCo
     artifact.card.media = {
       avatarAssetId: media.asset.id,
     }
-    return applicationRuntime.importCardBundle({ artifact }, { clientId: clientId })
+    return applicationRuntime.importCardBundle({
+      artifact,
+      ...(options?.replaceCardId ? { replaceCardId: options.replaceCardId } : {}),
+      ...(options?.replaceByArtifactId ? { replaceByArtifactId: true } : {}),
+    }, { clientId: clientId })
   }
-  const importBundleBytes = async (source: Uint8Array, clientId: string) => {
-    return await importArchiveAndSave(await decodeUnifiedCardPackageBytes(source), clientId)
+  const importBundleBytes = async (
+    source: Uint8Array,
+    clientId: string,
+    options?: { replaceCardId?: string; replaceByArtifactId?: boolean },
+  ) => {
+    return await importArchiveAndSave(await decodeUnifiedCardPackageBytes(source), clientId, options)
   }
   const http: Pick<Parameters<typeof createStudioHttpServer>[0], 'cardMedia' | 'cardPng'> = {
     cardMedia: {
@@ -108,9 +134,9 @@ export function createCardTransferService({ applicationRuntime, assets, importCo
         // ponytail: M0 不引入图片转码依赖；非 PNG 头像暂用内置 PNG，接入图像管线后再统一转码。
         return encodeCardBundlePng(avatar.mediaType === 'image/png' && isPng(avatar.bytes) ? avatar.bytes : defaultCardPng, encodeUnifiedCardPackageZip(bundle))
       },
-      import: (source, session) => importPng(source, session.clientId),
+      import: (source, session, options) => importPng(source, session.clientId, options),
       exportBundle: async cardId => encodeUnifiedCardPackageZip(await readCardExport(cardId)),
-      importBundle: async (source, session) => await importBundleBytes(source, session.clientId),
+      importBundle: async (source, session, options) => await importBundleBytes(source, session.clientId, options),
       exportPolyglot: async cardId => {
         const bundle = await readCardExport(cardId)
         const image = bundle.avatar.mediaType === 'image/png' && isPng(bundle.avatar.bytes) ? bundle.avatar.bytes : defaultCardPng

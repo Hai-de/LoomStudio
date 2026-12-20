@@ -184,7 +184,10 @@ function setNestedRule(root: Record<string, SimpleStateRuleValue>, pathSegments:
  * Compile a lightweight card state config (`initial` + optional `rules`) into standard
  * internal `stateTemplates` (v1) + `timelineStateBindings` with zero ECS boilerplate.
  */
-export function compileSimpleStateToCardConfig(config: SimpleStateConfig): {
+export function compileSimpleStateToCardConfig(
+  config: SimpleStateConfig,
+  options?: { templateIdPrefix?: string },
+): {
   stateTemplates: StateComponentTemplate[]
   timelineStateBindings: TimelineStateBinding[]
 } {
@@ -197,9 +200,10 @@ export function compileSimpleStateToCardConfig(config: SimpleStateConfig): {
 
   const stateTemplates: StateComponentTemplate[] = []
   const timelineStateBindings: TimelineStateBinding[] = []
+  const prefix = options?.templateIdPrefix?.trim() || 'card-var'
 
   for (const [key, initialValue] of Object.entries(config.initial)) {
-    const templateId = `card-var.${key}`
+    const templateId = `${prefix}.${key}`
     const rule = expandedRules[key]
     const schema: JsonObject = rule !== undefined ? compileSimpleStateRule(rule).schema : {}
     stateTemplates.push({

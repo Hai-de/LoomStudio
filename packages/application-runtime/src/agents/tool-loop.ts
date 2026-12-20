@@ -47,7 +47,7 @@ import type {
   InvokeAgentTurnInput,
 } from '../types.js'
 import type { TextTransformRuleEntry } from '../transforms/history-text.js'
-import { codeActToolIds } from './codeact/prompts.js'
+import { codeActToolIds, defaultCodeActTutorial, renderCodeActTutorial, type CodeActTutorialOptions } from './codeact/prompts.js'
 import { classifyAssistantContent, decodeToolResponse, encodeToolResultMessage } from './tool-response-protocol.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { isExtensionResourceAvailable, readAvailableExtensionInstallations } from '../runtime/extension-resource-access.js'
@@ -185,6 +185,7 @@ export async function compileAgentToolSet(input: {
 
 export function createContentToolPromptRuntimeInputs(
   toolSet: CompiledAgentToolSet,
+  options?: { codeActCapabilities?: Omit<CodeActTutorialOptions, 'transport'> },
 ): ContentToolPromptRuntimeInputs {
   const contentTools = toolSet.tools.filter(
     (tool) => tool.transport === 'content',
@@ -245,13 +246,22 @@ export function createContentToolPromptRuntimeInputs(
   const codeAct = toolSet.tools.find(tool => codeActToolIds.has(tool.definition.id))
   if (codeAct) {
     const sourceId = 'runtime.codeact.instructions'
+    const rawGuidance = codeAct.exposure.prompt.guidance ?? ''
+    const content = rawGuidance === defaultCodeActTutorial && options?.codeActCapabilities
+      ? renderCodeActTutorial({
+          ...options.codeActCapabilities,
+          ...(codeAct.transport === 'content' || codeAct.transport === 'native-function'
+            ? { transport: codeAct.transport }
+            : {}),
+        })
+      : rawGuidance
     sourceNodes.push({
       id: sourceId, sourceId, parentId: null, displayName: 'CodeAct', kind: 'entry', orderIndex: 0,
     })
     contributions.push({
       id: sourceId,
       sourceRef: { kind: 'runtime', sourceId, sourceNodeId: sourceId },
-      content: codeAct.exposure.prompt.guidance ?? '',
+      content,
       capabilities: {
         targetAnchorId: codeAct.mount.content?.targetAnchorId ?? '@chat.tools',
         localDepth: codeAct.mount.content?.localDepth ?? 0,

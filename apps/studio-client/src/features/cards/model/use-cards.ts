@@ -55,6 +55,12 @@ export function useCards(input: UseCardsInput) {
   }, [selectionSource])
 
   const forking = useRef(false)
+  const localCreatedCardIdsRef = useRef<Set<string>>(new Set())
+  const localCreateInFlightRef = useRef(0)
+  const onCardsImportedRef = useRef(input.onCardsImported)
+  onCardsImportedRef.current = input.onCardsImported
+  const tRef = useRef(input.t)
+  tRef.current = input.t
   const [selectedCardIdBySource, setSelectedCardIdBySource] = useState<{ source: typeof selectionSource; cardId?: string }>()
   const explicitSelectedCardId = selectedCardIdBySource?.source === selectionSource ? selectedCardIdBySource.cardId : undefined
 
@@ -119,13 +125,37 @@ export function useCards(input: UseCardsInput) {
           || op.scope?.entityType === 'documents.*',
         )
         if (!hasCardChange) return
-        void queryClient.invalidateQueries({ queryKey: ['cards', apiScope] })
+        void queryClient.invalidateQueries({ queryKey: ['cards', apiScope], refetchType: 'all' })
+        void queryClient.invalidateQueries({ queryKey: ['character-browser'] })
+        void queryClient.invalidateQueries({ queryKey: ['card-resource-directory'] })
+
+        const createdCardIds = operations
+          .filter(op => op.entityType === 'airp.cardSource' && op.kind === 'create' && op.entityId && op.entityId !== '*')
+          .map(op => op.entityId)
+        const externalCreatedIds = localCreateInFlightRef.current > 0
+          ? []
+          : createdCardIds.filter(id => !localCreatedCardIdsRef.current.has(id))
+        if (externalCreatedIds.length === 0) return
+
+        void onCardsImportedRef.current?.()
+        if (externalCreatedIds.length === 1) {
+          const createdId = externalCreatedIds[0]!
+          void input.api.cards.get(createdId)
+            .then(result => {
+              notify.success(tRef.current('character.cardImportedNotice', { name: result.card.name }))
+            })
+            .catch(() => {
+              notify.success(tRef.current('character.cardsImportedNotice', { count: 1 }))
+            })
+        } else {
+          notify.success(tRef.current('character.cardsImportedNotice', { count: externalCreatedIds.length }))
+        }
       },
       () => {
-        void queryClient.invalidateQueries({ queryKey: ['cards', apiScope] })
+        void queryClient.invalidateQueries({ queryKey: ['cards', apiScope], refetchType: 'all' })
       },
     )
-  }, [apiScope, queryClient])
+  }, [apiScope, input.api, queryClient])
 
   const readCardDetails = useCallback(async (cardId: string, fresh = false): Promise<GetCardResult> => {
     if (!fresh) {
@@ -159,7 +189,14 @@ export function useCards(input: UseCardsInput) {
     await input.runAction(async () => {
       assertCurrentSource()
       const selection = ++selectionSource.request
-      const result = await input.api.cards.create({ name: input.t('character.new') })
+      localCreateInFlightRef.current += 1
+      let result: Awaited<ReturnType<StudioApi['cards']['create']>>
+      try {
+        result = await input.api.cards.create({ name: input.t('character.new') })
+        localCreatedCardIdsRef.current.add(result.card.id)
+      } finally {
+        localCreateInFlightRef.current = Math.max(0, localCreateInFlightRef.current - 1)
+      }
       const createdId = result.card.id
       recordCardEdit({
         id: result.mutation.changesetId,
@@ -191,7 +228,14 @@ export function useCards(input: UseCardsInput) {
       await input.runAction(async () => {
         assertCurrentSource()
         const selection = ++selectionSource.request
-        const result = await input.api.cards.fork({ cardId })
+        localCreateInFlightRef.current += 1
+        let result: Awaited<ReturnType<StudioApi['cards']['fork']>>
+        try {
+          result = await input.api.cards.fork({ cardId })
+          localCreatedCardIdsRef.current.add(result.card.id)
+        } finally {
+          localCreateInFlightRef.current = Math.max(0, localCreateInFlightRef.current - 1)
+        }
         assertCurrentSource()
         const { id, artifactId, derivedFrom, version, name, userName, description, media, createdAt, updatedAt } = result.card
         setCards(current => [
@@ -543,6 +587,7 @@ export function useCards(input: UseCardsInput) {
       const failures: string[] = []
       for (const file of files) {
         assertCurrentSource()
+        localCreateInFlightRef.current += 1
         try {
           const loomCard = /\.(?:loomcard|zip)$/i.test(file.name)
           const response = await fetch(loomCard ? '/cards/import/loomcard' : '/cards/import/png', {
@@ -554,6 +599,7 @@ export function useCards(input: UseCardsInput) {
           if (!response.ok || typeof result.card?.id !== 'string') {
             throw new Error(typeof result.error?.message === 'string' ? result.error.message : `Card import failed (${response.status})`)
           }
+          localCreatedCardIdsRef.current.add(result.card.id)
           assertCurrentSource()
           const { id, artifactId, derivedFrom, version, name, userName, description, media, createdAt, updatedAt } = result.card
           setCards(current => [
@@ -565,6 +611,8 @@ export function useCards(input: UseCardsInput) {
           importedNames.push(cardName)
         } catch (error) {
           failures.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`)
+        } finally {
+          localCreateInFlightRef.current = Math.max(0, localCreateInFlightRef.current - 1)
         }
       }
       assertCurrentSource()

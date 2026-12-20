@@ -64,6 +64,8 @@ export function CardResourceDirectory(props: {
   const { ownedLore, ownedPresets, references, extensionResources } = classifyCardPromptResources(current, props.resources)
   const ownRules = rules.data?.rules ?? []
   const ownScripts = scripts.data?.scripts ?? []
+  const ruleBackedScriptIds = new Set(ownRules.map(rule => rule.scriptDocumentId).filter((id): id is string => Boolean(id)))
+  const standaloneScripts = ownScripts.filter(script => !ruleBackedScriptIds.has(script.id))
   const selectedRule = location.folder === 'rules' ? ownRules.find(rule => rule.id === location.item) : undefined
   const ruleScript = selectedRule?.scriptDocumentId ? ownScripts.find(script => script.id === selectedRule.scriptDocumentId) : undefined
   const installs = extensions.data?.items ?? []
@@ -74,7 +76,7 @@ export function CardResourceDirectory(props: {
     ] },
     { key: 'agents', label: t('rail.agent'), entries: ownedPresets.map(resource => ({ id: resource.id, label: resource.rootNode.label })) },
     { key: 'rules', label: t('rail.textTransform'), entries: ownRules.map(rule => ({ id: rule.id, label: rule.name })) },
-    { key: 'scripts', label: t('textTransform.ownerScripts'), entries: ownScripts.map(script => ({ id: script.id, label: script.name })) },
+    { key: 'scripts', label: t('textTransform.ownerScripts'), entries: standaloneScripts.map(script => ({ id: script.id, label: script.name })) },
     { key: 'macros', label: t('rail.macro'), entries: [
       ...new Set([
         ...Object.keys(current?.macros ?? {}),

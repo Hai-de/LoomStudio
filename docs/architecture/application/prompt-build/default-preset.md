@@ -4,7 +4,7 @@
 
 唯一模板源为 [`default-preset.json`](../../../../packages/application-runtime/src/prompt/default-preset.json)，随 Application Runtime 构建交付。它是普通 `loom.promptResource` JSON，不依赖官方问答包安装、仓库文件路径或额外模板服务。
 
-`createPromptResource({ resourceKind: 'preset' })` 从模板创建独立节点与宏配置；用户可以正常编辑、复制和导出。不会迁移或覆盖已有预设，也不改变官方问答助手的独立模板。新建工具挂载继续默认关闭，作者选择启用，不因增加锚点自动扩大工具权限。
+`createPromptResource({ resourceKind: 'preset' })` 从模板创建独立节点与宏配置；用户可以正常编辑、复制和导出。不会迁移或覆盖已有预设，也不改变官方问答助手的独立模板。新建预设的工具挂载中仅 `official/declare_narrative` 默认启用，其余工具默认关闭，作者按需开启，不因增加锚点自动扩大工具权限。
 
 默认正文只提供简短身份、连续性、写作与输出要求，不做模型特化。`writing.style`、`writing.progression`、`writing.output` 是现有宏系统中的配置值，在稳定 Entry 内展开；不是替换锚点。
 
@@ -19,7 +19,7 @@
 | 稳定前缀 | 身份 Entry、写作宏；`@chat.system`、`@preset.system` | 模板正文；显式指向该位置的资源贡献 |
 | 稳定工具说明 | `@chat.tools`、`@runtime.skills` | Content Tool 编译结果；Skills 自动生产尚未接入 |
 | 用户设定 | 普通 Entry `{{user.description}}`，随后 `@user.context` | 当前全局用户固定描述；已采用并激活的作者 Lore 补充 |
-| 常驻资料 | 包裹 Entry、`@lore.stable` | 指向该位置的 Lore Entry |
+| 常驻资料 | `@lore.stable` | 指向该位置的 Lore Entry（无激活条目时不输出空块） |
 | 剧情记忆 | `@memory.narrative` | 已注册剧情记忆来源发布的总结文本 |
 | 外部故事正文 | `@narrative.before`、`@chat.narrative`、`@narrative.after` | 独立辅助 Session 采用的正文长文本；主故事 Session 不重复贡献正文；前后补充为显式文本贡献 |
 | 工作记忆 | `@memory.workspace`、`@memory.session` | 当前分支 Workspace 根 `MEMORY.md`；当前 Session 最新已保存的工作交接文本 |

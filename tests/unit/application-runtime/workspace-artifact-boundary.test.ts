@@ -425,7 +425,57 @@ describe('card bundle artifact boundary', () => {
     expect(portable.scriptAttachments?.[0]).toMatchObject({ orderIndex: 3, script: { fileName: 'alice.loom.js' } })
   })
 
+  it('replaces an existing Card in place by artifactId while resetting script trust when script source changes', async () => {
+    const fixture = createFixture()
+    const runtime = createApplicationRuntime({ ...fixture })
 
+    const v1 = createArtifact()
+    v1.artifactId = 'card.dedupe-test'
+    v1.card.name = 'Dedupe Card v1'
+    v1.scriptAttachments = [
+      { orderIndex: 1, script: { format: 'loom.script', schemaVersion: 1, fileName: 'stable.loom.js', source: loomScriptSource('dedupe.stable') } },
+      { orderIndex: 2, script: { format: 'loom.script', schemaVersion: 1, fileName: 'changing.loom.js', source: loomScriptSource('dedupe.changing') } },
+    ]
+    const first = await runtime.importCardBundle({ artifact: v1, replaceByArtifactId: true })
+    expect(first.replaced).toBeUndefined()
+
+    // Adopt and enable both scripts on v1
+    const v1Mounts = (await runtime.listLoomScriptMounts({ target: { kind: 'card', cardId: first.card.id } })).mounts
+    expect(v1Mounts).toHaveLength(2)
+    for (const mount of v1Mounts) {
+      await runtime.updateLoomScriptMount({
+        mountId: mount.id,
+        expectedVersion: mount.version,
+        enabled: true,
+        orderIndex: mount.orderIndex,
+        grantedCapabilities: [],
+      })
+    }
+
+    // Re-import with same artifactId: stable script unchanged, changing script modified
+    const v2 = createArtifact()
+    v2.artifactId = 'card.dedupe-test'
+    v2.card.name = 'Dedupe Card v2'
+    v2.scriptAttachments = [
+      { orderIndex: 1, script: { format: 'loom.script', schemaVersion: 1, fileName: 'stable.loom.js', source: loomScriptSource('dedupe.stable') } },
+      { orderIndex: 2, script: { format: 'loom.script', schemaVersion: 1, fileName: 'changing.loom.js', source: `${loomScriptSource('dedupe.changing')}\n// modified\n` } },
+    ]
+    const second = await runtime.importCardBundle({ artifact: v2, replaceByArtifactId: true })
+    expect(second.replaced).toBe(true)
+    expect(second.card.id).toBe(first.card.id)
+    expect(second.card.name).toBe('Dedupe Card v2')
+    expect((await runtime.listCards()).cards).toHaveLength(1)
+
+    const v2Mounts = (await runtime.listLoomScriptMounts({ target: { kind: 'card', cardId: second.card.id } })).mounts
+    const v2Scripts = (await runtime.listLoomScripts({ owner: { kind: 'card', cardId: second.card.id } })).scripts
+    const scriptById = new Map(v2Scripts.map(script => [script.id, script]))
+    const stableMount = v2Mounts.find(m => scriptById.get(m.scriptDocumentId)?.metadataId === 'dedupe.stable')
+    const changingMount = v2Mounts.find(m => scriptById.get(m.scriptDocumentId)?.metadataId === 'dedupe.changing')
+    expect(stableMount?.enabled).toBe(true)
+    expect(stableMount?.adoptedSourceDigest).toBe(scriptById.get(stableMount!.scriptDocumentId)?.sourceDigest)
+    expect(changingMount?.enabled).toBe(false)
+    expect(changingMount?.adoptedSourceDigest).toBeUndefined()
+  })
 })
 
 function loomScriptSource(id = 'alice.presentation'): string {
