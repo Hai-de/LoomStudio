@@ -60,7 +60,7 @@ describe('Loom Script Application RPC', () => {
   it('imports, exports, mounts, enables, and grants through the registered RPC methods', async () => {
     const runtime = await createRuntime()
     const imported = await callApplicationRpc(runtime, 'application.importLoomScript', {
-      owner: { kind: 'workspace', workspaceId: 'workspace-1' },
+      owner: { kind: 'user' },
       fileName: 'rpc.loom.js',
       source: source(),
     }) as any
@@ -68,7 +68,7 @@ describe('Loom Script Application RPC', () => {
     expect(exported.artifact.source).toBe(source())
 
     const created = await callApplicationRpc(runtime, 'application.createLoomScriptMount', {
-      target: { kind: 'workspace', workspaceId: 'workspace-1' },
+      target: { kind: 'user' },
       scriptDocumentId: imported.script.id,
       orderIndex: 1,
     }) as any
@@ -83,7 +83,7 @@ describe('Loom Script Application RPC', () => {
     expect(updated.mount).toMatchObject({ enabled: true, grantedCapabilities: ['state.read'] })
     expect(loomScriptMountSchema.parse(updated.mount)).toEqual(updated.mount)
     const listed = await callApplicationRpc(runtime, 'application.listLoomScriptMounts', {
-      target: { kind: 'workspace', workspaceId: 'workspace-1' }, scriptDocumentId: imported.script.id,
+      target: { kind: 'user' }, scriptDocumentId: imported.script.id,
     }) as any
     expect(listed.mounts).toEqual([updated.mount])
 
