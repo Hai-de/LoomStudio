@@ -5,6 +5,7 @@ import type { ApplicationRuntimeContext } from '../foundation/application-contex
 import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { listDocuments } from '../foundation/document-store.js'
 import { timelineRuntimeContextId } from '../narrative/timeline-runtime-context.js'
+import { resolveTimelineOperationScope } from '../data/scope.js'
 import { deleteTimelinePresetConfigs } from '../prompt/timeline-preset-config.js'
 import type { LoomScriptContent, LoomScriptMountContent } from '../scripts/loom-script-contracts.js'
 import type {
@@ -201,9 +202,10 @@ export async function purgeTimelineDataInTransaction(
   }
   await deleteTimelinePresetConfigs(documents, timelineId)
   await tombstoneExtensionStorageScope(documents, { kind: 'timeline', timelineId })
+  const timelineScope = resolveTimelineOperationScope(dataTx.database, timelineId)
   hardDeleteNarrativeTimelineRows(dataTx.database, timelineId)
   hardDeleteAgentSessionRows(dataTx.database, sessionsToPurge)
-  dataTx.recordOperations([{ store: 'narrative', kind: 'delete', entityId: timelineId, entityType: 'narrative.timeline' }])
+  dataTx.recordOperations([{ store: 'narrative', kind: 'delete', entityId: timelineId, entityType: 'narrative.timeline', scope: timelineScope }])
 }
 
 function computeExpiresAt(deletedAt: string): string {

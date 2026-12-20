@@ -918,13 +918,6 @@ async function createTimelineFromCard(
         },
         ifNotExists: true,
       })
-      stateTx.createScope({ id: stateScopeId, kind: 'timeline', ownerId: timelineId })
-      stateTx.createRevision({
-        id: stateRevisionId,
-        scopeId: stateScopeId,
-        snapshot: initialState,
-        operations: [],
-      })
       const created = narrativeTx.createTimeline({
         id: timelineId,
         primaryBranchId: branchId,
@@ -934,6 +927,13 @@ async function createTimelineFromCard(
         promptResourceIds: cardContent.promptResourceIds ?? [],
         opening: { id: selectedOpening?.id, locked: history !== undefined },
         openingNode: openingContent.trim() ? { body: { format: 'loom-markdown.v1', raw: openingContent } } : undefined,
+      })
+      stateTx.createScope({ id: stateScopeId, kind: 'timeline', ownerId: timelineId })
+      stateTx.createRevision({
+        id: stateRevisionId,
+        scopeId: stateScopeId,
+        snapshot: initialState,
+        operations: [],
       })
       const agentPresetId = input.agentPresetId ?? framework.presetId
       if (agentPresetId) {
