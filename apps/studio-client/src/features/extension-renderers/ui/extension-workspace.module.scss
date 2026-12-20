@@ -757,6 +757,80 @@
   button { flex-shrink: 0; }
 }
 
+.cardExtensionList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cardSectionLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--loom-color-text-subtle);
+  padding: 2px 4px 4px;
+}
+
+.cardExtensionActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.inlineInstallBtn {
+  @include elevate-specificity {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--loom-radius-control, 6px);
+    background: var(--loom-color-accent);
+    color: var(--loom-color-on-accent, #14151a);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: opacity 120ms ease;
+
+    &:hover:not(:disabled) {
+      opacity: 0.9;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  }
+}
+
+.cardMoreBtn {
+  @include elevate-specificity {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--loom-radius-control, 6px);
+    background: transparent;
+    color: var(--loom-color-text-muted);
+    cursor: pointer;
+    transition: color 120ms ease, background-color 120ms ease;
+
+    &:hover:not(:disabled) {
+      color: var(--loom-color-text);
+      background: var(--loom-color-surface-emphasis);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+}
+
 .moduleLinks { display: flex; flex-wrap: wrap; gap: 8px; padding-block: 8px; }
 
 .cardHeading { margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--loom-color-divider); font-size: 14px; font-weight: var(--loom-font-weight-5); }

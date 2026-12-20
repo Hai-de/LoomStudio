@@ -33,10 +33,11 @@ function parseCapabilities(module: ManagedExtensionModule, t: Translator): Array
     for (const [key, val] of Object.entries(module.requestedCapabilities)) {
       if (val === true || (Array.isArray(val) && val.length > 0) || (typeof val === 'object' && val !== null && Object.keys(val).length > 0)) {
         const base = getCapabilityLabel(key, t)
+        const extra = Array.isArray(val) ? val.join(', ') : undefined
         list.push({
           id: key,
-          label: base !== key ? `${base} (${key})` : key,
-          desc: Array.isArray(val) ? val.join(', ') : undefined,
+          label: base,
+          desc: extra ? `${key}: ${extra}` : key,
         })
       }
     }
@@ -44,23 +45,21 @@ function parseCapabilities(module: ManagedExtensionModule, t: Translator): Array
   if (module.requestedUiCapabilities?.length) {
     for (const cap of module.requestedUiCapabilities) {
       if (!list.some(item => item.id === cap)) {
-        const base = getCapabilityLabel(cap, t)
-        list.push({ id: cap, label: base !== cap ? `${base} (${cap})` : cap })
+        list.push({ id: cap, label: getCapabilityLabel(cap, t), desc: cap })
       }
     }
   }
   if (module.requestedAssetCapabilities?.length) {
     for (const cap of module.requestedAssetCapabilities) {
       if (!list.some(item => item.id === cap)) {
-        const base = getCapabilityLabel(cap, t)
-        list.push({ id: cap, label: base !== cap ? `${base} (${cap})` : cap })
+        list.push({ id: cap, label: getCapabilityLabel(cap, t), desc: cap })
       }
     }
   }
   if (module.requestedEventCapabilities?.length) {
     for (const cap of module.requestedEventCapabilities) {
       const id = `events.subscribe:${cap}`
-      list.push({ id, label: cap === 'usage' ? t('renderer.eventGrantUsage') : t('extension.enable.eventSubscribe', { name: cap }) })
+      list.push({ id, label: cap === 'usage' ? t('renderer.eventGrantUsage') : t('extension.enable.eventSubscribe', { name: cap }), desc: id })
     }
   }
   return list
@@ -89,7 +88,7 @@ export function ExtensionEnableDialog(props: {
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             {t('renderer.remote.cancel')}
           </Button>
-          <Button variant="default" disabled={busy} onClick={onConfirm}>
+          <Button className={styles.confirmBtn} variant="default" disabled={busy} onClick={onConfirm}>
             {busy ? t('renderer.remote.busy') : t('renderer.enable')}
           </Button>
         </>

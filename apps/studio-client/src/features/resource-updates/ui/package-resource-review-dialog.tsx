@@ -1,6 +1,7 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Dialog } from '@loom-studio/ui'
+import { PackageCheck } from 'lucide-react'
 import type { StudioApi } from '../../../shared/api/studio-api.js'
 import type { PromptResourceArtifact } from '../../../entities/workspace.js'
 import { ResourceUpdateReview, type Resolution, type ResourceCopyResult, type ReviewItem } from './resource-update-review.js'
@@ -82,19 +83,28 @@ export function PackageResourceReviewDialog(props: {
     finally { setCopyBusy(false) }
   }
   const summaries = preview?.items.filter(item => !item.content && item.action !== 'unchanged') ?? []
-  return <Dialog closeLabel={defaultDialogT('common.close')} open={open} title={`${props.title} · ${t('downloads.review.action.update')}`} layout="workbench" className={styles.dialog} dismissible={!busy && !copyBusy} onClose={props.onClose} actions={<>
+  const isCompact = !items.length
+  return <Dialog closeLabel={defaultDialogT('common.close')} open={open} title={`${props.title} · ${t('downloads.review.action.update')}`} layout={isCompact ? undefined : 'workbench'} className={isCompact ? styles.dialogCompact : styles.dialog} dismissible={!busy && !copyBusy} onClose={props.onClose} actions={<>
     <span className={styles.result}>{unresolved ? t('downloads.review.pendingSelection', { count: unresolved }) : t('downloads.review.selectionHint')}</span>
     <Button variant="ghost" disabled={busy || copyBusy} onClick={props.onClose}>{t('downloads.review.cancelUpdate')}</Button>
-    <Button disabled={busy || copyBusy || !preview || unresolved > 0} onClick={() => void apply()}>{busy ? t('downloads.review.updating') : t('downloads.review.finishUpdate')}</Button>
+    <Button className={styles.primaryAction} disabled={busy || copyBusy || !preview || unresolved > 0} onClick={() => void apply()}>{busy ? t('downloads.review.updating') : t('downloads.review.finishUpdate')}</Button>
   </>}>
     <div className={styles.body}>
-      <div className={styles.header}><span>{props.fromVersion} → {props.input.packageVersion}</span><span>{t('downloads.review.contentFromNextRun')}</span></div>
-      {error && <div className={styles.error} role="alert"><span>{error}</span><Button disabled={busy || copyBusy} onClick={() => setRevision(value => value + 1)}>{t('downloads.review.reloadDiff')}</Button></div>}
-      {!preview && !error && <p role="status">{t('downloads.review.loading')}</p>}
+      <div className={styles.header}>
+        <span className={styles.versionBadge}>{props.fromVersion} → {props.input.packageVersion}</span>
+        <span>{t('downloads.review.contentFromNextRun')}</span>
+      </div>
+      {error && <div className={styles.error} role="alert"><span>{error}</span><Button size="small" disabled={busy || copyBusy} onClick={() => setRevision(value => value + 1)}>{t('downloads.review.reloadDiff')}</Button></div>}
+      {!preview && !error && <p className={styles.loadingState} role="status">{t('downloads.review.loading')}</p>}
       {!!summaries.length && <details className={styles.summary}><summary>{t('downloads.review.otherChanges', { count: summaries.length })}</summary><ul>{summaries.map(item => <li key={reviewId(item)}>{item.name ?? item.contributionId} · {actionLabels[item.action]}</li>)}</ul></details>}
       {!!preview?.warnings.length && <details className={styles.summary}><summary>{t('downloads.review.warnings')}</summary><ul>{preview.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></details>}
       {!!items.length && <div className={styles.review}><ResourceUpdateReview items={items} selected={selected || items[0]!.id} onSelect={setSelected} resolutions={resolutions} onResolve={(id, value) => setResolutions(current => ({ ...current, [id]: value }))} query={query} onQuery={setQuery} busy={busy} onSaveCopy={props.onSaveCopy ? saveCopy : undefined} onOpenCopy={props.onOpenCopy} t={t} /></div>}
-      {preview && !items.length && <p>{t('downloads.review.noComparable')}</p>}
+      {preview && !items.length && (
+        <div className={styles.emptyState}>
+          <PackageCheck size={18} className={styles.emptyIcon} aria-hidden="true" />
+          <p>{t('downloads.review.noComparable')}</p>
+        </div>
+      )}
     </div>
   </Dialog>
 }
