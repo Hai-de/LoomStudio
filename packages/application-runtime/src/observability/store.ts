@@ -173,7 +173,7 @@ function restoreObservation(value: unknown, entryBytes: number, ttl: number): Ob
   for (const key of ['parentId', 'agentPresetId', 'agentSessionId', 'timelineId', 'branchId', 'buildId', 'diagnostic', 'modelId']) {
     if (entry[key] !== undefined && typeof entry[key] !== 'string') throw new Error(`Invalid observation snapshot ${key}`)
   }
-  for (const key of ['build', 'request', 'origin', 'output']) {
+  for (const key of ['build', 'request', 'origin', 'output', 'debug']) {
     if (entry[key] !== undefined && (!entry[key] || typeof entry[key] !== 'object' || Array.isArray(entry[key]))) throw new Error(`Invalid observation snapshot ${key}`)
   }
   const request = entry.request as ObservationEntry['request']

@@ -6,7 +6,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./artifacts": "./dist/artifacts.js",
-    "./data": "./dist/data/index.js"
+    "./data": "./dist/data/index.js",
+    "./prompt-engine": "./dist/prompt/pure-index.js"
   },
   "types": "./dist/index.d.ts",
   "scripts": {

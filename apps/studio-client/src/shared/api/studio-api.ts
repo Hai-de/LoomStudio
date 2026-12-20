@@ -247,6 +247,8 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
       updateNetwork: (input: { proxyMode: NetworkProxyMode; proxyUrl?: string }) => trpc.settings.network.update.mutate(input),
       getBackup: () => trpc.settings.backup.get.query(undefined),
       updateBackup: (input: StudioRpcInputs['settings']['backup']['update']) => trpc.settings.backup.update.mutate(input),
+      getDeveloperBridge: () => trpc.settings.developerBridge.get.query(undefined),
+      updateDeveloperBridge: (input: StudioRpcInputs['settings']['developerBridge']['update']) => trpc.settings.developerBridge.update.mutate(input),
     },
     trash: {
       list: (input?: StudioRpcInputs['application']['trash.list']) => trpc.application['trash.list'].query(input),

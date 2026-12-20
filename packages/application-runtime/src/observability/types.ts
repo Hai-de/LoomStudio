@@ -81,6 +81,7 @@ export type ObservationRequest = {
   /** Assistant text after reasoning and content-tool transport have been decoded. */
   assistantContent?: string
   toolExecutions?: Array<{ id: string; name: string; input?: unknown; result?: unknown; status: string; [key: string]: unknown }>
+  debug?: { scenarioId?: string; debugRunId?: string; stepIndex?: number; simulated?: boolean }
 }
 export type ObservationSummary = {
   id: string
@@ -105,6 +106,7 @@ export type ObservationSummary = {
   modelId?: string
   /** Returned model output only; hasText does not imply a committed message. */
   output?: { toolNames: string[]; hasText: boolean }
+  debug?: { scenarioId?: string; debugRunId?: string; stepIndex?: number; simulated?: boolean }
 }
 export type ObservationEntry = ObservationSummary & {
   build?: ObservationBuild

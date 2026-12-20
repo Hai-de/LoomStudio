@@ -66,7 +66,7 @@ describe('official provider adapter registry', () => {
     const registry = createOfficialProviderAdapterRegistry()
     expect(registry.resolve('official.fake', { config: {} })).toMatchObject({
       provider: { kind: 'fake' },
-      capability: { streaming: false },
+      capability: { streaming: true, nativeFunctionTools: true },
     })
     expect(registry.validateAccountConfig('official.fake', {})).toEqual({})
     expect(registry.validateAccountConfig('official.fake', {

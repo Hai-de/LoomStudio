@@ -43,6 +43,7 @@ export type StudioRpcServices = {
   logs?: LogReader
   logHistory?: LogHistoryReader
   networkSettings?: NetworkSettingsStore
+  developerBridgeSettings?: import('../../http/developer-bridge-settings.js').DeveloperBridgeSettingsStore
   officialContent?: ReturnType<typeof import('../../official/official-content.js').createOfficialContentService>
   emitEvent?: (name: string, payload: JsonValue, context: RpcCallContext) => void
 }

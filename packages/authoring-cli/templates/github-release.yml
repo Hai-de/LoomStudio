@@ -1,0 +1,47 @@
+name: Release LoomStudio Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lint-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install @loom-studio/authoring-cli
+        run: npm install --no-save @loom-studio/authoring-cli
+
+      - name: Static lint check
+        run: npx loom-author lint authoring/lore --strict --json
+
+      - name: Offline prompt preview smoke check
+        if: hashFiles('tests/offline-preview.yaml') != ''
+        run: npx loom-author preview --offline authoring/lore --cases tests/offline-preview.yaml --json
+
+      - name: Pack v3 release artifacts
+        run: |
+          mkdir -p dist
+          npx loom-author pack authoring/lore \
+            --out "dist/${GITHUB_REPOSITORY##*/}-${GITHUB_REF_NAME}.zip" \
+            --version "${GITHUB_REF_NAME#v}" \
+            --json
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

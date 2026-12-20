@@ -44,6 +44,25 @@ export const settingsRouter = t.router({
       return ctx.services.backupService.updateSettings(input)
     }),
   }),
+  developerBridge: t.router({
+    get: procedure.query(({ ctx }) => {
+      if (!ctx.services.developerBridgeSettings) throw new Error('Developer bridge settings unavailable')
+      if (ctx.request.clientId?.startsWith('dev-bridge:')) {
+        throw new Error('Developer bridge settings are only accessible from the LoomStudio UI')
+      }
+      return ctx.services.developerBridgeSettings.get()
+    }),
+    update: procedure.input(z.object({
+      enabled: z.boolean().optional(),
+      regenerateToken: z.boolean().optional(),
+    })).mutation(({ ctx, input }) => {
+      if (!ctx.services.developerBridgeSettings) throw new Error('Developer bridge settings unavailable')
+      if (ctx.request.clientId?.startsWith('dev-bridge:')) {
+        throw new Error('Developer bridge settings can only be changed from the LoomStudio UI')
+      }
+      return ctx.services.developerBridgeSettings.update(input)
+    }),
+  }),
 })
 export const logsRouter = t.router({
   list: procedure.input(jsonInput((params): LogQuery => readLogQuery(params))).query(({ ctx, input }) => {
@@ -104,5 +123,42 @@ export const aiRouter = t.router({
       const run = requireAiGatewayRun(ctx.ai.gateway, input.runId)
       return { runId: run.id, state: run.getState() }
     }),
+  }),
+  fakeDebug: t.router({
+    registerScenario: procedure.input(z.object({
+      id: z.string().min(1),
+      version: z.number().int().optional(),
+      description: z.string().optional(),
+      steps: z.array(z.json()).min(1),
+    })).mutation(({ ctx, input }) => ctx.services.applicationRuntime.extensionPorts.fakeDebug.registerScenario(
+      input as import('@loom-studio/ai-gateway').FakeScenarioDefinition,
+    )),
+    unregisterScenario: procedure.input(z.object({ scenarioId: z.string().min(1) }))
+      .mutation(({ ctx, input }) => ({ removed: ctx.services.applicationRuntime.extensionPorts.fakeDebug.unregisterScenario(input.scenarioId) })),
+    listScenarios: procedure.query(({ ctx }) => ({
+      scenarios: ctx.services.applicationRuntime.extensionPorts.fakeDebug.listScenarios(),
+    })),
+    bindExecution: procedure.input(z.object({
+      debugRunId: z.string().min(1).optional(),
+      scenarioId: z.string().min(1),
+      sessionId: z.string().min(1).optional(),
+      runId: z.string().min(1).optional(),
+      timelineId: z.string().min(1).optional(),
+    })).mutation(({ ctx, input }) => ctx.services.applicationRuntime.extensionPorts.fakeDebug.bindExecution(input)),
+    getExecution: procedure.input(z.object({ debugRunId: z.string().min(1) }))
+      .query(({ ctx, input }) => ({ execution: ctx.services.applicationRuntime.extensionPorts.fakeDebug.getExecution(input.debugRunId) ?? null })),
+    listExecutions: procedure.query(({ ctx }) => ({
+      executions: ctx.services.applicationRuntime.extensionPorts.fakeDebug.listExecutions(),
+    })),
+    pause: procedure.input(z.object({ debugRunId: z.string().min(1) }))
+      .mutation(({ ctx, input }) => ctx.services.applicationRuntime.extensionPorts.fakeDebug.pause(input.debugRunId)),
+    resume: procedure.input(z.object({ debugRunId: z.string().min(1) }))
+      .mutation(({ ctx, input }) => ctx.services.applicationRuntime.extensionPorts.fakeDebug.resume(input.debugRunId)),
+    step: procedure.input(z.object({ debugRunId: z.string().min(1) }))
+      .mutation(({ ctx, input }) => ctx.services.applicationRuntime.extensionPorts.fakeDebug.step(input.debugRunId)),
+    abort: procedure.input(z.object({ debugRunId: z.string().min(1), reason: z.string().optional() }))
+      .mutation(({ ctx, input }) => ctx.services.applicationRuntime.extensionPorts.fakeDebug.abort(input.debugRunId, input.reason)),
+    disposeExecution: procedure.input(z.object({ debugRunId: z.string().min(1) }))
+      .mutation(({ ctx, input }) => ({ disposed: ctx.services.applicationRuntime.extensionPorts.fakeDebug.disposeExecution(input.debugRunId) })),
   }),
 })

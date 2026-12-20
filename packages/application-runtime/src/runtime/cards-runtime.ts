@@ -688,6 +688,8 @@ export function createCardsRuntimeMethods(ctx: CardsRuntimeContext) {
         : undefined
       return await importWorkspaceCardBundle({
         newCardId: input.newCardId,
+        replaceCardId: input.replaceCardId,
+        replaceByArtifactId: input.replaceByArtifactId,
         artifact,
         context: requestContext,
         documents: ctx.documents,

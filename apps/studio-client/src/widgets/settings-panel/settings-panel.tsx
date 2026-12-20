@@ -6,7 +6,7 @@ import { useStudioLayoutStore } from '../../shared/studio-shell/studio-layout-st
 import { ThemeSettings } from '../../features/themes/ui/theme-settings.js'
 import type { ThemeController } from '../../features/themes/model/theme-controller.js'
 import { useEffect, useState, type FormEvent } from 'react'
-import { AlignJustify, Columns3, DatabaseBackup, FileText, Globe, Info, Layers, Network, Palette, RotateCcw, Save, Type, ZoomIn } from 'lucide-react'
+import { AlignJustify, Columns3, Copy, DatabaseBackup, Eye, EyeOff, FileText, Globe, Info, Layers, Network, Palette, RefreshCw, RotateCcw, Save, Terminal, Type, ZoomIn } from 'lucide-react'
 import { Button, Slider, Checkbox } from '@loom-studio/ui'
 import type { ModelProfile, ProviderAccount } from '../../entities/index.js'
 import type { NetworkSettings, StudioApi } from '../../shared/api/studio-api.js'
@@ -51,6 +51,7 @@ export function SettingsPanel(props: {
   defaultModel?: { providerProfileId: string; modelId: string } | null
   onChangeDefaultModel?(model: { providerProfileId: string; modelId: string } | null): Promise<void>
   backupSettingsApi?: Pick<StudioApi['settings'], 'getBackup' | 'updateBackup'>
+  developerBridgeSettingsApi?: Pick<StudioApi['settings'], 'getDeveloperBridge' | 'updateDeveloperBridge'>
   onCreateBackup?(): Promise<void>
   onOpenLogs?(): void
   onRerunOnboarding?(): void
@@ -67,6 +68,9 @@ export function SettingsPanel(props: {
   const [backupRetentionDraft, setBackupRetentionDraft] = useState('7')
   const [backupDirDraft, setBackupDirDraft] = useState('')
   const [backupSaving, setBackupSaving] = useState(false)
+  const [devBridgeSettings, setDevBridgeSettings] = useState<{ enabled: boolean; token: string | null }>()
+  const [devBridgeSaving, setDevBridgeSaving] = useState(false)
+  const [showDevToken, setShowDevToken] = useState(false)
   useEffect(() => {
     if (props.requestedCategory) { setCategory(props.requestedCategory); setMobilePane('detail') }
   }, [props.requestedCategory, props.previewBackgroundId])
@@ -81,6 +85,15 @@ export function SettingsPanel(props: {
     }).catch(() => undefined)
     return () => { cancelled = true }
   }, [category, props.backupSettingsApi])
+  useEffect(() => {
+    if (category !== 'general' || !props.developerBridgeSettingsApi) return
+    let cancelled = false
+    void props.developerBridgeSettingsApi.getDeveloperBridge().then(result => {
+      if (cancelled) return
+      setDevBridgeSettings(result)
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [category, props.developerBridgeSettingsApi])
   const [networkError, setNetworkError] = useState<string>()
   const [proxyMode, setProxyMode] = useState(props.networkSettings.proxyMode)
   const [proxyUrl, setProxyUrl] = useState(props.networkSettings.proxyUrl ?? '')
@@ -403,6 +416,99 @@ export function SettingsPanel(props: {
                       </Button>
                     ) : null}
                   </div>
+                </section>
+              ) : null}
+
+              {props.developerBridgeSettingsApi && devBridgeSettings ? (
+                <section className={styles.settingSection}>
+                  <h4 className={styles.sectionTitle}>外部开发工具 / CLI 接入</h4>
+                  <label className={styles.settingRow}>
+                    <span className={styles.labelWithHelp}>
+                      <span>允许本地 CLI / 外部开发工具接入</span>
+                      <HelpPopover label="外部开发工具 / CLI 接入">
+                        默认关闭。开启后，本地 authoring-cli 或 AI Agent 需携带下方令牌才能向当前 LoomStudio 导入角色卡或同步开发目标。导入卡中的脚本与扩展默认保持停用，正式角色卡受保护不会被静默覆盖。
+                      </HelpPopover>
+                    </span>
+                    <Checkbox
+                      disabled={devBridgeSaving}
+                      checked={devBridgeSettings.enabled}
+                      onChange={event => {
+                        const nextEnabled = event.currentTarget.checked
+                        setDevBridgeSaving(true)
+                        void props.developerBridgeSettingsApi!.updateDeveloperBridge({ enabled: nextEnabled })
+                          .then(updated => {
+                            setDevBridgeSettings(updated)
+                            notify.success(nextEnabled ? '已开启外部 CLI 接入' : '已关闭外部 CLI 接入')
+                          })
+                          .catch(error => notify.failure('更新外部 CLI 接入设置失败', error))
+                          .finally(() => setDevBridgeSaving(false))
+                      }}
+                    />
+                  </label>
+                  {devBridgeSettings.enabled && devBridgeSettings.token ? (
+                    <div className={styles.devBridgeTokenBox}>
+                      <label className={styles.settingRow}>
+                        <span>访问令牌（Bearer Token）</span>
+                        <div className={styles.devBridgeTokenRow}>
+                          <input
+                            readOnly
+                            type={showDevToken ? 'text' : 'password'}
+                            value={devBridgeSettings.token}
+                            aria-label="开发者桥接访问令牌"
+                          />
+                          <Button
+                            type="button"
+                            onClick={() => setShowDevToken(prev => !prev)}
+                          >
+                            {showDevToken ? <EyeOff aria-hidden="true" size={14} /> : <Eye aria-hidden="true" size={14} />}
+                            {showDevToken ? '隐藏' : '显示'}
+                          </Button>
+                          <Button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(devBridgeSettings.token!)
+                                .then(() => notify.success('已复制访问令牌'))
+                                .catch(error => notify.failure('复制令牌失败', error))
+                            }}
+                          >
+                            <Copy aria-hidden="true" size={14} />
+                            复制令牌
+                          </Button>
+                          <Button
+                            type="button"
+                            disabled={devBridgeSaving}
+                            onClick={() => {
+                              setDevBridgeSaving(true)
+                              void props.developerBridgeSettingsApi!.updateDeveloperBridge({ regenerateToken: true })
+                                .then(updated => {
+                                  setDevBridgeSettings(updated)
+                                  notify.success('已重新生成访问令牌，旧令牌立即失效')
+                                })
+                                .catch(error => notify.failure('重新生成令牌失败', error))
+                                .finally(() => setDevBridgeSaving(false))
+                            }}
+                          >
+                            <RefreshCw aria-hidden="true" size={14} />
+                            重新生成
+                          </Button>
+                        </div>
+                      </label>
+                      <div className={styles.devBridgeHint}>
+                        <code>export LOOM_DEV_TOKEN=&quot;{showDevToken ? devBridgeSettings.token : '••••••••••••'}&quot;</code>
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(`export LOOM_DEV_TOKEN="${devBridgeSettings.token!}"`)
+                              .then(() => notify.success('已复制环境变量命令'))
+                              .catch(error => notify.failure('复制命令失败', error))
+                          }}
+                        >
+                          <Terminal aria-hidden="true" size={14} />
+                          复制环境变量命令
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
 

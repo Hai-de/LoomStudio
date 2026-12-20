@@ -12,6 +12,7 @@ import {
   type StateEntityType,
   type TimelineStateBinding,
 } from '@loom-studio/shared'
+import { ValidationCliError } from './errors.js'
 
 const maximumStateFileBytes = 16 * 1024 * 1024
 
@@ -23,7 +24,7 @@ export type CompiledSimpleStateYaml = {
 }
 
 function fail(path: string, message: string): never {
-  throw new Error(`${path}: ${message}`)
+  throw new ValidationCliError(`${path}: ${message}`, 'state.validation_error')
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -46,7 +47,11 @@ function validateSimpleRuleValue(value: unknown, path: string): SimpleStateRuleV
  * Parse and compile a lightweight `state.yaml` authoring file (`initial` + optional `rules`
  * + optional `entities`) into standard Loom StateContribution fields.
  */
-export function parseSimpleStateYaml(text: string, path = 'state.yaml'): CompiledSimpleStateYaml {
+export function parseSimpleStateYaml(
+  text: string,
+  path = 'state.yaml',
+  options?: { templateIdPrefix?: string },
+): CompiledSimpleStateYaml {
   const document = parseDocument(text, { schema: 'core', uniqueKeys: true })
   if (document.errors.length || document.warnings.length) {
     fail(path, [...document.errors, ...document.warnings].map(issue => issue.message).join('; '))
@@ -85,7 +90,7 @@ export function parseSimpleStateYaml(text: string, path = 'state.yaml'): Compile
 
   let compiled: { stateTemplates: StateComponentTemplate[]; timelineStateBindings: TimelineStateBinding[] }
   try {
-    compiled = compileSimpleStateToCardConfig({ initial, rules })
+    compiled = compileSimpleStateToCardConfig({ initial, rules }, options)
   } catch (error) {
     fail(path, error instanceof Error ? error.message : String(error))
   }
@@ -216,9 +221,12 @@ async function readSafeStateText(inputFile: string, label: string): Promise<stri
   return readFile(inputFile, 'utf8')
 }
 
-export async function checkSimpleStateFile(inputFile: string): Promise<CompiledSimpleStateYaml> {
+export async function checkSimpleStateFile(
+  inputFile: string,
+  options?: { templateIdPrefix?: string },
+): Promise<CompiledSimpleStateYaml> {
   const text = await readSafeStateText(inputFile, 'state.yaml input')
-  return parseSimpleStateYaml(text, inputFile)
+  return parseSimpleStateYaml(text, inputFile, options)
 }
 
 export async function buildSimpleStateFile(inputFile: string, outputFile: string): Promise<CompiledSimpleStateYaml> {

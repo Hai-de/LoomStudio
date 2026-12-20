@@ -70,6 +70,7 @@ export default defineConfig({
       '@loom-studio/authoring-cli': resolvePath('./packages/authoring-cli/src/index.ts'),
       '@loom-studio/application-runtime/data': resolvePath('./packages/application-runtime/src/data/index.ts'),
       '@loom-studio/application-runtime/artifacts': resolvePath('./packages/application-runtime/src/artifacts.ts'),
+      '@loom-studio/application-runtime/prompt-engine': resolvePath('./packages/application-runtime/src/prompt/pure-index.ts'),
       '@loom-studio/application-runtime': resolvePath('./packages/application-runtime/src/index.ts'),
       '@loom-studio/extension-sdk': resolvePath('./packages/extension-sdk/src/index.ts'),
       '@loom-studio/kernel/diagnostics': resolvePath('./packages/kernel/src/diagnostics/index.ts'),
