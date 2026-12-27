@@ -39,3 +39,5 @@
 .swatches { display: flex; gap: 16px; flex-wrap: wrap; margin-block: 16px; }
 .swatches span { display: flex; align-items: center; gap: 8px; color: var(--loom-color-text-subtle); font-size: var(--loom-font-size-2); }
 .swatches i { width: 22px; height: 22px; border-radius: var(--loom-radius-control); border: 1px solid var(--loom-color-border-strong); }
+.previewIcons { display: inline-flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 12px; border-radius: var(--loom-radius-control); background: var(--loom-color-surface-inset); }
+.previewIcons img { width: 20px; height: 20px; display: block; object-fit: contain; }

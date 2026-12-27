@@ -8,6 +8,7 @@ import {
   readOptionalString,
   readOptionalStringArray,
   readOptionalStringRecord,
+  readRequiredStringRecord,
   readString,
 } from '../../rpc-params.js'
 import { jsonInput, procedure } from '../context.js'
@@ -117,12 +118,6 @@ export const providersProcedures = {
     }
     return { model: { providerProfileId: record.providerProfileId, modelId: record.modelId } }
   })).mutation(({ ctx, input }) => ctx.runtime.setDefaultModel(input, ctx.request)),
-}
-
-function readRequiredStringRecord(params: JsonValue | undefined, key: string): Record<string, string> {
-  const value = readOptionalStringRecord(params, key)
-  if (!value) throw new Error(`Expected string record param: ${key}`)
-  return value
 }
 
 function readTokenMultipliers(params: JsonValue | undefined): Record<string, number> | undefined {

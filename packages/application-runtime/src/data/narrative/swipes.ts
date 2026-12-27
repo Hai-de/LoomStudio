@@ -65,9 +65,13 @@ export function createNarrativeSwipeStore(options: {
         const group = getLatest(branchId)
         if (group && !group.closed) save({ ...group, closed: true, generation: group.generation + 1 }, { expectedRevision: group.revision })
       },
-      deleteTimeline(timelineId: string) {
+      deleteTimeline(timelineId: string, options?: { permanent?: boolean }) {
         const rows = database.prepare('SELECT id FROM narrative_swipe_groups WHERE timeline_id = ? AND deleted_at IS NULL').all(timelineId)
-        database.prepare('UPDATE narrative_swipe_groups SET deleted_at = ? WHERE timeline_id = ? AND deleted_at IS NULL').run(now(), timelineId)
+        if (options?.permanent) {
+          database.prepare('DELETE FROM narrative_swipe_groups WHERE timeline_id = ?').run(timelineId)
+        } else {
+          database.prepare('UPDATE narrative_swipe_groups SET deleted_at = ? WHERE timeline_id = ? AND deleted_at IS NULL').run(now(), timelineId)
+        }
         if (rows.length > 0) {
           const scope = resolveTimelineOperationScope(database, timelineId)
           tx.recordOperations(rows.map(row => ({ store: 'narrative', kind: 'delete', entityId: String(row.id), entityType: 'narrative.swipe-group', scope })))

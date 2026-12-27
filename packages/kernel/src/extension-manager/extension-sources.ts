@@ -88,6 +88,12 @@ export async function discoverExtensionSources(options: {
       for (const background of manifest.contributes?.backgrounds ?? []) {
         await assertEntryInsideDirectory(directory, background.image)
       }
+      for (const iconPack of manifest.contributes?.iconPacks ?? []) {
+        await assertEntryInsideDirectory(directory, iconPack.source)
+        for (const preview of iconPack.previewIcons ?? []) {
+          await assertEntryInsideDirectory(directory, preview)
+        }
+      }
       for (const rule of manifest.contributes?.transformRules ?? []) {
         await assertEntryInsideDirectory(directory, rule.source)
       }

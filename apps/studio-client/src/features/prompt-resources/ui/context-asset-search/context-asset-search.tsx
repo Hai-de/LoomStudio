@@ -15,6 +15,7 @@ type ContextAssetSearchProps = {
   onSelect(node: ContextAssetNode): void
   query: string
   t: Translator
+  toolbarActions?: ReactNode
 }
 
 export function ContextAssetSearch(props: ContextAssetSearchProps) {
@@ -27,15 +28,18 @@ export function ContextAssetSearch(props: ContextAssetSearchProps) {
 
   return (
     <div className={styles.explorerSearch} data-loom-component="context-asset-search">
-      <SearchField
-        aria-label={props.t('context.search.label')}
-        clearLabel={props.t('context.search.clear')}
-        containerClassName={styles.searchField}
-        placeholder={props.t('context.search.placeholder')}
-        value={props.query}
-        onChange={event => props.onQueryChange(event.target.value)}
-        onClear={() => props.onQueryChange('')}
-      />
+      <div className={styles.searchHeader}>
+        <SearchField
+          aria-label={props.t('context.search.label')}
+          clearLabel={props.t('context.search.clear')}
+          containerClassName={styles.searchField}
+          placeholder={props.t('context.search.placeholder')}
+          value={props.query}
+          onChange={event => props.onQueryChange(event.target.value)}
+          onClear={() => props.onQueryChange('')}
+        />
+        {props.toolbarActions ? <div className={styles.searchActions}>{props.toolbarActions}</div> : null}
+      </div>
 
       <div className={styles.searchBody}>
         {searching ? (

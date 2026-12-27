@@ -1,6 +1,6 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useId, useState } from 'react'
-import { Button, Dialog } from '@loom-studio/ui'
+import { Button, Dialog, Radio } from '@loom-studio/ui'
 import { RotateCcw } from 'lucide-react'
 import type { NarrativeSwipeView } from '../model/use-narrative-runtime.js'
 import type { Translator } from '../../../shared/i18n/index.js'
@@ -45,7 +45,7 @@ export function NarrativeSwipePicker(props: {
       onNext={() => props.onSelect(candidates[index + 1].id)} onChoose={() => setOpen(true)} /> : null}
     <Dialog closeLabel={defaultDialogT('common.close')} open={open} title={t('swipe.choose')} onClose={() => setOpen(false)}>
       <div className={styles.choices}>{candidates.map((candidate, i) => <label className={styles.option} key={candidate.id}>
-        <input type="radio" name={groupId} checked={candidate.id === swipe.selectedCandidateId} disabled={!canSelect}
+        <Radio name={groupId} checked={candidate.id === swipe.selectedCandidateId} disabled={!canSelect}
           onChange={() => { props.onSelect(candidate.id); setOpen(false) }} />
         <span>{i + 1}. {candidate.status === 'failed' ? t('swipe.noBody') : candidate.preview}</span>
       </label>)}</div>

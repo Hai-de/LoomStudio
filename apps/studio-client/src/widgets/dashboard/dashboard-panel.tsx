@@ -61,7 +61,7 @@ function CharacterAvatar({ row }: { row: PlayRow }) {
     : row.name.slice(0, 1)}</span>
 }
 
-export function DashboardDialog(props: Props & { open: boolean; onClose(): void; view?: DashboardView; headerActions?: ReactNode; detailContent?: ReactNode }) {
+export function DashboardDialog(props: Props & { open: boolean; onClose(): void; view?: DashboardView; headerActions?: ReactNode; detailContent?: ReactNode; embedded?: boolean }) {
   const t = props.t ?? defaultT
   const views = useMemo(() => localizeViews(props.views ?? dashboardViews, t), [props.views, t])
   const [storedView, setStoredView] = useWorkbenchView<DashboardView>('dashboard.tab', 'overview', views.map(item => item.id))
@@ -102,11 +102,13 @@ export function DashboardDialog(props: Props & { open: boolean; onClose(): void;
     if (action.kind !== 'calls') actionTriggeredRef.current = true
     props.onAction(action)
   }
-  return <Dialog closeLabel={defaultDialogT('common.close')} open={props.open} onClose={props.onClose} title={<span className={styles.dialogTitle}><span>{t('dashboard.title')}</span><span className={styles.headerMeta} title={snapshot || extensionView ? undefined : rangeHelp}>{extensionView ? t('dashboard.extension.badge') : snapshot ? t('dashboard.snapshot') : props.data.rangeLabel}</span></span>} titleIcon={<ChartNoAxesCombined size={19} />} layout="workbench" className={styles.dialog} headerActions={props.headerActions}>
+  const body = <>
     {initialLoading && <div className={styles.empty} role="status">{props.data.notices?.map(notice => <p key={notice}>{notice}</p>)}</div>}
     {props.detailContent}
     <div style={initialLoading || props.detailContent ? { display: 'none' } : { height: '100%', minHeight: 0 }}><DashboardPanel view={view} views={views} extensionContent={props.extensionContent} data={props.data} period={props.period} onPeriodChange={props.onPeriodChange} onAction={handleAction} onViewChange={changeView} onCreateBackup={props.onCreateBackup} creatingBackup={props.creatingBackup} onRestoreTrash={props.onRestoreTrash} onDeleteTrash={props.onDeleteTrash} onEmptyTrash={props.onEmptyTrash} trashBusy={props.trashBusy} t={t} /></div>
-  </Dialog>
+  </>
+  if (props.embedded) return body
+  return <Dialog closeLabel={defaultDialogT('common.close')} open={props.open} onClose={props.onClose} title={<span className={styles.dialogTitle}><span>{t('dashboard.title')}</span><span className={styles.headerMeta} title={snapshot || extensionView ? undefined : rangeHelp}>{extensionView ? t('dashboard.extension.badge') : snapshot ? t('dashboard.snapshot') : props.data.rangeLabel}</span></span>} titleIcon={<ChartNoAxesCombined size={19} />} layout="workbench" className={styles.dialog} headerActions={props.headerActions}>{body}</Dialog>
 }
 
 export function DashboardPanel({ data, period, views: rawViews = dashboardViews, extensionContent, onPeriodChange, onAction, onViewChange, onCreateBackup, creatingBackup, onRestoreTrash, onDeleteTrash, onEmptyTrash, trashBusy, view, t: propT }: Props & { view: DashboardView; views?: readonly DashboardViewItem[] }) {
@@ -269,10 +271,16 @@ export function DashboardPanel({ data, period, views: rawViews = dashboardViews,
               <option value="all">{t('dashboard.filter.allProviders')}</option>
               {providerOptions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>}
-            <div className={styles.viewToggle} role="group" aria-label={t('dashboard.filter.groupingAria')}>
-              <button type="button" className={styles.viewToggleBtn} data-active={usageGrouping === 'model'} onClick={() => setUsageGrouping('model')}>{t('dashboard.filter.byModel')}</button>
-              <button type="button" className={styles.viewToggleBtn} data-active={usageGrouping === 'provider'} onClick={() => setUsageGrouping('provider')}>{t('dashboard.filter.byProvider')}</button>
-            </div>
+            <Tabs<'model' | 'provider'>
+              size="compact"
+              ariaLabel={t('dashboard.filter.groupingAria')}
+              activeId={usageGrouping}
+              onChange={setUsageGrouping}
+              items={[
+                { id: 'model', label: t('dashboard.filter.byModel') },
+                { id: 'provider', label: t('dashboard.filter.byProvider') },
+              ]}
+            />
           </div>}>
             <UsageChart days={data.days} grouping={usageGrouping} t={t} />
             {data.usage.length ? <div className={styles.tableWrap} style={{ marginTop: 18 }}><table className={styles.table}>
@@ -326,11 +334,17 @@ export function DashboardPanel({ data, period, views: rawViews = dashboardViews,
         </Section>}
         {view === 'storage' && <>
           <div className={styles.dataSubNav}>
-            <div className={styles.viewToggle} role="tablist" aria-label="数据管理视图">
-              <button type="button" role="tab" aria-selected={dataSubView === 'storage'} className={styles.viewToggleBtn} data-active={dataSubView === 'storage'} onClick={() => setDataSubView('storage')}>存储占用</button>
-              <button type="button" role="tab" aria-selected={dataSubView === 'backups'} className={styles.viewToggleBtn} data-active={dataSubView === 'backups'} onClick={() => setDataSubView('backups')}>历史备份{data.backups?.length ? <span className={styles.subTabCount}>{data.backups.length}</span> : null}</button>
-              <button type="button" role="tab" aria-selected={dataSubView === 'trash'} className={styles.viewToggleBtn} data-active={dataSubView === 'trash'} onClick={() => setDataSubView('trash')}>回收站{data.trash?.length ? <span className={styles.subTabCount}>{data.trash.length}</span> : null}</button>
-            </div>
+            <Tabs<'storage' | 'backups' | 'trash'>
+              size="compact"
+              ariaLabel="数据管理视图"
+              activeId={dataSubView}
+              onChange={setDataSubView}
+              items={[
+                { id: 'storage', label: '存储占用' },
+                { id: 'backups', label: '历史备份', badge: data.backups?.length ? <span className={styles.subTabCount}>{data.backups.length}</span> : undefined },
+                { id: 'trash', label: '回收站', badge: data.trash?.length ? <span className={styles.subTabCount}>{data.trash.length}</span> : undefined },
+              ]}
+            />
           </div>
           {dataSubView === 'storage' && <>
             <Section

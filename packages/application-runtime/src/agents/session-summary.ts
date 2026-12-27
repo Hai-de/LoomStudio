@@ -14,7 +14,7 @@ export const defaultSessionSummaryPolicy: SessionSummaryPolicy = {
   // A scheduling threshold, not a claim about a provider's context capacity.
   triggerTokens: 200000, asynchronous: false,
 }
-type Context = Pick<ApplicationRuntimeContext, 'agents' | 'narratives' | 'workspaces' | 'dataEngine' | 'gateway' | 'createId' | 'narrativeContext' | 'documents' | 'providerAdapters'>
+type Context = Pick<ApplicationRuntimeContext, 'agents' | 'narratives' | 'workspaces' | 'dataEngine' | 'gateway' | 'createId' | 'narrativeContext' | 'documents' | 'providerAdapters' | 'runtimeLogger'>
 type Boundary = NonNullable<Extract<AgentTranscriptEntry['entry'], { kind: 'work-summary' }>['boundary']>
 export type SummaryPlan = {
   sessionId: string
@@ -181,8 +181,32 @@ function markHistoryBoundary(plan: SummaryPlan, messages: ChatMessage[], entries
 }
 
 /** A transient task per Session; a restart discards preparation, never adopted history. */
-export function createSessionSummaryCoordinator(ctx: Context) {
+function createSessionSummaryCoordinator(ctx: Context) {
+  const MAX_TERMINAL_SUMMARY_ENTRIES = 64
   const pending = new Map<string, Pending>()
+  const releaseTerminalPayload = (task: Pending) => {
+    task.result = undefined
+    task.toolArguments = undefined
+    task.promise = undefined
+    task.plan = {
+      ...task.plan,
+      previous: '',
+      memory: undefined,
+    }
+    let terminalCount = 0
+    for (const entry of pending.values()) {
+      if (entry.status.state === 'adopted' || entry.status.state === 'failed') terminalCount += 1
+    }
+    if (terminalCount > MAX_TERMINAL_SUMMARY_ENTRIES) {
+      for (const [oldestId, oldest] of pending) {
+        if (oldestId !== task.plan.sessionId && (oldest.status.state === 'adopted' || oldest.status.state === 'failed')) {
+          pending.delete(oldestId)
+          terminalCount -= 1
+          if (terminalCount <= MAX_TERMINAL_SUMMARY_ENTRIES) break
+        }
+      }
+    }
+  }
   const status = (sessionId: string): SessionSummaryStatus => ({ ...(pending.get(sessionId)?.status ?? { state: 'idle' }) })
   const deletedSession = new Error('Summary Session deleted')
   async function record(task: Pending, state: 'preparing' | 'submitted' | 'failed', content: string, request?: RuntimeRequestContext, toolArguments?: string) {
@@ -251,7 +275,22 @@ export function createSessionSummaryCoordinator(ctx: Context) {
         task.status.state = 'ready'
       } catch (error) {
         task.status = { ...task.status, state: 'failed', error: error instanceof Error ? error.message : String(error) }
+        ctx.runtimeLogger?.child('memory').warn('Session summary preparation failed', {
+          event: 'memory.summary.failed',
+          correlationId: request?.correlationId,
+          callId: request?.callId,
+          parentCallId: request?.parentCallId,
+          data: {
+            sessionId: plan.sessionId,
+            ...(task.status.taskId ? { taskId: task.status.taskId } : {}),
+            ...(plan.boundary.narrative ? { timelineId: plan.boundary.narrative.timelineId, branchId: plan.boundary.narrative.branchId } : {}),
+            sourceThroughSequence: plan.boundary.sourceThroughSequence,
+            retiredThroughSequence: plan.boundary.retiredThroughSequence,
+            ...(task.status.error ? { error: task.status.error } : {}),
+          },
+        })
         await record(task, 'failed', task.status.error!)
+        releaseTerminalPayload(task)
       }
     })()
     return task.promise
@@ -307,18 +346,41 @@ export function createSessionSummaryCoordinator(ctx: Context) {
         return store.appendEntries({ agentSessionId: sessionId, expectedEntryCount: session.entryCount,
           entries: [{ entry: { kind: 'work-summary', content: result.summary, boundary } }] })
       })
-      task.status = { ...task.status, state: 'adopted', summaryEntryId: committed.value.entries[0]!.id }
+      const summaryEntryId = committed.value.entries[0]!.id
+      task.status = { ...task.status, state: 'adopted', summaryEntryId }
+      ctx.runtimeLogger?.child('memory').info('Session memory handoff committed', {
+        event: 'memory.handoff.committed',
+        correlationId: request?.correlationId,
+        callId: request?.callId,
+        parentCallId: request?.parentCallId,
+        data: {
+          segmentBoundary: true,
+          sessionId,
+          ...(task.status.taskId ? { taskId: task.status.taskId } : {}),
+          summaryEntryId,
+          sourceThroughSequence: plan.boundary.sourceThroughSequence,
+          retiredThroughSequence: plan.boundary.retiredThroughSequence,
+          memoryUpdated: Boolean(plan.memory && result.memory !== plan.memory.text),
+          ...(plan.boundary.narrative ? {
+            timelineId: plan.boundary.narrative.timelineId,
+            branchId: plan.boundary.narrative.branchId,
+            nodeId: plan.boundary.narrative.nodeId,
+          } : {}),
+        },
+      })
       // Optional plot-memory consumer failure does not invalidate the committed handoff.
       if (plan.boundary.narrative) {
         const source = plan.boundary.narrative
         try { await ctx.narrativeContext.notifySessionHandoff({ ...source,
           cardId: (await ctx.narratives!.getTimeline(source.timelineId))?.createdFrom?.cardId, agentSessionId: sessionId,
-          summaryEntryId: committed.value.entries[0]!.id, rawHeadNodeId: source.nodeId }) }
+          summaryEntryId, rawHeadNodeId: source.nodeId }) }
         catch (error) { task.status.error = `Memory notification failed: ${String(error)}` }
       }
+      releaseTerminalPayload(task)
     } catch (error) {
       task.status = { ...task.status, state: 'failed', error: error instanceof Error ? error.message : String(error) }
       await record(task, 'failed', task.status.error!)
+      releaseTerminalPayload(task)
     }
     return status(sessionId)
   }
@@ -331,6 +393,7 @@ export function createSessionSummaryCoordinator(ctx: Context) {
       task.controller.abort('Session summary cancelled')
       task.status = { ...task.status, state: 'failed', error: 'Session summary cancelled' }
       await record(task, 'failed', task.status.error!)
+      releaseTerminalPayload(task)
     }
     return status(sessionId)
   } }

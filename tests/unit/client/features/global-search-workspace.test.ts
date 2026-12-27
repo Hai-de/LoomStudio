@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useGlobalSearchStore } from '../../../../apps/studio-client/src/features/global-search/model/global-search-store.js'
 import { ContextAssetExplorer } from '../../../../apps/studio-client/src/features/prompt-resources/ui/context-asset-workbench.js'
 import { createTranslator } from '../../../../apps/studio-client/src/shared/i18n/index.js'
-import { GlobalSearchOverlay } from '../../../../apps/studio-client/src/features/global-search/ui/global-search-overlay.js'
+import { GlobalSearchOverlay } from '../../../../apps/studio-client/src/widgets/global-search/global-search-overlay.js'
 import type { StudioApi } from '../../../../apps/studio-client/src/shared/api/studio-api.js'
 
 afterEach(() => {

@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ChatComposer } from '../../../../apps/studio-client/src/widgets/chat-composer/chat-composer.js'
+import { ChatComposer } from '../../../../apps/studio-client/src/features/attachments/chat-composer/chat-composer.js'
 
 const roots: ReturnType<typeof createRoot>[] = []
 afterEach(async () => {

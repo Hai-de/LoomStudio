@@ -172,7 +172,7 @@ export async function decodeUnifiedCardPackageBytes(bytes: Uint8Array): Promise<
   return decodeUnifiedCardPackageV3(unified.files, unified.manifest)
 }
 
-export function encodeUnifiedCardPackageFiles(
+function encodeUnifiedCardPackageFiles(
   input: UnifiedCardPackageInput,
   options?: { id?: string; version?: string; displayName?: string },
 ): Record<string, Uint8Array> {

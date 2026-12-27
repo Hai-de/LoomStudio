@@ -145,6 +145,7 @@ describe('shared Dialog dismissal', () => {
   })
 
   it('closes nested native dialogs when navigation closes their workbench', () => {
+    vi.useFakeTimers()
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
@@ -157,10 +158,12 @@ describe('shared Dialog dismissal', () => {
       render(true)
       expect([...container.querySelectorAll('dialog')].every(dialog => dialog.open)).toBe(true)
       render(false)
+      act(() => { vi.advanceTimersByTime(380) })
       expect([...container.querySelectorAll('dialog')].every(dialog => !dialog.open)).toBe(true)
     } finally {
       act(() => root.unmount())
       container.remove()
+      vi.useRealTimers()
     }
   })
 

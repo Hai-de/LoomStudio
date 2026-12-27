@@ -3,7 +3,7 @@ import { applyTextRuleUsage, resolveTextTransformContributionRule, resolveTextEx
 import type { ApplicationRuntimeContext } from '../foundation/application-context.js'
 import type { LoomScriptMountTarget } from './loom-script-contracts.js'
 import { scriptTextResourceOrigin } from './script-text-resources.js'
-import { readLoomScriptRevision, selectEffectiveLoomScriptMounts } from './loom-script-resolution.js'
+import { readLoomScript, selectEffectiveLoomScriptMounts } from './loom-script-resolution.js'
 import type { TextTransformRuleEntry, TextExtractorEntry, TextRuleOwner, TextTransformDiagnostic } from '../transforms/history-text.js'
 import { isExtensionResourceAvailable, readAvailableExtensionInstallations } from '../runtime/extension-resource-access.js'
 
@@ -17,7 +17,6 @@ export async function resolveScriptTextContributions(ctx: Pick<ApplicationRuntim
   cardId?: string; presetId?: string; workspaceId?: string; timelineId?: string | null
 }) {
   const targets: LoomScriptMountTarget[] = [{ kind: 'user' },
-    ...(input.workspaceId ? [{ kind: 'workspace' as const, workspaceId: input.workspaceId }] : []),
     ...(input.presetId ? [{ kind: 'preset' as const, presetId: input.presetId }] : []),
     ...(input.cardId ? [{ kind: 'card' as const, cardId: input.cardId }] : []),
   ]
@@ -28,14 +27,24 @@ export async function resolveScriptTextContributions(ctx: Pick<ApplicationRuntim
   const diagnostics: TextTransformDiagnostic[] = []
   for (const mount of mounts) {
     if (!mount.content.enabled) continue
-    const adopted = mount.content.adoptedDocumentVersion!
-    const script = await readLoomScriptRevision(ctx.documents, mount.content.scriptDocumentId, adopted)
+    const script = await readLoomScript(ctx.documents, mount.content.scriptDocumentId)
     if (!script) {
-      if (mount.content.enabled) diagnostics.push({ code: 'script.missing', message: `Script revision unavailable: ${mount.content.scriptDocumentId}` })
+      if (mount.content.enabled) diagnostics.push({ code: 'script.missing', message: `Script unavailable: ${mount.content.scriptDocumentId}` })
       continue
     }
     const content = script.content
     if (content.owner.kind === 'extension' && !isExtensionResourceAvailable({ kind: 'extension-package', packageId: content.owner.packageId, installationId: content.owner.installationId }, installations)) continue
+    if (
+      content.runtime !== 'declarative'
+      && mount.content.adoptedSourceDigest !== undefined
+      && mount.content.adoptedSourceDigest !== content.sourceDigest
+    ) {
+      diagnostics.push({
+        code: 'script.adoption_required',
+        message: `Loom Script source changed since adoption and requires re-adoption: ${script.id}`,
+      })
+      continue
+    }
     const settings = mount.content.adoptedSettings!
     for (const contribution of content.contributions) {
       if (contribution.kind === 'renderer') continue
@@ -74,6 +83,5 @@ export async function resolveScriptTextContributions(ctx: Pick<ApplicationRuntim
 }
 function targetOwner(target: LoomScriptMountTarget): TextRuleOwner {
   if (target.kind === 'user') return { kind: 'user-override' }
-  if (target.kind === 'workspace') return { kind: 'workspace' }
   return target
 }

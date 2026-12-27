@@ -135,6 +135,10 @@ export function createOfficialContentRuntimeMethods(ctx: OfficialContentRuntimeC
         for (const mount of input.loreMounts) {
           if (!resources.find(item => item.id === mount.presetResourceId)?.created
             && !existing.get(mount.presetResourceId)?.tombstoned) continue
+          const existingLoreMounts = resourceTx.listLoreMounts({
+            source: { kind: 'preset', id: mount.presetResourceId },
+          })
+          if (existingLoreMounts.some(item => item.loreResourceId === mount.loreResourceId)) continue
           resourceTx.addLoreMount({
             source: { kind: 'preset', id: mount.presetResourceId },
             loreResourceId: mount.loreResourceId,

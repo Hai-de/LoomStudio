@@ -139,12 +139,7 @@ describe('studio client context asset helpers', () => {
           kind: 'entry',
           body: 'Answer clearly.',
           capabilities: {
-            lifecycle: { lifecycle: 'always' },
-            projection: {
-              zoneId: 'preset.system',
-              slotKey: 'preset:preset-root@preset.system',
-              entryOrderHint: 10,
-            },
+            activation: { kind: 'keyword', keywords: ['test'] },
           },
         }],
       },
@@ -154,11 +149,11 @@ describe('studio client context asset helpers', () => {
     expect(root.children).toHaveLength(1)
     expect(root.children![0]).toMatchObject({
       id: 'assistant-entry',
-      projection: {
-        zoneId: 'preset.system',
-        slotKey: 'preset:preset-root@preset.system',
+      capabilities: {
+        activation: { kind: 'keyword', keywords: ['test'] },
       },
     })
+    expect(root.children![0]?.projection).toBeUndefined()
   })
 
   it('resolves global and timeline settings in runtime order with stable deduplication', () => {

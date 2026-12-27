@@ -7,7 +7,7 @@ import type { ApplicationRuntimeContext } from '../foundation/application-contex
 import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { listDocuments, readDocument, writeDocument } from '../foundation/document-store.js'
 import type { LoomScriptMountContent } from './loom-script-contracts.js'
-import { readLoomScriptRevision, readLoomScriptInstallation } from './loom-script-resolution.js'
+import { readLoomScript, readLoomScriptInstallation } from './loom-script-resolution.js'
 import { validateApplicationExtensionStorageScope } from '../extensions/storage-scope.js'
 
 export type ScriptConfigQuery = { mountId: string; runtimeRevision: number; scope: ExtensionStorageScope }
@@ -18,8 +18,8 @@ type Context = Pick<ApplicationRuntimeContext, 'documents' | 'narratives' | 'age
 async function owner(ctx: Context, documents: DocumentTransaction, input: ScriptConfigQuery, write = false, dataTx?: SqliteDataTransaction) {
   const mount = await readDocument<LoomScriptMountContent>(documents, input.mountId, applicationDocumentTypes.loomScriptMount)
   if (!mount.content.enabled || mount.content.runtimeRevision !== input.runtimeRevision) throw new Error('Script instance is no longer active at this revision')
-  const script = await readLoomScriptRevision(documents, mount.content.scriptDocumentId, mount.content.adoptedDocumentVersion)
-  if (!script) throw new Error('Adopted Script revision unavailable')
+  const script = await readLoomScript(documents, mount.content.scriptDocumentId)
+  if (!script) throw new Error('Adopted Script unavailable')
   const capability = write ? 'configs.write' : 'configs.read'
   if (!script.content.requestedCapabilities.includes(capability) || !mount.content.grantedCapabilities.includes(capability)) throw new Error(`Script capability not granted: ${capability}`)
   const installation = script.content.owner.kind === 'extension' ? await readLoomScriptInstallation(documents, script.content.owner) : undefined

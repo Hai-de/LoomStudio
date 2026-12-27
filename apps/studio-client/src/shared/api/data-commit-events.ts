@@ -69,7 +69,8 @@ export function subscribeDataCommits(
           return
         }
         const changesetId = 'changesetId' in data && typeof data.changesetId === 'string' ? data.changesetId : undefined
-        onCommit(operations, changesetId ? { changesetId } : undefined)
+        if (changesetId) onCommit(operations, { changesetId })
+        else onCommit(operations)
       },
     },
   })

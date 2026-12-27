@@ -24,7 +24,7 @@ import type { MarkdownCodeBlockLabels } from '../../shared/ui/markdown-content/m
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, SkeletonText } from '@loom-studio/ui'
 import { confirm } from '../../shared/ui/confirm-dialog/index.js'
 import { ConversationMessageAction, ConversationMessageChrome } from '../../shared/ui/conversation-message-chrome/conversation-message-chrome.js'
-import { ChatComposer } from '../chat-composer/chat-composer.js'
+import { ChatComposer } from '../../features/attachments/chat-composer/chat-composer.js'
 import { AgentMutationApprovalDialog } from './agent-mutation-approval-dialog.js'
 import { AgentCheckpointDialog } from './agent-checkpoint-dialog.js'
 import { RunRecoveryControls, type RunRecoveryControlsProps } from '../../features/narrative-runtime/ui/run-recovery-controls.js'
@@ -301,6 +301,7 @@ export const AgentChatPanel = memo(function AgentChatPanel(props: AgentChatPanel
                         message: props.t('sessions.confirmDeleteSession', {
                           title: props.session.title ?? props.t('sessions.untitledAgentSession'),
                         }),
+                        confirmText: props.t('common.confirmDelete'),
                         danger: true,
                       })) {
                         props.onDeleteSession?.(props.session.id)
@@ -308,7 +309,7 @@ export const AgentChatPanel = memo(function AgentChatPanel(props: AgentChatPanel
                     })()
                   }}
                 >
-                  {props.t('sessions.delete')}
+                  {`${props.t('sessions.delete')}…`}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -371,20 +372,8 @@ export const AgentChatPanel = memo(function AgentChatPanel(props: AgentChatPanel
             }
             if (item.kind === 'timeline-notice') {
               content = (
-                <div
-                  role="status"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    margin: '10px 16px',
-                    fontSize: 'var(--loom-font-size-xs)',
-                    color: 'var(--loom-color-text-tertiary)',
-                  }}
-                >
-                  <span style={{ flex: 1, height: '1px', background: 'var(--loom-color-border-subtle)' }} />
+                <div role="status" className={styles.timelineNotice}>
                   <span>{item.message}</span>
-                  <span style={{ flex: 1, height: '1px', background: 'var(--loom-color-border-subtle)' }} />
                 </div>
               )
             }

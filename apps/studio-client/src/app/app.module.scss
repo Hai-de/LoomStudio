@@ -31,15 +31,15 @@
 }
 
 .canvasStack > :global([data-loom-object='narrative-timeline']) {
-  z-index: 1;
+  z-index: $z-base;
 }
 
 .canvasStack > :global([data-loom-object='agent-composer-layer']) {
-  z-index: 10;
+  z-index: $z-sticky;
 }
 
 .canvasStack > :global([data-agent-raised='true']) {
-  z-index: 40;
+  z-index: $z-overlay;
 }
 
 @include respond-below('compact') {

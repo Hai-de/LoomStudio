@@ -11,20 +11,28 @@ type ThemePreferences = {
   selection: ThemeSelection
   overrides: ThemeOverrides
   customCss: string
+  iconPack: string | null
+  loreRootCharacterAvatar: boolean
   commit(selection: ThemeSelection, overrides: ThemeOverrides): void
   setCustomCss(css: string): void
+  setIconPack(iconPack: string | null): void
+  setLoreRootCharacterAvatar(enabled: boolean): void
 }
 
 export const useThemeStore = create<ThemePreferences>()(persist(set => ({
   selection: defaultThemeSelection,
   overrides: {},
   customCss: '',
+  iconPack: null,
+  loreRootCharacterAvatar: true,
   commit: (selection, overrides) => set({ selection, overrides }),
   setCustomCss: customCss => set({ customCss }),
+  setIconPack: iconPack => set({ iconPack }),
+  setLoreRootCharacterAvatar: loreRootCharacterAvatar => set({ loreRootCharacterAvatar }),
 }), {
   name: 'loom-studio-themes',
   storage: createJSONStorage(() => safeLocalStorage),
-  partialize: ({ selection, overrides, customCss }) => ({ selection, overrides, customCss }),
+  partialize: ({ selection, overrides, customCss, iconPack, loreRootCharacterAvatar }) => ({ selection, overrides, customCss, iconPack, loreRootCharacterAvatar }),
   merge: (saved, current) => {
     if (!saved || typeof saved !== 'object') return current
     const data = saved as Partial<ThemePreferences>
@@ -41,6 +49,8 @@ export const useThemeStore = create<ThemePreferences>()(persist(set => ({
     return {
       ...current, overrides,
       customCss: typeof data.customCss === 'string' ? data.customCss : '',
+      iconPack: typeof data.iconPack === 'string' && data.iconPack.trim() ? data.iconPack : null,
+      loreRootCharacterAvatar: typeof data.loreRootCharacterAvatar === 'boolean' ? data.loreRootCharacterAvatar : true,
       selection: selection && (selection.theme === null || typeof selection.theme === 'string')
         && strings(selection.enhancements) && strings(selection.cssOnly)
         ? { theme: selection.theme, enhancements: [...new Set(selection.enhancements)], cssOnly: [...new Set(selection.cssOnly)] }

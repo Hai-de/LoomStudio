@@ -140,7 +140,7 @@ export function useScopedScriptEditor(props: Input) {
     if (!props.loomScriptsApi) return
     try {
       setBusy(true)
-      await props.loomScriptsApi.updateMount({ mountId: mount.id, enabled: patch.enabled ?? mount.enabled, orderIndex: patch.orderIndex ?? mount.orderIndex, ...(mount.pinnedDocumentVersion !== undefined ? { pinnedDocumentVersion: mount.pinnedDocumentVersion } : {}), grantedCapabilities: patch.grantedCapabilities ?? mount.grantedCapabilities })
+      await props.loomScriptsApi.updateMount({ mountId: mount.id, enabled: patch.enabled ?? mount.enabled, orderIndex: patch.orderIndex ?? mount.orderIndex, grantedCapabilities: patch.grantedCapabilities ?? mount.grantedCapabilities })
       await refresh()
       props.onRuntimeChanged?.()
     } catch (cause) { setError(readError(cause)) } finally { setBusy(false) }

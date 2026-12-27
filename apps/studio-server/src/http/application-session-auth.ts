@@ -1,48 +1,173 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { DeveloperBridgeSettingsStore } from './developer-bridge-settings.js'
 
 const cookieName = 'loom_studio_session'
+const cliClientHeader = 'x-loom-client'
 
 export type ApplicationSession = {
   clientId: string
   sessionId: string
 }
 
+export type AuthFailure = {
+  status: 401 | 403
+  code: string
+  message: string
+}
+
+export type AuthResult =
+  | { ok: true; session: ApplicationSession }
+  | { ok: false; failure: AuthFailure }
+
 export type ApplicationSessionAuth = {
   authenticate(request: IncomingMessage): ApplicationSession | undefined
+  authenticateRequest?(request: IncomingMessage): AuthResult
   bootstrap(request: IncomingMessage, response: ServerResponse): boolean
+  bootstrapRequest?(request: IncomingMessage, response: ServerResponse): { ok: true } | { ok: false; failure: AuthFailure }
   hasAllowedOrigin(request: IncomingMessage): boolean
 }
 
 export function createApplicationSessionAuth(options: {
   allowedOrigins?: string[]
   allowPrivateNetworkOrigins?: boolean
+  developerBridge?: DeveloperBridgeSettingsStore
 } = {}): ApplicationSessionAuth {
   const token = randomBytes(32).toString('base64url')
   const sessionId = randomUUID()
   const allowedOrigins = new Set((options.allowedOrigins ?? []).map(normalizeAllowedOrigin))
   const allowPrivateNetworkOrigins = options.allowPrivateNetworkOrigins ?? false
+  const developerBridge = options.developerBridge
   const session = {
     clientId: `session:${sessionId}`,
     sessionId,
+  }
+  const devBridgeSession: ApplicationSession = {
+    clientId: 'dev-bridge:cli',
+    sessionId: 'dev-bridge',
+  }
+
+  function authenticateRequest(request: IncomingMessage): AuthResult {
+    const bearer = readBearerToken(request)
+    if (bearer !== undefined) {
+      if (!developerBridge) {
+        return {
+          ok: false,
+          failure: {
+            status: 403,
+            code: 'auth.developer_bridge_disabled',
+            message: 'External CLI / Developer Bridge is disabled. Enable it in LoomStudio Settings → General → External CLI / Developer Bridge.',
+          },
+        }
+      }
+      const verified = developerBridge.verifyToken(bearer)
+      if (verified === 'ok') {
+        return { ok: true, session: devBridgeSession }
+      }
+      if (verified === 'disabled') {
+        return {
+          ok: false,
+          failure: {
+            status: 403,
+            code: 'auth.developer_bridge_disabled',
+            message: 'External CLI / Developer Bridge is disabled. Enable it in LoomStudio Settings → General → External CLI / Developer Bridge.',
+          },
+        }
+      }
+      return {
+        ok: false,
+        failure: {
+          status: 401,
+          code: 'auth.developer_bridge_token_invalid',
+          message: 'Invalid Developer Bridge token. Copy the current token from LoomStudio Settings → General → External CLI / Developer Bridge.',
+        },
+      }
+    }
+
+    if (isExternalCliRequest(request)) {
+      if (!developerBridge || !developerBridge.get().enabled) {
+        return {
+          ok: false,
+          failure: {
+            status: 403,
+            code: 'auth.developer_bridge_disabled',
+            message: 'External CLI / Developer Bridge is disabled. Enable it in LoomStudio Settings → General → External CLI / Developer Bridge.',
+          },
+        }
+      }
+      return {
+        ok: false,
+        failure: {
+          status: 401,
+          code: 'auth.developer_bridge_token_required',
+          message: 'Developer Bridge token required. Pass --token <token> or set LOOM_DEV_TOKEN from LoomStudio Settings.',
+        },
+      }
+    }
+
+    const candidate = readCookie(request, cookieName)
+    if (candidate && safeEqual(candidate, token)) {
+      return { ok: true, session }
+    }
+    return {
+      ok: false,
+      failure: {
+        status: 401,
+        code: 'auth.unauthorized',
+        message: 'Application session required',
+      },
+    }
+  }
+
+  function bootstrapRequest(request: IncomingMessage, response: ServerResponse): { ok: true } | { ok: false; failure: AuthFailure } {
+    if (isExternalCliRequest(request)) {
+      if (!developerBridge || !developerBridge.get().enabled) {
+        return {
+          ok: false,
+          failure: {
+            status: 403,
+            code: 'auth.developer_bridge_disabled',
+            message: 'External CLI / Developer Bridge is disabled. Enable it in LoomStudio Settings → General → External CLI / Developer Bridge.',
+          },
+        }
+      }
+      return {
+        ok: false,
+        failure: {
+          status: 401,
+          code: 'auth.developer_bridge_token_required',
+          message: 'Developer Bridge token required. Pass --token <token> or set LOOM_DEV_TOKEN from LoomStudio Settings.',
+        },
+      }
+    }
+    if (!hasAllowedOrigin(request, allowedOrigins, allowPrivateNetworkOrigins)) {
+      return {
+        ok: false,
+        failure: {
+          status: 403,
+          code: 'auth.origin_forbidden',
+          message: 'Request origin is not allowed',
+        },
+      }
+    }
+    const secure = request.headers.origin?.startsWith('https://') ?? false
+    response.writeHead(204, {
+      'cache-control': 'no-store',
+      'set-cookie': serializeSessionCookie(token, secure),
+    })
+    response.end()
+    return { ok: true }
   }
 
   return {
     hasAllowedOrigin: request => hasAllowedOrigin(request, allowedOrigins, allowPrivateNetworkOrigins),
     authenticate: request => {
-      const candidate = readCookie(request, cookieName)
-      return candidate && safeEqual(candidate, token) ? session : undefined
+      const result = authenticateRequest(request)
+      return result.ok ? result.session : undefined
     },
-    bootstrap: (request, response) => {
-      if (!hasAllowedOrigin(request, allowedOrigins, allowPrivateNetworkOrigins)) return false
-      const secure = request.headers.origin?.startsWith('https://') ?? false
-      response.writeHead(204, {
-        'cache-control': 'no-store',
-        'set-cookie': serializeSessionCookie(token, secure),
-      })
-      response.end()
-      return true
-    },
+    authenticateRequest,
+    bootstrap: (request, response) => bootstrapRequest(request, response).ok,
+    bootstrapRequest,
   }
 }
 
@@ -96,6 +221,19 @@ function isPrivateNetworkHostname(hostname: string): boolean {
     if (raw.startsWith('fe80:') || raw.startsWith('fc') || raw.startsWith('fd')) return true
   }
   return false
+}
+
+function readBearerToken(request: IncomingMessage): string | undefined {
+  const header = request.headers.authorization
+  if (!header || Array.isArray(header)) return undefined
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+  return match?.[1]?.trim() || ''
+}
+
+function isExternalCliRequest(request: IncomingMessage): boolean {
+  const value = request.headers[cliClientHeader]
+  const raw = Array.isArray(value) ? value[0] : value
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'authoring-cli'
 }
 
 function readCookie(request: IncomingMessage, name: string): string | undefined {

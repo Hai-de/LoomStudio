@@ -170,17 +170,16 @@ describe('Prompt Resource Store application runtime', () => {
         capabilities: { activation: { kind: 'always' } },
       })
       expect((await promptResources.getResource(created.resource.id))?.rootNode.children?.[0]?.extra).toEqual({ custom: 'retained' })
-      const projection = { zoneId: '@chat.input', entryOrderHint: 20 }
       const edited = await runtime.updatePromptResourceAsset({
         resourceId: created.resource.id, assetId: 'entry', expectedVersion: activation.resource.version,
-        capabilities: { projection },
+        capabilities: { targetAnchorId: '@chat.input' },
       })
       const stored = await promptResources.getResource(created.resource.id)
       expect(stored?.rootNode.children?.[0]?.extra).toEqual({ custom: 'retained' })
-      expect(stored?.rootNode.children?.[0]?.capabilities).toEqual({ projection })
+      expect(stored?.rootNode.children?.[0]?.capabilities).toEqual({ targetAnchorId: '@chat.input' })
       expect(edited.resource.version).toBe(3)
       const refreshed = await runtime.getPromptResource({ resourceId: created.resource.id })
-      expect(refreshed.resource.rootNode.children?.[0]?.capabilities?.projection).toEqual(projection)
+      expect(refreshed.resource.rootNode.children?.[0]?.capabilities?.targetAnchorId).toBe('@chat.input')
     } finally { await engine.close() }
   })
 

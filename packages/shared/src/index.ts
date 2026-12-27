@@ -49,8 +49,15 @@ export type {
   TimelineComponentMount,
   TimelineStateBinding,
 } from './state-contribution.js'
+export {
+  compileSimpleStateRule,
+  compileSimpleStateToCardConfig,
+  decompileSchemaToSimpleRule,
+} from './state-simple-schema.js'
+export type { SimpleStateConfig, SimpleStateRuleValue } from './state-simple-schema.js'
 export type {
   MacroCandidate,
+  MacroDefaultLabels,
   MacroInspection,
   MacroInspectionEntry,
   MacroProviderContext,
@@ -64,6 +71,7 @@ export type {
   MacroSourceKind,
   VariableDiagnostic,
   VariableRenderContext,
+  VariableRenderSpan,
   VariableRenderTrace,
   VariableReadTrace,
   VariableSnapshot,
@@ -75,11 +83,13 @@ export {
   cloneVariableSnapshot,
   cloneVariableRenderTrace,
   createVariableRenderContext,
+  extractReferencedMacroNames,
   isJsonScalar,
   isValidMacroName,
   isReservedMacroName,
   macroNamePattern,
   macroSelectionMatches,
+  normalizeMacroDefaultLabels,
   normalizeMacroOptions,
   normalizeMacroSelections,
   renderVariableMacros,
@@ -149,3 +159,16 @@ export { summarizePackageResource, packageResourceSummaryKinds } from './package
 export type { PackageResourceSummary, PackageResourceSummaryKind } from './package-resource-summary.js'
 
 export { resourceReleaseSchema } from './prompt-resource-contracts.js'
+
+export type {
+  ResourceDownloadSource,
+  ResourceDependency,
+  ResourceKind,
+  ResourceSource,
+  ResourceCandidate,
+  ResourceDownloadTarget,
+  PreparedResourceCandidate,
+  ResourceDownloadTask,
+  ResourceDownloadArtifact,
+  ResourceUpdateRecord,
+} from './resource-downloads.js'

@@ -31,6 +31,8 @@
 5. **facade 是否继续膨胀**：`app/use-studio-state.ts` 只能组合 feature hooks。新增领域时优先新建或扩展对应 feature hook。
 6. **测试是否覆盖抽出的模型逻辑**：非平庸纯函数、排序、映射、树 mutation 至少要有一个最小 runnable check。
 7. **是否绕开已有能力所有者**：缓存型 server state 优先 TanStack Query（`subscribeDataCommits` 需匹配 `'airp.*'`/`'documents.*'` 且依赖自动失效的 Query 不设 `enabled: false`），本地布局与偏好使用 Zustand，无界集合检查 TanStack Virtual，菜单复用 Radix；存量一次性弹窗预览与局部编辑表单中的 `useEffect` 拉取按触及渐进迁移，例外应能说明现有能力为何不适用。
+8. **禁止跨应用相对路径直引服务端源码**：`apps/studio-client` 不得通过相对路径直接 import `apps/studio-server/src/...`（含 `import type`），跨端共享契约统一经 `@loom-studio/shared` 导出。
+9. **样式 Token、缩放与共享 UI 包对齐**：新增或修改 `.module.scss` 不引入未定义 `--loom-*` 变量、硬编码状态色或绕过界面缩放的像素字号；改动 `packages/loom-ui` 样式后须同步构建产物，并核对跨包 `z-index` 层级基线。
 
 如果以上任何一项需要“先暂时这样”，必须在上层 LoomProject 工作区 `workbench/` 的议题目录写成议题，说明限制、风险和后续关闭条件。
 

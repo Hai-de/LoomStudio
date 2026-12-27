@@ -26,17 +26,17 @@ describe('Model tool account confirmation', () => {
       }))))
     try {
       const parent = container.querySelector('dialog')!
-      act(() => container.querySelector<HTMLButtonElement>('button[aria-label="删除提供商账户"]')!.click())
+      act(() => container.querySelector<HTMLButtonElement>('button[aria-label="删除服务商账户"]')!.click())
       const child = parent.querySelector('dialog')!
       expect(child.open).toBe(true)
       expect(onDelete).not.toHaveBeenCalled()
-      const confirm = [...child.querySelectorAll('button')].find(button => button.textContent === '删除提供商账户')!
+      const confirm = [...child.querySelectorAll('button')].find(button => button.textContent === '删除服务商账户')!
       await act(async () => { confirm.click() })
       expect(onDelete).toHaveBeenCalledExactlyOnceWith('account')
       expect(child.open).toBe(true)
       expect(child.querySelector('[role="alert"]')?.textContent).toContain('Account is in use')
       act(() => { child.dispatchEvent(new Event('cancel', { bubbles: true, cancelable: true })) })
-      expect(child.open).toBe(false)
+      await vi.waitFor(() => expect(child.open).toBe(false))
       expect(parent.open).toBe(true)
       expect(closeParent).not.toHaveBeenCalled()
     } finally {

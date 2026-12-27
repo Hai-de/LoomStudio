@@ -159,7 +159,7 @@ describe('Narrative root and helper Session lifecycle', () => {
 
   it('rejects replacing the root with a helper without creating a Timeline or Session', async () => {
     const f = await fixture()
-    await expect(f.render().setPrimaryAgentSession(f.result.agentSession)).rejects.toThrow('故事使用固定根 Session')
+    await expect(f.render().setPrimaryAgentSession(f.result.agentSession)).rejects.toThrow('故事使用固定主会话，请在输入框切换故事预设')
     expect(f.createTimeline).not.toHaveBeenCalled()
     expect(f.createSession).not.toHaveBeenCalled()
     expect(f.render().timeline).toBeUndefined()
@@ -299,7 +299,7 @@ describe('Narrative root and helper Session lifecycle', () => {
     await expect(f.render().submitTurn(f.event)).resolves.toBeUndefined()
     expect(f.createTimeline).not.toHaveBeenCalled()
     expect(f.appendInput).not.toHaveBeenCalled()
-    await expect(f.render().setPrimaryAgentSession(f.result.agentSession)).rejects.toThrow('故事使用固定根 Session')
+    await expect(f.render().setPrimaryAgentSession(f.result.agentSession)).rejects.toThrow('故事使用固定主会话，请在输入框切换故事预设')
     expect(f.createTimeline).not.toHaveBeenCalled()
     await settle(() => f.render().createTimelineFromCard())
     await f.loadRoot()

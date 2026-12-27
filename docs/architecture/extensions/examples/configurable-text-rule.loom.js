@@ -10,7 +10,7 @@
 // @setting {
 //   "key": "narratorName",
 //   "label": "旁白名称",
-//   "description": "将正文中的 [narrator] 显示为这个名称。保存配置后点击刷新生效。",
+//   "description": "将正文中的 [narrator] 显示为这个名称。保存配置后立即生效。",
 //   "type": "string",
 //   "default": "旁白"
 // }

@@ -1,8 +1,8 @@
 import { t as defaultDialogT } from '../../shared/i18n/index.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Dialog } from '@loom-studio/ui'
+import { Button, Dialog, Checkbox } from '@loom-studio/ui'
 import { Download, RefreshCw } from 'lucide-react'
-import type { ResourceCandidate, ResourceDownloadTask, ResourceKind, ResourceUpdateRecord, ResourceDependency } from '../../../../studio-server/src/resource-downloads/types.js'
+import type { ResourceCandidate, ResourceDownloadTask, ResourceKind, ResourceUpdateRecord, ResourceDependency } from '@loom-studio/shared'
 import { MasterDetailWorkbench } from '../../shared/ui/master-detail-workbench/master-detail-workbench.js'
 import { formatDateTime, t as defaultT, type Translator } from '../../shared/i18n/index.js'
 import styles from './resource-downloads-dialog.module.scss'
@@ -185,8 +185,8 @@ export function ResourceDownloadsPanel(props: {
               {item.error && <p role="alert">{item.error}</p>}
               <details className={styles.policy}>
                 <summary>{t('downloads.updateOptions')}</summary>
-                <label><input type="checkbox" checked={item.prerelease} disabled={busy} onChange={event => { const prerelease = event.currentTarget.checked; void run(() => updatePolicy(item.id, { prerelease })) }} />{t('downloads.acceptPrerelease')}</label>
-                <label><input type="checkbox" checked={item.fixed} disabled={busy || item.sourcePinned} onChange={event => { const fixed = event.currentTarget.checked; void run(() => updatePolicy(item.id, { fixed })) }} />{t('downloads.fixCurrent')}</label>
+                <label><Checkbox checked={item.prerelease} disabled={busy} onChange={event => { const prerelease = event.currentTarget.checked; void run(() => updatePolicy(item.id, { prerelease })) }} />{t('downloads.acceptPrerelease')}</label>
+                <label><Checkbox checked={item.fixed} disabled={busy || item.sourcePinned} onChange={event => { const fixed = event.currentTarget.checked; void run(() => updatePolicy(item.id, { fixed })) }} />{t('downloads.fixCurrent')}</label>
                 <small>{item.sourcePinned ? t('downloads.sourcePinnedHint') : t('downloads.unfixHint')}</small>
               </details>
               {next && item.status === 'available' && <>

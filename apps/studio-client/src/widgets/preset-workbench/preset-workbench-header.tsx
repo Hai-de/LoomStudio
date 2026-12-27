@@ -9,12 +9,13 @@ import { STUDIO_PANEL_PRESENTATION } from '../../shared/studio-shell/studio-pane
 import type { Translator } from '../../shared/i18n/index.js'
 
 export function PresetWorkbenchHeader(props: {
-  library?: boolean
+  activePresetId?: string
   resources: PromptResource[]
   selectedResourceId?: string
   t: Translator
   workspaceId: string
   onSelectResource?: (resourceId: string) => void
+  onOpenQuickSwitch?: (resourceId?: string) => void
 }) {
   const definition = STUDIO_PANEL_PRESENTATION.agent
   const presetResources = useMemo(() => props.resources.filter(r => r.resourceKind === 'preset'), [props.resources])
@@ -22,14 +23,14 @@ export function PresetWorkbenchHeader(props: {
   const openAssetDetail = useStudioLayoutStore(state => state.openAssetDetail)
   const setAssetPane = useStudioLayoutStore(state => state.setAssetPane)
 
-  const selectedResource = props.selectedResourceId
+  const selectedResource = (props.selectedResourceId
     ? presetResources.find(r => r.id === props.selectedResourceId)
-    : (selectedId ? presetResources.find(resource => resource.id === selectedId || resource.rootNode.id === selectedId || Boolean(findContextAssetNode([resource.rootNode], selectedId))) : undefined)
-      ?? (props.library ? undefined : presetResources[0])
+    : undefined)
+    ?? (selectedId ? presetResources.find(resource => resource.id === selectedId || resource.rootNode.id === selectedId || Boolean(findContextAssetNode([resource.rootNode], selectedId))) : undefined)
+    ?? (props.activePresetId ? presetResources.find(r => r.id === props.activePresetId) : undefined)
+    ?? presetResources[0]
 
-  const isLibrary = Boolean(props.library && !selectedResource)
-
-  const breadcrumbs = isLibrary || !selectedResource || !selectedId
+  const breadcrumbs = !selectedResource || !selectedId
     ? []
     : buildContextPathSegments(
       findContextAssetPath([readPromptResourceWorkbenchRoot(selectedResource)], selectedId),
@@ -42,12 +43,13 @@ export function PresetWorkbenchHeader(props: {
   return (
     <ContextAssetHeader
       Icon={definition.Icon}
-      title={isLibrary ? props.t('preset.workbench.library') : props.t(definition.labelKey)}
+      title={props.t(definition.labelKey)}
       breadcrumbs={breadcrumbs}
-      resources={isLibrary ? [] : presetResources}
-      selectedResourceId={isLibrary ? undefined : props.selectedResourceId ?? selectedResource?.id}
+      resources={presetResources}
+      selectedResourceId={selectedResource?.id}
       t={props.t}
-      onSelectResource={resourceId => props.onSelectResource?.(resourceId)}
+      onSelectResource={props.onSelectResource}
+      onOpenQuickSwitch={props.onOpenQuickSwitch}
     />
   )
 }

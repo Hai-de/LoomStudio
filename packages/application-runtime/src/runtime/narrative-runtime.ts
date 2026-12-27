@@ -12,7 +12,7 @@ import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { readDocument, writeDocument } from '../foundation/document-store.js'
 import { normalizeCardContent, parseCardExtensionAdoptions, readOpening } from '../cards/card.js'
 import { composeStateContributions, createCardStateContribution, materializeStateContribution } from '../state/state-contribution.js'
-import { expandTimelineStateBindings } from '../state/state-definition.js'
+import { expandTimelineStateBindings, validateStateValue } from '../state/state-definition.js'
 import type { StateContributionSource } from '../state/state-contribution-registry.js'
 import { createVariableRenderContext, renderVariableMacros, type VariableRenderContext } from '../prompt/variables.js'
 import { fromStoredResource } from '../prompt/prompt-resource-mapper.js'
@@ -22,9 +22,16 @@ import type { ExtensionStateInitializationContext } from '@loom-studio/extension
 import { extensionInstallationId } from '@loom-studio/extension-sdk'
 import { timelineExtensionParticipationId } from '../extensions/timeline-participation.js'
 import { readTimelineRuntimeContext, timelineRuntimeContextId } from '../narrative/timeline-runtime-context.js'
-import { hardDeleteNarrativeTimelineRows } from './trash-runtime.js'
-import { deleteTimelinePresetConfigs, listTimelinePresetConfigs, timelinePresetConfigId } from '../prompt/timeline-preset-config.js'
-import { isRecord, normalizeMacroSelections } from '@loom-studio/shared'
+import { purgeTimelineDataInTransaction } from './trash-runtime.js'
+import {
+  listTimelinePresetConfigs,
+  readTimelineCardMacroConfig,
+  splitMacroSelectionsByScope,
+  timelineCardMacroPresetKey,
+  timelinePresetConfigId,
+  type TimelinePresetConfigContent,
+} from '../prompt/timeline-preset-config.js'
+import { canonicalMacroName, isRecord, normalizeMacroSelections } from '@loom-studio/shared'
 import { createAgentStore, type AgentTranscriptEntryData, type NarrativeSwipeGroup } from '../data/index.js'
 import type { NarrativeNode, NarrativePage } from '../data/index.js'
 import { createNarrativeSampler } from '../narrative/sampling.js'
@@ -63,7 +70,6 @@ import {
   requireAgents,
   requireDocumentParticipant,
   requireNarratives,
-  tombstoneExtensionStorageScope,
 } from './context.js'
 import { executeDocumentMutation } from '../foundation/mutation.js'
 
@@ -97,6 +103,8 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
       if (!revision) throw new Error('Narrative State revision not found')
       const runtime = await readTimelineRuntimeContext(ctx, timeline.id)
       const variables = await readAgentTurnVariables(ctx, revision.snapshot, content.name, hasPlayerProfile(runtime))
+      const savedCardMacroConfig = await readTimelineCardMacroConfig(ctx.documents, timeline.id)
+      applyCardStaticMacrosToContext(variables, card.id, content, savedCardMacroConfig?.macroSelections)
       const selected = input.openingContent === undefined ? readOpening(content, variables, input.openingId) : undefined
       const openingContent = input.openingContent !== undefined ? renderVariableMacros(input.openingContent, variables) : selected!.content
       requestContext?.abortSignal?.throwIfAborted()
@@ -175,8 +183,26 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
       } }
     }),
 
-    importTimelineArchive: async (input: { source: string }) => {
+    importTimelineArchive: async (input: { source: string }, requestContext?: RuntimeRequestContext) => {
       const archive = parseTimelineArchive(input.source)
+      if (archive.runtimeContext?.stateBindings.length) {
+        for (const revision of archive.state.revisions) {
+          for (const binding of archive.runtimeContext.stateBindings) {
+            let current: unknown = revision.snapshot
+            let found = true
+            for (const segment of binding.path.split('.')) {
+              if (typeof current !== 'object' || current === null || Array.isArray(current) || !Object.hasOwn(current, segment)) {
+                found = false
+                break
+              }
+              current = (current as Record<string, unknown>)[segment]
+            }
+            if (found) {
+              validateStateValue(current as import('@loom-studio/shared').JsonValue, binding.schema, `timeline.${binding.path}`)
+            }
+          }
+        }
+      }
       const archivedAgent = archive.agent
       const narratives = requireNarratives(ctx)
       const timelineId = ctx.createId('timeline')
@@ -243,7 +269,7 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
       const pendingId = timelineArchivePendingId(timelineId)
       const receivedAt = ctx.now()
       const result = await ctx.dataEngine.transact(
-        narrativeWriteContext(undefined, 'application.importTimelineArchive'),
+        narrativeWriteContext(requestContext, 'application.importTimelineArchive'),
         async dataTx => requireDocumentParticipant(ctx).participateTransaction(dataTx, async documents => {
           // Receive opaque data with the core Timeline before any external participant runs.
           if (retainedBlocks.length) await documents.write({
@@ -336,7 +362,7 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
       if (retainedBlocks.length) {
         const pendingNamespaces = new Set([...participantResult.unknownNamespaces, ...participantResult.failures.map(failure => failure.namespace)])
         try {
-          await executeDocumentMutation(ctx.documents, undefined, 'application.importTimelineArchive.pendingParticipants', async documents => {
+          await executeDocumentMutation(ctx.documents, requestContext, 'application.importTimelineArchive.pendingParticipants', async documents => {
             const existing = await readDocument<TimelineArchivePendingContent>(documents, pendingId, applicationDocumentTypes.timelineArchivePending)
             const blocks = retainedBlocks.filter(block => pendingNamespaces.has(block.namespace))
             if (!blocks.length) {
@@ -592,41 +618,14 @@ export function createNarrativeRuntimeMethods(ctx: NarrativeRuntimeContext) {
         forgetDeletedSessionSummaries(ctx.agents, deletedSessionIds)
         return { deleted: true as const, mutation: { changesetId: result.commit.changesetId } }
       }
+      const existing = await narratives.getTimeline(input.timelineId)
+      if (!existing) throw new Error(`Narrative timeline not found: ${input.timelineId}`)
       const scope = await ctx.states.getScope({ kind: 'timeline', ownerId: input.timelineId })
       const documentParticipant = requireDocumentParticipant(ctx)
       const result = await ctx.dataEngine.transact(
         narrativeWriteContext(requestContext, 'application.deleteNarrativeTimeline'),
         async dataTx => documentParticipant.participateTransaction(dataTx, async documents => {
-          const timeline = narratives.transaction(dataTx).deleteTimeline(input)
-          hardDeleteNarrativeTimelineRows(dataTx.database, input.timelineId)
-          await tombstoneExtensionStorageScope(documents, { kind: 'agent-session', agentSessionId: input.timelineId })
-          if (ctx.agents) {
-            const agents = ctx.agents.transaction(dataTx)
-            let page
-            do {
-              // Deleted sessions invalidate cursors; read the first live page again.
-              page = agents.listSessions({ timelineId: input.timelineId, limit: 100 })
-              for (const session of page.sessions) {
-                agents.deleteSession({ agentSessionId: session.id })
-                deletedSessionIds.add(session.id)
-                await tombstoneExtensionStorageScope(documents, {
-                  kind: 'agent-session',
-                  agentSessionId: session.id,
-                })
-              }
-            } while (page.nextCursor)
-          }
-          if (scope) ctx.states.transaction(dataTx).tombstoneScope({ scopeId: scope.id })
-          const runtimeContext = await documents.get(timelineRuntimeContextId(input.timelineId))
-          if (runtimeContext && !runtimeContext.meta.tombstone) {
-            await documents.delete({ id: runtimeContext.id})
-          }
-          await deleteTimelinePresetConfigs(documents, input.timelineId)
-          await tombstoneExtensionStorageScope(documents, {
-            kind: 'timeline',
-            timelineId: input.timelineId,
-          })
-          return timeline
+          await purgeTimelineDataInTransaction(ctx, dataTx, documents, input.timelineId, scope?.id, deletedSessionIds)
         }, { allowEmpty: true }),
       )
       forgetDeletedSessionSummaries(ctx.agents, deletedSessionIds)
@@ -680,6 +679,47 @@ function orderArchiveItems<T extends { id: string }>(items: T[], parentId: (item
     if (remaining.size === before) throw new Error('Timeline archive contains a cycle or missing parent')
   }
   return ordered
+}
+
+function applyCardStaticMacrosToContext(
+  context: VariableRenderContext,
+  cardId: string,
+  card: CardSourceContent,
+  selections?: Record<string, string | { sourceId: string; optionId?: string }>,
+): void {
+  const cardSourceId = `card:${cardId}`
+  const names = new Set<string>([
+    ...Object.keys(card.macros ?? {}),
+    ...Object.keys(card.macroOptions ?? {}),
+  ])
+  for (const name of names) {
+    const canonical = canonicalMacroName(name)
+    const rawSelection = selections
+      ? Object.entries(selections).find(([key]) => canonicalMacroName(key) === canonical)?.[1]
+      : undefined
+    const ref = typeof rawSelection === 'string' ? { sourceId: rawSelection } : rawSelection
+    let resolvedValue: string | undefined
+    if (ref && ref.sourceId === cardSourceId && ref.optionId) {
+      const optionList = Object.entries(card.macroOptions ?? {}).find(([key]) => canonicalMacroName(key) === canonical)?.[1]
+      resolvedValue = optionList?.find(option => option.id === ref.optionId)?.value
+    }
+    if (resolvedValue === undefined) {
+      const defaultEntry = Object.entries(card.macros ?? {}).find(([key]) => canonicalMacroName(key) === canonical)
+      if (defaultEntry) resolvedValue = defaultEntry[1]
+      else {
+        const optionList = Object.entries(card.macroOptions ?? {}).find(([key]) => canonicalMacroName(key) === canonical)?.[1]
+        if (optionList?.length === 1) resolvedValue = optionList[0]!.value
+      }
+    }
+    if (resolvedValue !== undefined) {
+      Object.defineProperty(context.snapshot.computed, name, {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: resolvedValue,
+      })
+    }
+  }
 }
 
 async function createTimelineFromCard(
@@ -769,7 +809,10 @@ async function createTimelineFromCard(
   const baseState = materializeStateContribution(composeStateContributions(`initial:${card.id}`, [
     playerContribution, baseContribution, ...contributionSources.map(source => source.contribution),
   ])).snapshot
+  const initialMacroSelections = input.macroSelections ? normalizeMacroSelections(input.macroSelections) : undefined
+  const initialCardMacroSelections = initialMacroSelections ? splitMacroSelectionsByScope(initialMacroSelections).cardSelections : undefined
   const variables = await readAgentTurnVariables(ctx, baseState, cardContent.name, true)
+  applyCardStaticMacrosToContext(variables, card.id, cardContent, initialCardMacroSelections)
   const selectedOpening = input.openingContent === undefined ? readOpening(cardContent, variables, input.openingId) : undefined
   const initialOpening = input.openingContent !== undefined ? renderVariableMacros(input.openingContent, variables) : selectedOpening!.content
   const initializationInstallations = new Map(await readAvailableExtensionInstallations(ctx.documents, card.id, null))
@@ -820,6 +863,7 @@ async function createTimelineFromCard(
     contributionSources,
   })
   const openingVariables = createVariableRenderContext({ ...variables.snapshot, timeline: initialState })
+  applyCardStaticMacrosToContext(openingVariables, card.id, cardContent, initialCardMacroSelections)
   const openingContent = input.openingContent !== undefined ? renderVariableMacros(input.openingContent, openingVariables)
     : readOpening(cardContent, openingVariables, input.openingId).content
   requestContext?.abortSignal?.throwIfAborted()
@@ -845,6 +889,18 @@ async function createTimelineFromCard(
         content: runtimeContext,
         ifNotExists: true,
       })
+      if (initialCardMacroSelections && Object.keys(initialCardMacroSelections).length > 0) {
+        await writeDocument<TimelinePresetConfigContent>(documents, {
+          id: timelinePresetConfigId(timelineId, timelineCardMacroPresetKey),
+          type: applicationDocumentTypes.timelinePresetConfig,
+          content: {
+            timelineId,
+            presetId: timelineCardMacroPresetKey,
+            macroSelections: initialCardMacroSelections,
+          },
+          ifNotExists: true,
+        })
+      }
       await writeDocument<TimelineExtensionParticipationContent>(documents, {
         id: timelineExtensionParticipationId(timelineId),
         type: applicationDocumentTypes.timelineExtensionParticipation,
@@ -862,13 +918,6 @@ async function createTimelineFromCard(
         },
         ifNotExists: true,
       })
-      stateTx.createScope({ id: stateScopeId, kind: 'timeline', ownerId: timelineId })
-      stateTx.createRevision({
-        id: stateRevisionId,
-        scopeId: stateScopeId,
-        snapshot: initialState,
-        operations: [],
-      })
       const created = narrativeTx.createTimeline({
         id: timelineId,
         primaryBranchId: branchId,
@@ -878,6 +927,13 @@ async function createTimelineFromCard(
         promptResourceIds: cardContent.promptResourceIds ?? [],
         opening: { id: selectedOpening?.id, locked: history !== undefined },
         openingNode: openingContent.trim() ? { body: { format: 'loom-markdown.v1', raw: openingContent } } : undefined,
+      })
+      stateTx.createScope({ id: stateScopeId, kind: 'timeline', ownerId: timelineId })
+      stateTx.createRevision({
+        id: stateRevisionId,
+        scopeId: stateScopeId,
+        snapshot: initialState,
+        operations: [],
       })
       const agentPresetId = input.agentPresetId ?? framework.presetId
       if (agentPresetId) {

@@ -84,6 +84,8 @@ External Source
 
 同一变量值中出现的 Macro 标记不构成新的结构化注入。需要独立来源、激活或排序的状态栏等内容，应产出 Prompt Contribution；只需嵌入宿主正文的一段字符串可以使用宏，不按文本长短划分。宏不会递归生成节点。
 
+异步构建路径（`processPrompt` / `composeAgentTurnPrompt`）在规划阶段前将 `matchMode: 'regex'` 的关键词激活下沉至独立 Worker 限时求值（默认 2 秒），超时按未命中处理并写入 `prompt.keyword_regex_timeout` 诊断。`planPromptBlocks` 仅在确实存在关键词激活条目时才构建并小写化扫描文本；`message` 节点的角色只认显式 `capabilities.roleHint`（缺省 `system`），不再从 `meta` 文本猜测。
+
 ## 当前与历史文档
 
 - [`injection-and-inline-expansion.md`](injection-and-inline-expansion.md) — Anchor / Slot 与宏的消费边界，以及 Agent 主动读取的领域交界；

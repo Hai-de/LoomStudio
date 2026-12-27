@@ -9,6 +9,7 @@ import { useLogHistory } from '../../features/log-viewer/model/use-log-history.j
 import { formatLogReport, selectDiagnosticContext } from '../../features/log-viewer/model/log-report.js'
 import { filterLogRecords } from '../../features/log-viewer/model/log-presentation.js'
 import type { StudioApi } from '../../shared/api/studio-api.js'
+import { tryWriteClipboardText } from '../../shared/browser/clipboard.js'
 import { downloadBlob } from '../../shared/browser/download.js'
 import type { Translator } from '../../shared/i18n/index.js'
 import { highestLogLevel, moreSevereLogLevel } from './log-viewer-model.js'
@@ -192,8 +193,8 @@ export function LogViewer(props: {
   }
 
   async function copyReport() {
-    try { await navigator.clipboard.writeText(report![reportMode]); setCopyState('copied') }
-    catch { setCopyState('failed') }
+    const ok = await tryWriteClipboardText(report![reportMode])
+    setCopyState(ok ? 'copied' : 'failed')
   }
 
   function closeReport() {

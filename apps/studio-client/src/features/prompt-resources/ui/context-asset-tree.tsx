@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react'
 import { isPromptMessageSequence } from '@loom-studio/shared'
 import { Anchor, ArrowRightLeft, Book, Bot, Code2, Cog, Copy, Cpu, FileText, Folder, FolderOpen, FolderPlus, MessageSquare, MessagesSquare, Pencil, Plus, Trash2, UserRound, Wrench } from 'lucide-react'
 import type { ContextAssetNode } from '../../../entities/index.js'
 import { t as defaultT, type Translator } from '../../../shared/i18n/index.js'
+import { ShortcutKbd } from '../../../shared/shortcuts/index.js'
 import type { MenuAction } from '@loom-studio/ui'
 export { resolveVirtualDisplayName } from '../model/context-asset-tree.js'
 
@@ -26,7 +28,7 @@ type ContextAssetTreeActionsInput = {
 export type ContextAssetActivationTone = 'always' | 'conditional' | 'manual'
 
 // Both authoring nodes and historical snapshots can supply these display-only facts.
-type ContextAssetAppearance = Pick<ContextAssetNode, 'id' | 'kind' | 'category' | 'enabled'> & {
+type ContextAssetAppearance = Pick<ContextAssetNode, 'id' | 'kind' | 'category' | 'enabled' | 'avatarUrl'> & {
   projection?: { lifecycle?: string }
   capabilities?: {
     targetAnchorId?: string
@@ -46,10 +48,11 @@ function readContextAssetActivationTone(node: ContextAssetAppearance): ContextAs
     if (activation.kind === 'manual') return 'manual'
   }
   const lifecycle = node.projection?.lifecycle ?? node.capabilities?.lifecycle?.lifecycle
+  if (lifecycle === 'manual') return 'manual'
   if (lifecycle === 'always') return 'always'
   if (lifecycle === 'conditional' || lifecycle === 'fresh' || lifecycle === 'current-turn') return 'conditional'
 
-  return 'manual'
+  return 'always'
 }
 
 export type ContextAssetBadgeInfo = {
@@ -83,12 +86,32 @@ export function readContextAssetBadgeInfo(
   return { tone, label: t('context.activation.badgeAiSearch') }
 }
 
+function LoreRootAvatar({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(false) }, [src])
+  if (failed) return <Book aria-hidden="true" />
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      decoding="async"
+      draggable={false}
+      onError={() => setFailed(true)}
+      style={{ width: 16, height: 16, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+    />
+  )
+}
+
 export function renderContextAssetTreeIcon(node: ContextAssetAppearance, expanded: boolean, t: Translator = defaultT) {
   if (node.kind === 'slot') return null
   if (node.id.endsWith(':tools')) return <Wrench aria-hidden="true" />
   if (node.id.endsWith(':model')) return <Cpu aria-hidden="true" />
   if (node.category === 'preset-root') return <Bot aria-hidden="true" />
-  if (node.kind === 'module') return <Book />
+  if (node.category === 'lore-root') {
+    return node.avatarUrl ? <LoreRootAvatar src={node.avatarUrl} /> : <Book aria-hidden="true" />
+  }
+  if (node.kind === 'module') return <Book aria-hidden="true" />
   if (node.kind === 'folder') return expanded ? <FolderOpen /> : <Folder />
   if (isPromptMessageSequence(node)) return <MessagesSquare aria-hidden="true" />
   if (node.kind === 'virtual') return <Anchor />
@@ -161,7 +184,7 @@ export function readContextAssetTreeActions(
 
   if (node.category === 'lore-root' && input.onViewAnchors) {
     if (items.length) items.push({ id: 'view-separator', type: 'separator' })
-    items.push({ icon: <Anchor aria-hidden="true" />, id: 'viewAnchors', label: input.t('context.anchors.title'), onSelect: () => input.onViewAnchors!(node.id) })
+    items.push({ icon: <Anchor aria-hidden="true" />, id: 'viewAnchors', label: `${input.t('context.anchors.title')}…`, onSelect: () => input.onViewAnchors!(node.id) })
   }
 
   if (node.kind === 'message' && input.onChangeRole) {
@@ -186,7 +209,7 @@ export function readContextAssetTreeActions(
   if (canDuplicate || !isReadOnlyContextAssetTreeNode(node)) {
     items.push({ id: 'edit-separator', type: 'separator', label: input.t('context.menuGroupEdit') })
   }
-  if (canDuplicate) items.push({ icon: <Copy aria-hidden="true" />, id: 'duplicate', label: input.t('context.actionDuplicate'), onSelect: () => input.onDuplicate(node.id) })
+  if (canDuplicate) items.push({ icon: <Copy aria-hidden="true" />, id: 'duplicate', label: input.t('context.actionDuplicate'), shortcut: <ShortcutKbd commandId="tree.duplicate" />, onSelect: () => input.onDuplicate(node.id) })
   if (canDuplicate && input.onCopyToResource) {
     items.push({ icon: <Copy aria-hidden="true" />, id: 'copyToResource', label: input.t('context.actionCopyToBook'), onSelect: () => input.onCopyToResource!(node.id) })
   }
@@ -194,11 +217,11 @@ export function readContextAssetTreeActions(
     items.push({ icon: <ArrowRightLeft aria-hidden="true" />, id: 'moveToResource', label: input.t('context.actionMoveToBook'), onSelect: () => input.onMoveToResource!(node.id) })
   }
   if (!isReadOnlyContextAssetTreeNode(node)) {
-    items.push({ icon: <Pencil aria-hidden="true" />, id: 'rename', label: input.t('context.actionRename'), onSelect: () => input.onRename?.(node.id) })
+    items.push({ icon: <Pencil aria-hidden="true" />, id: 'rename', label: input.t('context.actionRename'), shortcut: <ShortcutKbd commandId="tree.rename" />, onSelect: () => input.onRename?.(node.id) })
   }
   if (canDuplicate || (isPromptMessageSequence(node) && !isReadOnlyContextAssetTreeNode(node))) {
     if (items.length > 0) items.push({ id: 'delete-separator', type: 'separator', label: input.t('context.menuGroupDelete') })
-    items.push({ icon: <Trash2 aria-hidden="true" />, id: 'delete', label: input.t('context.actionDelete'), onSelect: () => input.onDelete(node.id), tone: 'danger' })
+    items.push({ icon: <Trash2 aria-hidden="true" />, id: 'delete', label: input.t('context.actionDelete'), shortcut: <ShortcutKbd commandId="tree.delete" />, onSelect: () => input.onDelete(node.id), tone: 'danger' })
   }
   return items
 }

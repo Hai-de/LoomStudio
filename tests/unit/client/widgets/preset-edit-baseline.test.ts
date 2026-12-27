@@ -12,7 +12,7 @@ let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
 const t = createTranslator('zh-CN')
 beforeEach(() => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   container = document.createElement('div'); document.body.append(container); root = createRoot(container)
   useStudioLayoutStore.getState().setViewPreference('preset.configuration', 'lore')
 })
@@ -75,7 +75,7 @@ it('preserves input typed after saving a tool while accepting its committed vers
   let tool = { id: 'tool', version: 1, name: 'Original', description: '', owner: { namespace: 'test' }, input: { kind: 'structured', schema: {} } } as AgentToolDefinition
   const commit = Promise.withResolvers<void>()
   const onUpdateTool = vi.fn((_tool: AgentToolDefinition) => commit.promise)
-  const props = { active: true, resources: [], loreMounts: [], toolMounts: [], draftResourceIds: [], routeToolId: 'tool', t, onUpdateTool } as unknown as ComponentProps<typeof PresetWorkbench>
+  const props = { active: true, searchQuery: '', onSearchQueryChange: vi.fn(), resources: [], loreMounts: [], toolMounts: [], draftResourceIds: [], routeToolId: 'tool', t, onUpdateTool } as unknown as ComponentProps<typeof PresetWorkbench>
   const render = async () => { await act(async () => root.render(createElement(PresetWorkbench, { ...props, tools: [tool] }))) }
   await render()
   const form = container.querySelector('form')!

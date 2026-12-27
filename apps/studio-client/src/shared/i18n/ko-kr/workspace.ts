@@ -29,7 +29,7 @@ export const messages = {
   'sessionMemory.noBuffer': '이번 인계에서는 버퍼 메시지가 유지되지 않았습니다',
   'sessionMemory.newAfterHandoff': '인계 후 추가됨',
   'sessionMemory.newAfterHandoffText': '메시지 #{{from}}–#{{to}}은(는) 계속 원문을 유지합니다.',
-  'sessionMemory.sequenceHint': '이는 현재 세션의 메시지 번호이며 이야기 Timeline 계층이 아닙니다. 도구 기록은 해당 작업 구간과 함께 처리됩니다.',
+  'sessionMemory.sequenceHint': '번호는 현재 세션의 메시지 순서를 따르며, 도구 기록은 해당 구간과 함께 정리됩니다.',
   'sessionMemory.summaryLabel': '세션 요약',
   'sessionMemory.preview': '미리보기',
   'sessionMemory.editSummary': '요약 편집',

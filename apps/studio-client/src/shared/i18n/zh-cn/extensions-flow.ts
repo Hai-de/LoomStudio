@@ -9,7 +9,7 @@ export const messages = {
   "renderer.flow.codeCommitted": "代码已提交；后续步骤未完成。",
   "renderer.flow.codeNotCommitted": "代码尚未提交。",
   "renderer.flow.commitUnknown": "代码提交状态未知，请核对安装与恢复记录。",
-  "renderer.flow.manualGuide": "请先保留这些记录与目录，核对包版本、备份及当前安装状态，再由维护者按扩展恢复说明手动处理。此处不会自动恢复代码或授权。",
+  "renderer.flow.manualGuide": "请先保留这些记录与目录，核对包版本、备份和当前安装状态后，按扩展恢复说明手动处理。",
   "renderer.flow.recoveryTitle": "需要人工处理的扩展恢复记录",
   "renderer.flow.refresh": "刷新",
   "renderer.flow.loading": "正在读取恢复记录…",

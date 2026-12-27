@@ -120,7 +120,7 @@ export async function writePreparedTextTransformScript(documents: DocumentTransa
       id: input.mountId, type: applicationDocumentTypes.loomScriptMount,
       content: { target, scriptDocumentId: script.id, enabled, orderIndex: input.rule.orderIndex,
         settings: input.settings ?? {}, runtimeRevision: enabled ? 1 : 0,
-        ...(enabled ? { adoptedDocumentVersion: script.version, adoptedSettings: resolveLoomScriptSettings(input.metadata.settings, input.settings ?? {}) } : {}),
+        ...(enabled ? { adoptedSourceDigest: script.content.sourceDigest, adoptedSettings: resolveLoomScriptSettings(input.metadata.settings, input.settings ?? {}) } : {}),
         grantedCapabilities: [], origin: { ...(input.rule.origin ?? {}), ...(input.fileName ? { orderOverride: true } : {}), ...(input.groupOrder !== undefined ? { groupOrder: input.groupOrder } : {}) },
         createdAt: input.rule.createdAt, updatedAt: input.rule.updatedAt },
     })
@@ -217,7 +217,6 @@ function scriptOwner(rule: TextTransformRuleContent): LoomScriptOwner {
 
 function textRuleOwner(owner: LoomScriptOwner): TextRuleOwner {
   if (owner.kind === 'user') return { kind: 'user-override' }
-  if (owner.kind === 'workspace') return { kind: 'workspace' }
   if (owner.kind === 'extension') return { kind: 'extension', packageId: owner.packageId }
   return owner
 }

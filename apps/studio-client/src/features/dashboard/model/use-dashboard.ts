@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import type { StudioApi } from '../../../shared/api/studio-api.js'
 import { formatDate, formatDateTime, t as defaultT, type Translator } from '../../../shared/i18n/index.js'
-import type { DashboardPeriod, DashboardSnapshot, DashboardTone, DashboardView, UsageDay } from '../../../widgets/dashboard/dashboard-view.js'
+import type { DashboardPeriod, DashboardSnapshot, DashboardTone, DashboardView, UsageDay } from './dashboard-view.js'
 
 const tones: DashboardTone[] = ['accent', 'info', 'success', 'warning', 'pink', 'cyan', 'muted']
 function captureRange(period: DashboardPeriod) {

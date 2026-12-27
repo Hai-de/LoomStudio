@@ -4,7 +4,7 @@ export type CardStateTemplate = {
   id: string
   templateVersion: number
   schema: JsonObject
-  initial: JsonObject
+  initial: import('@loom-studio/shared').JsonValue
   componentKey?: string
   targetEntityTypeIds?: string[]
   label?: string
@@ -36,6 +36,7 @@ export type Card = {
   derivedFrom?: { artifactId: string }
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
   id: string
   version: number
   name: string
@@ -53,7 +54,7 @@ export type Card = {
   timelineComponentMounts?: TimelineComponentMount[]
   stateContributionIds?: string[]
   extensionAdoptions?: Array<{ packageId: string; target: 'global' | 'card' }>
-  timelineStateBindings?: Array<{ path: string; templateId: string; templateVersion: number; initial?: JsonObject }>
+  timelineStateBindings?: Array<{ path: string; templateId: string; templateVersion: number; initial?: import('@loom-studio/shared').JsonValue }>
   media?: CardMedia
   preset?: {
     system?: string

@@ -64,7 +64,7 @@ Card Bundle 导出以当前 canonical 字段覆盖原值，同时透传导入对
 
 ## 4. Media Asset 数据面与容器解耦
 
-正式媒体使用稳定 `assetId`。`POST /assets` 接受 raw HTTP body，创建 Blob 与 Media Asset；`GET /assets/:assetId` 和 `HEAD /assets/:assetId` 返回正确 MIME、长度、immutable cache 与 `nosniff`。大型媒体通过上述独立 HTTP 路径传输，不放入 tRPC JSON 请求体进行 base64 编码。
+正式媒体使用稳定 `assetId`。`POST /assets` 接受 raw HTTP body，创建 Blob 与 Media Asset；`GET /assets/:assetId`、`HEAD /assets/:assetId` 与 `/cards/:id/media/:kind` 返回正确 MIME、长度、immutable/协商缓存、`x-content-type-options: nosniff` 与 `content-security-policy: sandbox; script-src 'none'`（防止 SVG/HTML 媒体在同源直接打开时执行脚本）。大型媒体通过上述独立 HTTP 路径传输，不放入 tRPC JSON 请求体进行 base64 编码；二进制导入端点（如 PNG / `.loomcard`）超限时返回 HTTP `413`（`card.payload_too_large`）并处理 `aborted` / `close` 断连清理。
 
 Card 资产模型已将**容器与内部素材解耦**：
 - 媒体素材不限于静态头像或封面，支持保存 GIF、APNG、WebP、音频与视频等测试/业务素材；

@@ -58,7 +58,6 @@ export type EditorProjection = {
 
 export type CompiledPrompt = {
   messages: CompiledMessage[]
-  editorProjection: EditorProjection
   observation?: ObservationBuild
 }
 

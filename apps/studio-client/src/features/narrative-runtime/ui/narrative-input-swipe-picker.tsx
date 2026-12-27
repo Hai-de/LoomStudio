@@ -1,6 +1,6 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
 import { useId, useState } from 'react'
-import { Dialog } from '@loom-studio/ui'
+import { Dialog, Radio } from '@loom-studio/ui'
 import type { NarrativeSwipeView } from '../model/use-narrative-runtime.js'
 import type { Translator } from '../../../shared/i18n/index.js'
 import { SwipeControl } from '../../../shared/ui/swipe-control/swipe-control.js'
@@ -31,7 +31,7 @@ export function NarrativeInputSwipePicker(props: {
       onGenerateNext={props.swipe.canGenerate ? props.onEdit : undefined} onChoose={() => setOpen(true)} />
     <Dialog closeLabel={defaultDialogT('common.close')} open={open} title={props.t('swipe.chooseInput')} onClose={() => setOpen(false)}>
       <div className={styles.choices}>{inputs.map((input, position) => <label key={input.nodeId} className={styles.option}>
-        <input type="radio" name={name} checked={position === index} disabled={disabled || !input.selectedCandidateId}
+        <Radio name={name} checked={position === index} disabled={disabled || !input.selectedCandidateId}
           onChange={() => { select(position); setOpen(false) }} />
         <span>{position + 1}. {input.input}</span>
       </label>)}</div>

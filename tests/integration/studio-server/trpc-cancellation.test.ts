@@ -24,7 +24,7 @@ it('passes the authenticated request context to the Runtime and drains a disconn
   try {
     const client = await authenticatedTrpc(address.port)
     const abort = new AbortController()
-    const pending = client.application.createLoomScriptMount.mutate({ target: { kind: 'workspace', workspaceId: 'pilot' }, scriptDocumentId: 'script', orderIndex: 0 }, { signal: abort.signal })
+    const pending = client.application.createLoomScriptMount.mutate({ target: { kind: 'user' }, scriptDocumentId: 'script', orderIndex: 0 }, { signal: abort.signal })
     const rejection = expect(pending).rejects.toThrow()
     const context = await started.promise
     expect(context).toMatchObject({ clientId: expect.any(String), correlationId: expect.any(String), callId: expect.any(String), abortSignal: expect.any(AbortSignal) })

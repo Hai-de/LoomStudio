@@ -43,6 +43,7 @@ import { useTokenCounts } from '../../shared/tokenizer/use-token-counts.js'
 import { useTokenDisplaySettings } from '../../shared/tokenizer/settings.js'
 import { applyTokenMultiplier } from '@loom-studio/shared/tokenizer/contracts'
 import { notify } from '../../shared/notifications/index.js'
+import { useCommandHandler } from '../../shared/shortcuts/index.js'
 
 const ConversationMarkdown = lazy(async () => {
   const module = await import('../../features/message-content/ui/message-content.js')
@@ -425,6 +426,26 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
     smooth.resume()
   }
 
+  useCommandHandler('narrative.scrollToLatest', () => {
+    if (smooth.following) return false
+    returnToLatest()
+    return true
+  })
+
+  useCommandHandler('composer.editLastMessage', event => {
+    if (editingId || props.busy) return false
+    if (!(event.target instanceof HTMLTextAreaElement)) return false
+    if (event.target.value.trim().length > 0) return false
+    for (let i = props.timeline.length - 1; i >= 0; i -= 1) {
+      const node = props.timeline[i]!
+      if (readNarrativeNodeRole(props.timeline, i) === 'user') {
+        beginEdit(node)
+        return true
+      }
+    }
+    return false
+  })
+
   function communicationKey(round: TimelineSessionRound, communication: TimelineSessionCommunication) {
     return `${round.candidateId ?? round.id}:${communication.id}`
   }
@@ -769,32 +790,21 @@ export function NarrativeTimeline(props: NarrativeTimelineProps) {
         )}
       >
         {pendingSharedEdit ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', borderTop: '1px solid var(--loom-color-border-subtle)' }}>
+          <div className={styles.sharedEditBody}>
+            <div className={styles.sharedEditList}>
               {pendingSharedEdit.branches.slice(0, 8).map(branch => (
-                <div
-                  key={branch.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '6px 4px',
-                    borderBottom: '1px solid var(--loom-color-border-subtle)',
-                    fontSize: 'var(--loom-font-size-xs)',
-                    color: 'var(--loom-color-text-secondary)',
-                  }}
-                >
+                <div key={branch.id} className={styles.sharedEditRow}>
                   <GitBranch aria-hidden="true" size={13} />
                   <span>{branch.title || branch.id.slice(0, 8)}</span>
                 </div>
               ))}
               {pendingSharedEdit.branches.length > 8 ? (
-                <div style={{ padding: '6px 4px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-tertiary)' }}>
+                <div className={styles.sharedEditMore}>
                   以及其余 {pendingSharedEdit.branches.length - 8} 条分支
                 </div>
               ) : null}
             </div>
-            <p style={{ margin: 0, fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-tertiary)' }}>
+            <p className={styles.sharedEditHint}>
               「仅修改当前分支」会自动为此节点写时复制（Copy-on-Write），不影响其他分支的历史内容。
             </p>
           </div>

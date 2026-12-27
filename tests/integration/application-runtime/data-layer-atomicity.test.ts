@@ -62,7 +62,7 @@ describe('Data Layer shared transaction atomicity', () => {
       BEGIN SELECT RAISE(ABORT, 'injected resource delete failure'); END;
     `)
     try {
-      await expect(runtime.deletePromptResource({ resourceId: fixture.loreId, permanent: true })).rejects.toThrow('injected resource delete failure')
+      await expect(runtime.deletePromptResource({ resourceId: fixture.loreId })).rejects.toThrow('injected resource delete failure')
       await assertDeleteState(fixture)
       expect(changesetCount(fixture.engine)).toBe(beforeChangesets)
     } finally {
@@ -83,7 +83,7 @@ describe('Data Layer shared transaction atomicity', () => {
     const beforeTimeline = await fixture.narratives.getTimeline(fixture.timelineId)
     const beforeMounts = await fixture.promptResources.listLoreMounts({ loreResourceId: fixture.loreId })
     try {
-      await expect(runtime.deletePromptResource({ resourceId: fixture.loreId, permanent: true })).resolves.toMatchObject({
+      await expect(runtime.deletePromptResource({ resourceId: fixture.loreId })).resolves.toMatchObject({
         deleted: true, detachedReferences: { cards: 0, timelines: 0, presets: 0 },
       })
       await expect(fixture.promptResources.getResource(fixture.loreId)).resolves.toBeNull()

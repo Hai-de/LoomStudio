@@ -191,6 +191,10 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
       get: (id: string) => trpc.application['observations.get'].query({ id }),
       getRequest: (id: string) => trpc.application['observations.getRequest'].query({ id }),
       getBuild: (id: string) => trpc.application['observations.getBuild'].query({ id }),
+      getEnvironmentSnapshot: (input?: { timelineId?: string; branchId?: string; agentSessionId?: string; presetId?: string }) =>
+        trpc.application['observations.getEnvironmentSnapshot'].query(input),
+      readEnvironmentVfsFile: (input: { timelineId?: string; branchId?: string; agentSessionId?: string; path: string; source: 'workspace' | 'extension'; maxBytes?: number }) =>
+        trpc.application['observations.readEnvironmentVfsFile'].query(input),
     },
     globalSearch: {
       search: (input: StudioRpcInputs['application']['searchResources'], signal?: AbortSignal) => trpc.application.searchResources.query(input, { signal }),
@@ -262,6 +266,8 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
       updateNetwork: (input: { proxyMode: NetworkProxyMode; proxyUrl?: string }) => trpc.settings.network.update.mutate(input),
       getBackup: () => trpc.settings.backup.get.query(undefined),
       updateBackup: (input: StudioRpcInputs['settings']['backup']['update']) => trpc.settings.backup.update.mutate(input),
+      getDeveloperBridge: () => trpc.settings.developerBridge.get.query(undefined),
+      updateDeveloperBridge: (input: StudioRpcInputs['settings']['developerBridge']['update']) => trpc.settings.developerBridge.update.mutate(input),
     },
     trash: {
       list: (input?: StudioRpcInputs['application']['trash.list']) => trpc.application['trash.list'].query(input),
@@ -277,7 +283,7 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
       restore: (input: StudioRpcInputs['application']['agentCheckpoints.restore']) => trpc.application['agentCheckpoints.restore'].mutate(input),
     },
     logs: {
-      list: (input?: LogsListInput) => trpc.logs.list.query((input ?? {})),
+      list: (input?: LogsListInput) => trpc.logs.list.query({ ...(input ?? {}), limit: input?.limit ?? 100 }),
       history: (input: LogHistoryQuery, signal?: AbortSignal) => trpc.logs.history.query(input, { signal }),
     },
     diagnostics: {
@@ -456,6 +462,20 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
       cancel: (runId: string, reason?: string) => trpc.ai.run.cancel.mutate({ runId, ...(reason ? { reason } : {}) }),
       state: (runId: string) => trpc.ai.run.state.query({ runId }),
     },
+    fakeDebug: {
+      status: () => trpc.ai.fakeDebug.status.query(undefined),
+      registerScenario: (input: StudioRpcInputs['ai']['fakeDebug']['registerScenario']) => trpc.ai.fakeDebug.registerScenario.mutate(input),
+      unregisterScenario: (scenarioId: string) => trpc.ai.fakeDebug.unregisterScenario.mutate({ scenarioId }),
+      listScenarios: () => trpc.ai.fakeDebug.listScenarios.query(undefined),
+      bindExecution: (input: StudioRpcInputs['ai']['fakeDebug']['bindExecution']) => trpc.ai.fakeDebug.bindExecution.mutate(input),
+      getExecution: (debugRunId: string) => trpc.ai.fakeDebug.getExecution.query({ debugRunId }),
+      listExecutions: () => trpc.ai.fakeDebug.listExecutions.query(undefined),
+      pause: (debugRunId: string) => trpc.ai.fakeDebug.pause.mutate({ debugRunId }),
+      resume: (debugRunId: string) => trpc.ai.fakeDebug.resume.mutate({ debugRunId }),
+      step: (debugRunId: string) => trpc.ai.fakeDebug.step.mutate({ debugRunId }),
+      abort: (debugRunId: string, reason?: string) => trpc.ai.fakeDebug.abort.mutate({ debugRunId, ...(reason ? { reason } : {}) }),
+      disposeExecution: (debugRunId: string) => trpc.ai.fakeDebug.disposeExecution.mutate({ debugRunId }),
+    },
     agentPresets: {
       list: (input?: { cursor?: string; limit?: number }) => trpc.application['listAgentPresets'].query((input ?? {})),
       listSummaries: (input?: { cursor?: string; limit?: number }) => trpc.application['listAgentPresetSummaries'].query((input ?? {})),
@@ -496,7 +516,7 @@ function createStudioApiImpl(trpc: StudioTrpcClient = createStudioTrpcClient()) 
     },
     promptResources: {
       getBindings: (resourceId: string) => trpc.application['getPromptResourceBindings'].query({ resourceId }),
-      updateMacros: (input: { resourceId: string; expectedVersion?: number; macros: Record<string, string>; macroOptions?: import('@loom-studio/shared').MacroOptions }) => trpc.application['updatePromptResourceMacros'].mutate(input),
+      updateMacros: (input: { resourceId: string; expectedVersion?: number; macros: Record<string, string>; macroOptions?: import('@loom-studio/shared').MacroOptions; macroDefaultLabels?: import('@loom-studio/shared').MacroDefaultLabels }) => trpc.application['updatePromptResourceMacros'].mutate(input),
       get: (resourceId: string) => trpc.application['getPromptResource'].query({ resourceId }),
       list: (resourceKind?: 'preset' | 'lore', signal?: AbortSignal) => trpc.application['listPromptResources'].query(resourceKind ? { resourceKind } : {}, { signal }),
       create: (input: CreatePromptResourceInput) => trpc.application['createPromptResource'].mutate(input),

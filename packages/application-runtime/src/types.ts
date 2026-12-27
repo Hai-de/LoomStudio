@@ -251,7 +251,7 @@ export type ApplicationRuntime = ReturnType<typeof import('./runtime/narrative-p
   deleteLoomScriptMount(input: { mountId: string; expectedVersion?: number }, context?: RuntimeRequestContext): Promise<{ deleted: true; mutation: MutationReceipt }>
   listLoomScriptConfigs(input: import('./scripts/script-config.js').ScriptConfigQuery): Promise<import('@loom-studio/extension-sdk').ScriptConfigEntry[]>
   upsertLoomScriptConfig(input: import('./scripts/script-config.js').ScriptConfigWrite, context?: RuntimeRequestContext): Promise<import('@loom-studio/extension-sdk').ScriptConfigEntry>
-  getLoomScriptSettings(input: { mountId: string }): Promise<{ ruleDefaults: Array<{ id: string; rule: import('@loom-studio/shared/loom-scripts').ScriptTextTransformRule }>; definitions: import('@loom-studio/shared/loom-scripts').LoomScriptSettingDefinition[]; inherited?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; effective?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; saved: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; adopted: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; documentVersion: number; adoptedDocumentVersion?: number; validationError?: string }>
+  getLoomScriptSettings(input: { mountId: string }): Promise<{ ruleDefaults: Array<{ id: string; rule: import('@loom-studio/shared/loom-scripts').ScriptTextTransformRule }>; definitions: import('@loom-studio/shared/loom-scripts').LoomScriptSettingDefinition[]; inherited?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; effective?: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; saved: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; adopted: import('@loom-studio/shared/loom-scripts').LoomScriptSettings; documentVersion: number; sourceDigest: string; adoptedSourceDigest?: string; validationError?: string }>
   importLoomScript(input: { owner: LoomScriptOwner; fileName: string; source: string; mount?: { target: LoomScriptMountTarget; orderIndex?: number } }, context?: RuntimeRequestContext): Promise<{ script: LoomScriptEntry; mutation: MutationReceipt }>
   updateLoomScript(input: { scriptDocumentId: string; expectedVersion?: number; fileName: string; source: string }, context?: RuntimeRequestContext): Promise<{ script: LoomScriptEntry; mutation: MutationReceipt }>
   deleteLoomScript(input: { scriptDocumentId: string; expectedVersion?: number }, context?: RuntimeRequestContext): Promise<{ deleted: true; mutation: MutationReceipt }>
@@ -387,7 +387,7 @@ export type ApplicationRuntime = ReturnType<typeof import('./runtime/narrative-p
   replaceNarrativeOpening(input: ReplaceNarrativeOpeningInput, context?: RuntimeRequestContext): Promise<CreateNarrativeTimelineResult>
   getNarrativeTimeline(input: GetNarrativeTimelineInput): Promise<GetNarrativeTimelineResult>
   exportTimelineArchive(input: { timelineId: string }): Promise<{ archive: TimelineArchive }>
-  importTimelineArchive(input: { source: string }): Promise<{ timelineId: string; idMap: import('./archive/timeline-archive.js').TimelineArchiveIdMap; unknownParticipantNamespaces: string[]; participantFailures: Array<{ namespace: string; message: string }>; mutation: MutationReceipt }>
+  importTimelineArchive(input: { source: string }, context?: RuntimeRequestContext): Promise<{ timelineId: string; idMap: import('./archive/timeline-archive.js').TimelineArchiveIdMap; unknownParticipantNamespaces: string[]; participantFailures: Array<{ namespace: string; message: string }>; mutation: MutationReceipt }>
   listNarrativeTimelines(input?: ListNarrativeTimelinesInput): Promise<ListNarrativeTimelinesResult>
   getNarrativePage(input: GetNarrativePageInput): Promise<NarrativePage>
   getNarrativeSwipes(input: { timelineId: string; branchId: string }): Promise<{ swipe?: NarrativeSwipeView }>
@@ -551,7 +551,7 @@ export type GetStateSnapshotResult = {
 
 export type ApplyStateMutationInput = {
   target: StateTarget
-  expectedRevisionId: string
+  expectedRevisionId?: string
   operations: StateMutationOperation[]
   idempotencyKey?: string
 }
@@ -574,7 +574,7 @@ export type TimelineStateTemplateDraft = {
   kind: 'timeline-template'
   templateVersion: number
   schema: JsonObject
-  initial: JsonObject
+  initial: JsonValue
   componentKey?: string
   targetEntityTypeIds?: string[]
   label?: string
@@ -753,6 +753,7 @@ export type CreateNarrativeTimelineInput = {
   title?: string
   openingId?: string
   openingContent?: string
+  macroSelections?: import('@loom-studio/shared').MacroSelectionMap
 }
 
 export type CreateNarrativeTimelineResult = {
@@ -980,9 +981,16 @@ export type InvokeAgentTurnInput = {
   promptAddition?: ExtensionPromptAddition
 }
 
-export type PreviewAgentTurnInput = InvokeAgentTurnInput
+export type PreviewAgentTurnInput = InvokeAgentTurnInput & {
+  allowEmptyInput?: boolean
+  presetIdOverride?: string
+  statePatch?: Record<string, JsonValue>
+  includeDebugTrace?: boolean
+  persistObservation?: boolean
+}
 
 export type PreviewAgentTurnResult = {
+  buildId: string
   tokenEstimate: RequestTokenEstimate
   runId: string
   messages: ChatMessage[]
@@ -992,6 +1000,107 @@ export type PreviewAgentTurnResult = {
   toolPromptBuildTrace: ToolPromptBuildTrace
   providerPayloadPreview?: OpenAIChatPayload
   macroInspection: MacroInspection
+  debugObservation?: import('./observability/types.js').ObservationBuild
+  effectivePreset?: { id: string; label: string; model?: ProviderModelSelection }
+}
+
+export type EnvironmentSnapshotInput = {
+  timelineId?: string
+  branchId?: string
+  agentSessionId?: string
+  presetId?: string
+}
+
+export type EnvironmentSnapshotFile = {
+  path: string
+  kind: 'file' | 'directory'
+  source: 'workspace' | 'extension'
+  sizeBytes?: number
+  inPrompt?: boolean
+}
+
+export type EnvironmentSnapshotScript = {
+  mountId: string
+  scriptId: string
+  fileName: string
+  enabled: boolean
+  status: 'active' | 'stale' | 'error' | 'unavailable'
+  sourceDigest?: string
+  adoptedSourceDigest?: string
+  validationError?: string
+  unavailableReason?: string
+}
+
+export type EnvironmentSnapshotTimelineSummary = {
+  timelineTitle?: string
+  branchTitle?: string
+  parentBranchId?: string
+  parentBranchTitle?: string
+  forkedFromNodeId?: string
+  forkedFromFloor?: number
+  totalNodes: number
+  sampledNodes: number
+  hasMoreNodes?: boolean
+  minFloor?: number
+  maxFloor?: number
+  userNodeCount: number
+  narrativeNodeCount: number
+  summaryEntryCount?: number
+  retiredThroughSequence?: number
+}
+
+export type EnvironmentSnapshotTransformRule = {
+  ruleId: string
+  name: string
+  phase: 'prompt' | 'display' | 'both' | 'clean'
+  enabled: boolean
+  ownerKind?: 'workspace' | 'preset' | 'card' | 'extension' | 'user-override'
+  pattern?: string
+  flags?: string
+  effectKind?: string
+  replacementSummary?: string
+  roles?: Array<'user' | 'assistant'>
+  minDepth?: number
+  maxDepth?: number
+  promptCleanDepth?: number
+  outOfDepth?: 'keep' | 'hide'
+  hitCount: number
+  promptHitCount?: number
+  displayHitCount?: number
+  matchedChars?: number
+  sampleMatch?: string
+  sampleFloor?: number
+  matchedFloors: number[]
+  charDelta: number
+  diagnostics?: string[]
+}
+
+export type EnvironmentSnapshotResult = {
+  capturedAt: string
+  timelineId?: string
+  branchId?: string
+  workspaceRevisionId?: string
+  files: EnvironmentSnapshotFile[]
+  scripts: EnvironmentSnapshotScript[]
+  timeline?: EnvironmentSnapshotTimelineSummary
+  transforms?: EnvironmentSnapshotTransformRule[]
+}
+
+export type ReadEnvironmentVfsFileInput = {
+  timelineId?: string
+  branchId?: string
+  agentSessionId?: string
+  path: string
+  source: 'workspace' | 'extension'
+  maxBytes?: number
+}
+
+export type ReadEnvironmentVfsFileResult = {
+  path: string
+  source: 'workspace' | 'extension'
+  content: string
+  sizeBytes: number
+  truncated: boolean
 }
 
 export type InvokeAgentTurnResult = {
@@ -1194,6 +1303,9 @@ export type CreateCardInput = {
   name: string
   userName?: string
   description?: string
+  tags?: string[]
+  authorNote?: string
+  cardVersion?: string
   preset?: CardPresetInput
   opening?: OpeningChatInput | string
 
@@ -1201,6 +1313,7 @@ export type CreateCardInput = {
   media?: CardMediaRefs
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
 }
 
 export type CreateCardResult = {
@@ -1249,7 +1362,7 @@ export type PreviewPromptPackageUpdateResult = {
 export type ApplyPromptPackageUpdateInput = PreviewPromptPackageUpdateInput & { expectedVersion?: number; fingerprint: string; keepLocal?: boolean }
 export type ApplyPromptPackageUpdateResult = { resource: GetPromptResourceResult['resource']; mutation?: MutationReceipt }
 
-export type CardPackageEditableField = 'name' | 'userName' | 'description' | 'preset' | 'opening' | 'lore' | 'macros' | 'macroOptions'
+export type CardPackageEditableField = 'name' | 'userName' | 'description' | 'tags' | 'authorNote' | 'cardVersion' | 'preset' | 'opening' | 'lore' | 'macros' | 'macroOptions' | 'macroDefaultLabels'
 export type PreviewCardPackageUpdateInput = { cardId: string; expectedVersion?: number; artifact: CardBundleArtifact }
 export type ApplyCardPackageUpdateInput = PreviewCardPackageUpdateInput & {
   expectedFingerprint: string
@@ -1280,6 +1393,9 @@ export type UpdateCardInput = {
   name?: string
   userName?: string
   description?: string
+  tags?: string[]
+  authorNote?: string
+  cardVersion?: string
   preset?: CardPresetInput
   opening?: OpeningChatInput | string
   lore?: LoreInput
@@ -1293,6 +1409,7 @@ export type UpdateCardInput = {
   timelineStateBindings?: TimelineStateBinding[]
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
 }
 
 export type UpdateCardResult = {
@@ -1637,7 +1754,11 @@ export type UpdateAgentPresetInput = {
 
 export type ListAgentToolsResult = { tools: AgentToolEntry[] }
 
-export type ImportCardBundleInput = { newCardId?: string } & (
+export type ImportCardBundleInput = {
+  newCardId?: string
+  replaceCardId?: string
+  replaceByArtifactId?: boolean
+} & (
   {
     artifact: CardBundleArtifact
     source?: never
@@ -1653,6 +1774,7 @@ export type ImportCardBundleInput = { newCardId?: string } & (
 export type ImportCardBundleResult = {
   card: CardSourceContent & { id: string; version: number }
   importBundle: ImportBundleContent & { id: string; version: number }
+  replaced?: boolean
 }
 
 export type GetPromptResourceInput = {
@@ -1709,15 +1831,6 @@ export type DeletePromptResourceResult = {
   mutation: MutationReceipt
 }
 
-export type RevertPromptResourceChangesetInput = {
-  changesetId: string
-  expectedVersion?: number
-}
-
-export type RevertPromptResourceChangesetResult = {
-  mutation: MutationReceipt
-}
-
 export type ImportPromptResourceInput = {
   artifact: PromptResourceArtifact
 }
@@ -1747,6 +1860,7 @@ export type UpdatePromptResourceMacrosInput = {
   expectedVersion?: number
   macros: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
 }
 
 export type UpdatePromptResourceMacrosResult = {
@@ -2039,7 +2153,7 @@ export type RemoveExtensionPackageResourcesResult = {
 }
 
 export type CardFrameworkFields = {
-  extensionDependencies?: Array<{ id: string; version: string; target: 'global' }>
+  extensionDependencies?: Array<{ id: string; version: string; target: 'global'; optional?: boolean }>
   defaultPreset?: { packageId: string; contributionId: string; target: 'global' }
   catalogSource?: { packageId: string; characterId: string; version: string; digest: string }
 }
@@ -2051,6 +2165,9 @@ export type CardSourceContent = CardFrameworkFields & {
   name: string
   userName?: string
   description?: string
+  tags?: string[]
+  authorNote?: string
+  cardVersion?: string
   importBundleId?: string
   portableExtensionPayloadIds?: string[]
   extensionPackages?: Array<{ packageId: string; version: string; blobId: string }>
@@ -2069,6 +2186,7 @@ export type CardSourceContent = CardFrameworkFields & {
   lore: LoreContent
   macros?: Record<string, string>
   macroOptions?: import("@loom-studio/shared").MacroOptions
+  macroDefaultLabels?: import("@loom-studio/shared").MacroDefaultLabels
   createdAt: string
   updatedAt: string
 }

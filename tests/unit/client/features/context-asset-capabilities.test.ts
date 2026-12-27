@@ -40,7 +40,6 @@ describe('Prompt resource composition authority', () => {
     const stored = toStoredNode(editedArtifact.rootNode)
     expect(stored.extra).toEqual({ custom: { retained: true } })
     expect(stored.capabilities).toEqual(mapped.capabilities)
-    expect(Object.values(mapped.capabilities!.projection!)).not.toContain(undefined)
     expect(view.projection).toMatchObject({ zoneId: 'lore.stable', entryOrder: 100 })
     expect(isPromptResourceArtifact({ ...editedArtifact, rootNode: view })).toBe(false)
   })

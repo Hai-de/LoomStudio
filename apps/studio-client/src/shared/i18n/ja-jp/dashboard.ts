@@ -14,7 +14,7 @@ export const messages = {
   'dashboard.extension.unavailableTitle': '拡張統計を利用できません',
   'dashboard.extension.unavailableDescription': '対応する拡張ページが登録されていないか、無効になっています。',
   'dashboard.rangeHelpTitle': '集計方法',
-  'dashboard.rangeHelpText': '{{date}} から記録します。以前の使用量は補完されません。プロバイダーが報告した Token のみを集計し、再試行や採用されなかった生成も含みます。',
+  'dashboard.rangeHelpText': '{{date}} 以降のプロバイダー報告トークン使用量を集計しています（再試行や不採用の生成を含む）。',
   'dashboard.rangeHelpStarted': '使用量と送信の記録は {{date}} から始まります。以前のデータは補完されません。',
   'dashboard.rangeLabel': '対象期間',
   'dashboard.rangeAria': '統計の対象期間',

@@ -36,7 +36,7 @@ Provider typed parts
   -> ordinary Assistant Message
 ```
 
-因此 Reasoning 内出现的 `<loom_tool>` 不会执行。普通 Content Tool 仍可在 Provider `stop` 时被 Runtime 识别并驱动下一轮。
+因此 Reasoning 内出现的 `<loom_tool>` 不会执行。当没有启用任何 Content 工具，或剥离推理块后的残余文本不含 `<loom_tool` 起始标记时，`decodeToolResponse` 直接跳过 `scanContentTools`，避免长文本或推理块内提及的未闭合标签误触发扫描失败。普通 Content Tool 仍可在 Provider `stop` 时被 Runtime 识别并驱动下一轮。
 
 自定义 `<think>` 等方言由产生输出的 Agent 所使用的 Preset 显式声明为 `promote-reasoning` Rule。捕获内容进入 Agent Session reasoning Entry，剩余 Assistant Content 才继续交给 Tool Scanner 和普通 Message；Narrative 不承担思维链折叠或隐藏。系统可以提供可选模板，但不全局猜测所有标签方言。
 

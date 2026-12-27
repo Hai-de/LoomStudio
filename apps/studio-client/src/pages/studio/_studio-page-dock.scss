@@ -319,6 +319,24 @@
   stroke-width: 1.85;
 }
 
+.railDisclosureChevron {
+  transition: transform var(--loom-motion-duration-standard) var(--loom-shell-motion-easing);
+
+  &[data-open='true'] {
+    transform: rotate(90deg);
+  }
+}
+
+:global(html[data-loom-motion='reduce']) .railDisclosureChevron {
+  transition: none;
+}
+
+@include reduced-motion {
+  :global(html:not([data-loom-motion='full'])) .railDisclosureChevron {
+    transition: none;
+  }
+}
+
 .railPlayToggle:hover {
   background: var(--loom-color-surface-raised);
   color: var(--loom-color-text);

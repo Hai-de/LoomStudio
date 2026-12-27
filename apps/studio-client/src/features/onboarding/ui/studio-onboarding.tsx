@@ -1,6 +1,6 @@
 import studioLogoUrl from '../../../shared/assets/logo.png'
 import { useRef, useState } from 'react'
-import { Button, TextInput } from '@loom-studio/ui'
+import { Button, TextInput, Radio } from '@loom-studio/ui'
 import type { AgentPreset, ProviderAccount, ProviderModelSelection } from '../../../entities/index.js'
 import type { StudioApi } from '../../../shared/api/studio-api.js'
 import { localeLabels, supportedLocales, type Locale } from '../../../shared/i18n/index.js'
@@ -99,7 +99,7 @@ export function StudioOnboarding(props: {
       <Button type="submit" form="onboarding-model" disabled={busy || !props.accountsLoaded}>{busy ? copy.saving : copy.save} →</Button>
     </> : <><Button disabled={busy} onClick={() => void run(() => finish(false))}>{copy.explore}</Button><Button disabled={busy || !props.assistant} onClick={() => void run(() => finish(true))}>{busy ? copy.saving : copy.chat} →</Button></>}>
     {next => <>
-    {step === 0 ? <fieldset className={styles.languages} disabled={props.localePending} aria-busy={props.localePending}><legend>{copy.language}</legend>{supportedLocales.map(locale => <label key={locale}><input type="radio" name="onboarding-language" checked={props.locale === locale} onChange={() => props.onLocale(locale)} />{localeLabels[locale]}</label>)}</fieldset> : null}
+    {step === 0 ? <fieldset className={styles.languages} disabled={props.localePending} aria-busy={props.localePending}><legend>{copy.language}</legend>{supportedLocales.map(locale => <label key={locale}><Radio name="onboarding-language" checked={props.locale === locale} onChange={() => props.onLocale(locale)} />{localeLabels[locale]}</label>)}</fieldset> : null}
     {step === 1 ? <form id="onboarding-model" className={styles.form} onSubmit={event => { event.preventDefault(); void run(() => saveModel(next)) }}>
       {!props.accountsLoaded ? <p role="status">{copy.loading} <Button onClick={() => void run(props.onRefresh)}>{copy.retry}</Button></p> : null}
       <fieldset disabled={busy || !props.accountsLoaded}>

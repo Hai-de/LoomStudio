@@ -22,13 +22,14 @@ export function useMacroSelection(input: {
 
   const key = targetKey(input.timelineId)
   const queryKey = ['timeline-preset-macros', key] as const
-  const persistent = Boolean(input.timelineId && input.presetId)
+  const effectivePresetId = input.presetId ?? '__card__'
+  const persistent = Boolean(input.timelineId)
   const query = useQuery({
     queryKey,
     enabled: persistent,
     retry: false,
     retryOnMount: false,
-    queryFn: async () => (await input.api.getConfig({ timelineId: input.timelineId!, presetId: input.presetId! })).config,
+    queryFn: async () => (await input.api.getConfig({ timelineId: input.timelineId!, presetId: effectivePresetId })).config,
   })
   const mutation = useMutation({
     mutationKey: queryKey,
@@ -62,7 +63,7 @@ export function useMacroSelection(input: {
     try {
       await mutation.mutateAsync({
         key, api: input.api,
-        request: { timelineId: input.timelineId!, presetId: input.presetId!, macroSelections: next },
+        request: { timelineId: input.timelineId!, presetId: effectivePresetId, macroSelections: next },
       })
     } catch {
       // Mutation errors stay visible in the inspector; failed writes never replace committed choices.

@@ -15,15 +15,15 @@ export function parseCardFrameworkFields(value: Record<string, unknown>): CardFr
     if (!Array.isArray(value.extensionDependencies) || value.extensionDependencies.length > 100) throw new Error('Card extension dependencies must be a bounded array')
     const ids = new Set<string>()
     result.extensionDependencies = value.extensionDependencies.map(item => {
-      if (!isObject(item) || !token(item.id) || ids.has(item.id) || item.target !== 'global' || typeof item.version !== 'string' || !validRange(item.version)) throw new Error('Invalid Card global extension dependency')
+      if (!isObject(item) || !token(item.id) || ids.has(item.id) || item.target !== 'global' || typeof item.version !== 'string' || !validRange(item.version) || (item.optional !== undefined && typeof item.optional !== 'boolean')) throw new Error('Invalid Card global extension dependency')
       ids.add(item.id)
-      return { id: item.id, version: item.version, target: 'global' }
+      return { id: item.id, version: item.version, target: 'global', ...(item.optional ? { optional: true } : {}) }
     })
   }
   if (value.defaultPreset !== undefined) {
     const reference = value.defaultPreset
     if (!isObject(reference) || !token(reference.packageId) || !token(reference.contributionId) || reference.target !== 'global') throw new Error('Invalid Card default Preset reference')
-    if (!result.extensionDependencies?.some(item => item.id === reference.packageId)) throw new Error('Card default Preset requires a declared global extension dependency')
+    if (!result.extensionDependencies?.some(item => item.id === reference.packageId && !item.optional)) throw new Error('Card default Preset requires a declared global extension dependency')
     result.defaultPreset = { packageId: reference.packageId, contributionId: reference.contributionId, target: 'global' }
   }
   if (value.catalogSource !== undefined) {
@@ -41,6 +41,7 @@ export async function validateCardFramework(
 ): Promise<{ presetId?: string }> {
   const card = parseCardFrameworkFields(input as Record<string, unknown>)
   for (const dependency of card.extensionDependencies ?? []) {
+    if (dependency.optional) continue
     const installation = await readDocument<ExtensionInstallationContent>(documents,
       extensionInstallationId(dependency.id, { kind: 'global' }), applicationDocumentTypes.extensionInstallation)
     if (installation.content.packageId !== dependency.id || installation.content.target.kind !== 'global'

@@ -24,13 +24,13 @@
 
   h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--loom-font-size-6);
     font-weight: 600;
   }
 
   p {
     margin: 4px 0 0;
-    font-size: 12px;
+    font-size: var(--loom-font-size-3);
     color: var(--loom-color-text-subtle);
   }
 }
@@ -108,7 +108,7 @@
   color: var(--loom-color-text-subtle);
   cursor: pointer;
   padding: 2px 4px;
-  border-radius: 4px;
+  border-radius: var(--loom-radius-sm);
   display: inline-flex;
   align-items: center;
 
@@ -138,7 +138,7 @@
 
     h3 {
       margin: 0;
-      font-size: 14px;
+      font-size: var(--loom-font-size-5);
       font-weight: 600;
       white-space: nowrap;
     }
@@ -161,7 +161,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--loom-color-text);
-  font-size: 12.5px;
+  font-size: var(--loom-font-size-4);
 
   &:focus {
     outline: 0;
@@ -243,12 +243,12 @@
   }
 
   h3 {
-    font-size: 13px;
+    font-size: var(--loom-font-size-4);
   }
 
   small {
     color: var(--loom-color-text-subtle);
-    font-size: 10px;
+    font-size: var(--loom-font-size-1);
     text-transform: uppercase;
   }
 
@@ -261,7 +261,7 @@
     background: var(--loom-color-surface-subtle);
     color: var(--loom-color-text);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--loom-font-size-3);
   }
 }
 
@@ -281,7 +281,7 @@
 .previewText strong,
 .previewFacts > strong,
 .traceSteps strong {
-  font-size: 11px;
+  font-size: var(--loom-font-size-2);
 }
 
 .previewText pre,
@@ -323,7 +323,7 @@
 .traceSteps small,
 .traceSteps code {
   color: var(--loom-color-text-subtle);
-  font-size: 10px;
+  font-size: var(--loom-font-size-1);
 }
 
 .inspectionSection {
@@ -333,7 +333,7 @@
 
   h4 {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--loom-font-size-3);
     font-weight: 600;
     color: var(--loom-color-text);
   }
@@ -348,13 +348,13 @@
   background: var(--loom-color-surface-subtle);
 
   strong {
-    font-size: 12px;
+    font-size: var(--loom-font-size-3);
   }
 
   small,
   .metaLine {
     color: var(--loom-color-text-subtle);
-    font-size: 11px;
+    font-size: var(--loom-font-size-2);
   }
 }
 
@@ -362,7 +362,7 @@
 .emptyState {
   margin: 0;
   color: var(--loom-color-text-subtle);
-  font-size: 12px;
+  font-size: var(--loom-font-size-3);
 }
 
 .rendererGrid {
@@ -381,11 +381,11 @@
   border: 1px solid var(--loom-color-divider);
 
   strong {
-    font-size: 13px;
+    font-size: var(--loom-font-size-4);
   }
 
   small {
-    font-size: 11.5px;
+    font-size: var(--loom-font-size-3);
     color: var(--loom-color-text-subtle);
   }
 }
@@ -397,7 +397,7 @@
   background: color-mix(in srgb, var(--loom-color-danger) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--loom-color-danger) 25%, transparent);
   color: var(--loom-color-danger);
-  font-size: 12.5px;
+  font-size: var(--loom-font-size-4);
 }
 
 :global(html[data-loom-glass-panels='true']) {

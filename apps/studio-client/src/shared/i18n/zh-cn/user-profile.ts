@@ -1,7 +1,7 @@
 export const messages = {
   "userProfile.edit": "编辑设定",
   "userProfile.currentStory": "当前故事",
-  "userProfile.currentStoryHint": "查看并修改当前世界线实际使用的名字与描述，修改不会写回模板。",
+  "userProfile.currentStoryHint": "修改当前时间线使用的名字与描述（仅作用于当前故事）。",
   "userProfile.openCurrentStory": '故事资料',
   "userProfile.changedElsewhere": "服务端资料或当前选择已在其他窗口改变。这里保留了尚未保存的编辑；请先复制需要的内容，再刷新资料。",
   "userProfile.title": "我的",
@@ -25,7 +25,7 @@ export const messages = {
   "userProfile.emptyBody": "可以保存多份设定，在不同心情之间切换。",
   "userProfile.first": "写下第一份设定",
   "userProfile.switchTitle": "切换用户设定",
-  "userProfile.switchHint": "选择新建故事默认使用的模板。使用资料副本的新故事不受影响。",
+  "userProfile.switchHint": "选择新建故事时默认使用的玩家资料模板。",
   "userProfile.createUse": "新建并使用",
   "userProfile.search": "查找设定",
   "userProfile.searchLabel": "查找用户设定",
@@ -34,7 +34,7 @@ export const messages = {
   "userProfile.noResults": "没有找到这个名字的设定",
   "userProfile.delete": "删除这份设定",
   "userProfile.deleteTitle": "删除“{{name}}”？",
-  "userProfile.deleteHint": "使用资料副本的新故事不受影响。删除当前模板后，新建故事及仍沿用全局设定的旧故事使用默认 User 和空描述；其他模板保留。",
+  "userProfile.deleteHint": "删除后，新建故事及沿用全局设定的旧故事将退回默认 User 与空描述，已有故事的独立副本会保留。",
   "userProfile.cancel": "取消",
   "userProfile.save": "保存",
   "userProfile.retry": "重试保存",
@@ -59,8 +59,8 @@ export const messages = {
   "newStory.loading": "正在读取用户模板与可用扩展……",
   "newStory.playerProfile": "本次玩家资料",
   "newStory.template": "从用户模板复制",
-  "newStory.blankProfile": "空白身份（User）",
-  "newStory.profileHint": "模板只填充本次草稿，名称、描述和头像将在开始时复制。这里的编辑不会修改模板。",
+  "newStory.blankProfile": "空白身份",
+  "newStory.profileHint": "所选模板会填入本次草稿，你可以在此自由微调，开始故事时将作为独立副本保存。",
   "newStory.name": "本次名称",
   "newStory.description": "本次描述",
   "newStory.descriptionPlaceholder": "填写你希望在这次故事中使用的身份、外貌或性格。",
@@ -72,5 +72,5 @@ export const messages = {
   "newStory.cardExtension": "随角色安装",
   "newStory.globalExtension": "工作区安装",
   "newStory.noExtensions": "没有需要随故事运行的扩展，可以直接开始。",
-  "newStory.confirmHint": "确认后会复制玩家资料并初始化所选扩展的数据。当前故事、历史记录和角色默认设置不受影响。"
+  "newStory.confirmHint": "确认后将基于当前设置创建新故事，并初始化所选扩展的数据。"
 } as const

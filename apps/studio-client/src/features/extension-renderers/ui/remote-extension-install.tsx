@@ -1,5 +1,5 @@
 import { t as defaultDialogT } from '../../../shared/i18n/index.js'
-import { Button, Dialog } from '@loom-studio/ui'
+import { Button, Dialog, Tabs, Checkbox, Radio } from '@loom-studio/ui'
 import { Download, GitBranch, Loader2, RefreshCw, Undo2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { notify } from '../../../shared/notifications/index.js'
@@ -7,9 +7,8 @@ import type { StudioApi } from '../../../shared/api/studio-api.js'
 import type { Translator } from '../../../shared/i18n/index.js'
 import type { ManagedExtensionPackage } from '../../../entities/extension.js'
 import type { ExtensionDownloadSource } from '@loom-studio/extension-sdk'
-import type { ResourceCandidate } from '../../../../../studio-server/src/resource-downloads/types.js'
+import type { ResourceCandidate } from '@loom-studio/shared'
 import { encodeBase64 } from '../../../shared/browser/download.js'
-import { PanelTabs } from '../../../shared/ui/panel-tabs/panel-tabs.js'
 import { InstallResultDetails } from './extension-recovery-panel.js'
 import styles from './remote-extension-install.module.scss'
 
@@ -21,6 +20,7 @@ export function RemoteExtensionInstall(props: {
   api: StudioApi['extensions']
   downloadsApi?: StudioApi['resourceDownloads']
   t: Translator
+  open?: boolean
   preview?: Preview
   onReprepare?(): Promise<Preview>
   initialMethod?: InstallMethod
@@ -48,9 +48,19 @@ export function RemoteExtensionInstall(props: {
   const [result, setResult] = useState<Awaited<ReturnType<StudioApi['extensions']['commitRemoteInstall']>>>()
   const [refreshError, setRefreshError] = useState('')
   const t = props.t
+  const isOpen = props.open ?? true
   const officialItems = props.officialItems ?? official
   useEffect(() => {
-    if (method !== 'official' || props.officialItems) return
+    if (!isOpen) return
+    setPreview(props.preview)
+    setError('')
+    setRefreshError('')
+    setResult(undefined)
+    setDownloadStatus('')
+    setStagedTask(undefined)
+  }, [isOpen, props.preview])
+  useEffect(() => {
+    if (!isOpen || method !== 'official' || props.officialItems) return
     let active = true
     setOfficialLoading(true)
     void props.api.officialSetup().then(result => {
@@ -61,7 +71,7 @@ export function RemoteExtensionInstall(props: {
       if (active) setOfficialLoading(false)
     })
     return () => { active = false }
-  }, [method, props.api, props.officialItems])
+  }, [isOpen, method, props.api, props.officialItems])
 
   async function handleResolveCandidates() {
     if (!props.downloadsApi || !url.trim()) return
@@ -185,7 +195,7 @@ export function RemoteExtensionInstall(props: {
       notify.failure(t('renderer.flow.installIncomplete'), message)
     } finally { setBusy(false) }
   }
-  return <Dialog closeLabel={defaultDialogT('common.close')} open title={t('renderer.install')} dismissible={!busy} onClose={props.onClose}
+  return <Dialog closeLabel={defaultDialogT('common.close')} open={props.open ?? true} title={t('renderer.install')} dismissible={!busy} onClose={props.onClose}
     actions={<>
       <Button disabled={busy} onClick={props.onClose}>{t(props.firstSetup ? 'renderer.remote.skip' : 'renderer.remote.cancel')}</Button>
       {!props.preview && preview ? <Button disabled={busy} onClick={() => { setPreview(undefined); setError('') }}>{t('renderer.back')}</Button> : null}
@@ -194,7 +204,7 @@ export function RemoteExtensionInstall(props: {
       </Button>
     </>}>
     <div className={styles.body}>
-      {!preview && !props.onReprepare ? <PanelTabs<InstallMethod> activeId={method}
+      {!preview && !props.onReprepare ? <Tabs<InstallMethod> activeId={method}
         ariaLabel={t('renderer.install')} size="compact"
         items={[
           { id: 'remote', label: t('renderer.remote.link'), disabled: busy },
@@ -220,7 +230,7 @@ export function RemoteExtensionInstall(props: {
           <p><strong>{t('renderer.remote.candidatesFound', { count: candidates.length })}</strong></p>
           {candidates.map(candidate => (
             <label key={candidate.id} className={styles.candidateCard} data-selected={selectedCandidateId === candidate.id ? 'true' : undefined}>
-              <input type="radio" name="extension-candidate" checked={selectedCandidateId === candidate.id} onChange={() => setSelectedCandidateId(candidate.id)} disabled={busy} />
+              <Radio name="extension-candidate" checked={selectedCandidateId === candidate.id} onChange={() => setSelectedCandidateId(candidate.id)} disabled={busy} />
               <div className={styles.candidateContent}>
                 <div className={styles.candidateHeader}>
                   <span className={styles.candidateTitle}>{candidate.name || candidate.packageId || t('renderer.remote.packageFallbackName')}</span>
@@ -243,7 +253,7 @@ export function RemoteExtensionInstall(props: {
         <p>{t('renderer.remote.officialNote')}</p>
         {officialLoading ? <p role="status">{t('renderer.remote.busy')}</p> : officialItems?.length === 0 ? <p>{t('renderer.remote.officialInstalled')}</p> : null}
         {officialItems?.map(item => <label className={styles.choice} key={item.id}>
-          <input type="checkbox" checked={selected.includes(item.id)} disabled={busy || !!item.installedVersion}
+          <Checkbox checked={selected.includes(item.id)} disabled={busy || !!item.installedVersion}
             onChange={event => setSelected(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))} />
           <span><strong>{item.name}</strong><br />
             {item.description && <><span>{item.description}</span><br /></>}
@@ -340,6 +350,6 @@ export function ExtensionRemoteControls(props: { api: StudioApi['extensions']; t
         setPrepared({ input, preview: await props.api.previewRemoteChange(input) }); setOpen(true)
       })}><Undo2 size={16} aria-hidden="true" />{props.t('renderer.remote.rollback')}</Button>
     {message ? <p role="status">{message}</p> : null}
-    {open && prepared ? <RemoteExtensionInstall api={props.api} t={props.t} preview={prepared.preview} onReprepare={() => props.api.previewRemoteChange(prepared.input)} onClose={() => setOpen(false)} onInstalled={props.onInstalled} /> : null}
+    {prepared ? <RemoteExtensionInstall open={open} api={props.api} t={props.t} preview={prepared.preview} onReprepare={() => props.api.previewRemoteChange(prepared.input)} onClose={() => setOpen(false)} onInstalled={props.onInstalled} /> : null}
   </div>
 }

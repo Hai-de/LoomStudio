@@ -113,7 +113,7 @@ describe('Studio Server extension installation version sync', () => {
       await expect(callRpc(port, 'extensions.invoke', { packageId, method: `${packageId}.version`, params: {} }))
         .resolves.toEqual({ version: '2.0.0' })
 
-      // main 已移除独立恢复 RPC；Timeline 参与记录在重新启用时对齐当前 installation/package version。
+      // Timeline 参与记录在重新启用时对齐当前 installation/package version。
       await callRpc(port, 'application.updateTimelineExtensionParticipation', {
         timelineId, installationId, enabled: false,
       })

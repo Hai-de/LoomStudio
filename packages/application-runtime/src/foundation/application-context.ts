@@ -8,9 +8,11 @@ import type { AgentCheckpointStore, AgentStore, NarrativeStore, PromptResourceSt
 import { createAgentCheckpointStore, createStateStore, createWorkspaceStore, createNarrativeSwipeStore } from '../data/index.js'
 import {
   createAiGatewayCapabilityRegistry,
+  createFakeDebugController,
   createOfficialProviderAdapterRegistry,
   registerOfficialFakeAiProvider,
   type AiGatewayCapabilityRegistry,
+  type FakeDebugController,
   type ProfiledAiGateway,
   type ProviderAdapterRegistry,
 } from '@loom-studio/ai-gateway'
@@ -41,6 +43,7 @@ export type ApplicationExtensionPorts = {
   aiGateway: UnifiedAiGateway
   profiledAiGateway: ProfiledAiGateway
   providerAdapters: ProviderAdapterRegistry
+  fakeDebug: FakeDebugController
   agentTools: AgentToolRegistry
   macroProviders: MacroProviderRegistry
   promptProcessors: PromptProcessorRegistry
@@ -96,6 +99,7 @@ export type ApplicationRuntimeContext = {
   resolveProxyUrl?: ApplicationRuntimeOptions['resolveProxyUrl']
   secrets: ApplicationRuntimeOptions['secrets']
   gateway: AiGateway
+  fakeDebug: FakeDebugController
   providerAdapters: ProviderAdapterRegistry
   aiCapabilities: AiGatewayCapabilityRegistry
   agentTools: AgentToolRegistry
@@ -150,10 +154,12 @@ export function createApplicationRuntimeContext(options: ApplicationRuntimeOptio
   })
 
   // 4. Unified AI Gateway (single-pass observations + statistics + logging)
+  const fakeDebug = createFakeDebugController()
   const unifiedGateway = createUnifiedAiGateway({
     mediaAssets: options.mediaAssets,
     documents: options.documents,
     secrets: options.secrets,
+    fakeDebug,
     resolveProxyUrl: options.resolveProxyUrl,
     providerAdapters,
     aiCapabilities,
@@ -169,6 +175,7 @@ export function createApplicationRuntimeContext(options: ApplicationRuntimeOptio
     aiGateway: unifiedGateway,
     profiledAiGateway: unifiedGateway,
     providerAdapters,
+    fakeDebug,
     agentTools,
     macroProviders,
     promptProcessors,
@@ -227,6 +234,7 @@ export function createApplicationRuntimeContext(options: ApplicationRuntimeOptio
     stateContributions,
     timelineArchiveParticipants,
     gateway,
+    fakeDebug,
     extensionPorts,
     scopeValidator,
     now: runtimeNow,

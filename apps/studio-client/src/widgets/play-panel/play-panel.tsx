@@ -1,5 +1,6 @@
+import { SearchField } from '@loom-studio/ui'
 import { StoryHero } from '../../shared/ui/story-hero/story-hero.js'
-import { ArrowUpRight, BookOpen, CalendarDays, Clock3, MessageSquare, Search, X } from 'lucide-react'
+import { ArrowUpRight, BookOpen, CalendarDays, Clock3, MessageSquare, X } from 'lucide-react'
 import { useState } from 'react'
 import { formatDate, formatDateTime, type Translator } from '../../shared/i18n/index.js'
 import type { AgentPreset, AgentSession, CardSummary, NarrativeTimeline } from '../../entities/index.js'
@@ -80,7 +81,7 @@ export function RecentPlayPanel(props: RecentPlayPanelProps) {
         actions={<button className={styles.link} onClick={() => props.onOpenRecent(resume.visit)}>{t('play.continueStory')} <ArrowUpRight size={16} /></button>}
       /></div>}
       <div className={styles.listHeading}><h2>{t('play.recentActivity')}</h2><span>{t('play.recordCount', { count: visible.length })}</span></div>
-      <div className={styles.filters}><label className={styles.search}><Search size={17} /><input aria-label={t('sessions.searchPlaceholder')} placeholder={t('sessions.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <div className={styles.filters}><SearchField containerClassName={styles.search} aria-label={t('sessions.searchPlaceholder')} clearLabel={t('sessions.clearSearch')} placeholder={t('sessions.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} />
         <label className={styles.date}><CalendarDays size={17} /><input type="date" aria-label={t('play.filterDate')} value={date} onChange={event => setDate(event.target.value || undefined)} /></label>
       </div>
       {filtered && <div className={styles.filterSummary}><span>{props.cards.find(card => card.id === characterId)?.name}</span><button onClick={clearFilters}>{t('play.clearFilters')} <X size={13} /></button></div>}

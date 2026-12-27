@@ -1,6 +1,6 @@
 import type { PortableExtensionPayloadArtifact, PortableExtensionPayloadContent } from '../extensions/portable-payload-types.js'
 import type { PromptResourceContent, PromptResourceNode } from '../prompt/prompt-resource-types.js'
-import { resolveTextTransformContributionRule, resolveLoomScriptSettings } from '@loom-studio/shared/loom-scripts'
+import { pruneLoomScriptSettings, resolveTextTransformContributionRule, resolveLoomScriptSettings } from '@loom-studio/shared/loom-scripts'
 import { parseCardFrameworkFields, withCardFramework } from './card-framework.js'
 import { loomScriptMediaType } from '@loom-studio/shared/loom-scripts'
 import type { DocumentRecord, DocumentStore, DocumentTransaction, SqliteDocumentStore } from '@loom-studio/kernel/document-store'
@@ -69,6 +69,8 @@ function requireSqliteDocumentParticipant(documents: DocumentStore): SqliteDocum
 
 export async function importCardBundle(input: {
   newCardId?: string
+  replaceCardId?: string
+  replaceByArtifactId?: boolean
   artifact: CardBundleArtifact
   storedSourceArtifact?: Pick<
     CardBundleSourceArtifactRef,
@@ -83,6 +85,7 @@ export async function importCardBundle(input: {
 }): Promise<{
   card: CardSourceContent & { id: string; version: number }
   importBundle: ImportBundleContent & { id: string; version: number }
+  replaced?: boolean
 }> {
   const artifact = normalizeCardBundleArtifact(input.artifact)
   const stateContribution = artifact.state?.contribution
@@ -138,8 +141,79 @@ export async function importCardBundle(input: {
     }, async dataTx => {
     const resourceTx = input.promptResources.transaction(dataTx)
     return documentParticipant.participateTransaction(dataTx, async tx => {
-      const cardId = input.newCardId ?? createId('card')
+      let existingCard: DocumentRecord<CardSourceContent> | undefined
+      if (input.replaceCardId) {
+        const candidate = await tx.get(input.replaceCardId)
+        if (candidate && !candidate.meta.tombstone && candidate.type === applicationDocumentTypes.cardSource) {
+          existingCard = candidate as DocumentRecord<CardSourceContent>
+        }
+      }
+      if (!existingCard && input.replaceByArtifactId) {
+        const matches = (await listDocuments<CardSourceContent>(tx, applicationDocumentTypes.cardSource))
+          .filter(doc => doc.content.artifactId === artifact.artifactId)
+          .sort((left, right) => right.content.updatedAt.localeCompare(left.content.updatedAt) || left.id.localeCompare(right.id))
+        existingCard = matches[0]
+      }
+      const replaced = Boolean(existingCard)
+      const cardId = existingCard?.id ?? input.newCardId ?? createId('card')
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(cardId)) throw new Error('Invalid new Card ID')
+
+      // Preserve script adoption trust ONLY when metadataId AND sourceDigest are unchanged.
+      const previousScriptTrust = new Map<string, {
+        sourceDigest: string
+        enabled: boolean
+        adoptedSourceDigest?: string
+        grantedCapabilities: LoomScriptMountContent['grantedCapabilities']
+        adoptedSettings?: LoomScriptMountContent['adoptedSettings']
+      }>()
+      const ownedTemplateIds = new Set<string>()
+      if (existingCard) {
+        const existingScripts = (await listDocuments<LoomScriptContent>(tx, applicationDocumentTypes.loomScript))
+          .filter(script => script.content.owner.kind === 'card' && script.content.owner.cardId === cardId)
+        const existingScriptById = new Map(existingScripts.map(script => [script.id, script]))
+        const existingMounts = (await listDocuments<LoomScriptMountContent>(tx, applicationDocumentTypes.loomScriptMount))
+          .filter(mount => (mount.content.target.kind === 'card' && mount.content.target.cardId === cardId)
+            || existingScriptById.has(mount.content.scriptDocumentId))
+        for (const mount of existingMounts) {
+          const script = existingScriptById.get(mount.content.scriptDocumentId)
+          if (script && script.content.metadataId && mount.content.adoptedSourceDigest === script.content.sourceDigest) {
+            previousScriptTrust.set(script.content.metadataId, {
+              sourceDigest: script.content.sourceDigest,
+              enabled: mount.content.enabled,
+              adoptedSourceDigest: mount.content.adoptedSourceDigest,
+              grantedCapabilities: [...mount.content.grantedCapabilities],
+              ...(mount.content.adoptedSettings ? { adoptedSettings: structuredClone(mount.content.adoptedSettings) } : {}),
+            })
+          }
+          await tx.delete({ id: mount.id })
+        }
+        for (const script of existingScripts) {
+          await tx.delete({ id: script.id })
+        }
+        for (const rule of await listDocuments<TextTransformRuleContent>(tx, applicationDocumentTypes.textTransformRule)) {
+          if (rule.content.owner.kind === 'card' && rule.content.owner.cardId === cardId) {
+            await tx.delete({ id: rule.id })
+          }
+        }
+        for (const extractor of await listDocuments<TextExtractorContent>(tx, applicationDocumentTypes.textExtractor)) {
+          if (extractor.content.owner.kind === 'card' && extractor.content.owner.cardId === cardId) {
+            await tx.delete({ id: extractor.id })
+          }
+        }
+        for (const payloadId of existingCard.content.portableExtensionPayloadIds ?? []) {
+          const payloadDoc = await tx.get(payloadId)
+          if (payloadDoc && !payloadDoc.meta.tombstone) {
+            await tx.delete({ id: payloadDoc.id })
+          }
+        }
+        const otherCards = (await listDocuments<CardSourceContent>(tx, applicationDocumentTypes.cardSource))
+          .filter(doc => doc.id !== cardId)
+        const sharedTemplateIds = new Set(otherCards.flatMap(doc => doc.content.stateDefinitionIds ?? []))
+        for (const templateId of existingCard.content.stateDefinitionIds ?? []) {
+          if (!sharedTemplateIds.has(templateId)) ownedTemplateIds.add(templateId)
+        }
+      }
+
       const importBundleId = createId('import-bundle')
       const textPipelineDocumentIds: string[] = []
       const scriptDocumentIds: string[] = []
@@ -217,16 +291,20 @@ export async function importCardBundle(input: {
           },
           ifNotExists: true,
         })
+        const carriedTrust = previousScriptTrust.get(item.metadata.metadataId)
+        const trustMatches = carriedTrust !== undefined && carriedTrust.sourceDigest === blob.sha256
         const mount = await writeDocument<LoomScriptMountContent>(tx, {
           id: createId('loom-script-mount'),
           type: applicationDocumentTypes.loomScriptMount,
           content: {
             target: { kind: 'card', cardId },
             scriptDocumentId: script.id,
-            enabled: false,
+            enabled: trustMatches ? carriedTrust.enabled : false,
             runtimeRevision: 0,
             orderIndex: item.attachment.orderIndex,
-            grantedCapabilities: [],
+            grantedCapabilities: trustMatches ? carriedTrust.grantedCapabilities : [],
+            ...(trustMatches && carriedTrust.adoptedSourceDigest ? { adoptedSourceDigest: carriedTrust.adoptedSourceDigest } : {}),
+            ...(trustMatches && carriedTrust.adoptedSettings ? { adoptedSettings: carriedTrust.adoptedSettings } : {}),
             ...(item.attachment.settings ? { settings: item.attachment.settings } : {}),
             ...(item.attachment.ruleUsage ? { ruleUsage: item.attachment.ruleUsage } : {}),
             ...(item.attachment.rendererUsage ? { rendererUsage: item.attachment.rendererUsage } : {}),
@@ -258,9 +336,22 @@ export async function importCardBundle(input: {
         validateStateDefinitionDraft(definition)
         const existing = await tx.get(template.id)
         if (existing) {
-          if (existing.type !== applicationDocumentTypes.stateDefinition
-            || !sameTimelineTemplate(existing.content, definition)) {
+          if (existing.type !== applicationDocumentTypes.stateDefinition) {
             throw new Error(`State template identity conflict: ${template.id}`)
+          }
+          if (!sameTimelineTemplate(existing.content, definition)) {
+            if (replaced && ownedTemplateIds.has(template.id)) {
+              const existingCreatedAt = typeof (existing.content as Partial<StateDefinitionContent>)?.createdAt === 'string'
+                ? (existing.content as StateDefinitionContent).createdAt
+                : timestamp
+              await writeDocument<StateDefinitionContent>(tx, {
+                id: template.id,
+                type: applicationDocumentTypes.stateDefinition,
+                content: { ...definition, createdAt: existingCreatedAt, updatedAt: timestamp },
+              })
+            } else {
+              throw new Error(`State template identity conflict: ${template.id}`)
+            }
           }
         } else {
           await writeDocument<StateDefinitionContent>(tx, {
@@ -281,6 +372,11 @@ export async function importCardBundle(input: {
           throw new Error(`Timeline State Binding template version mismatch: ${binding.templateId}`)
         }
       }
+      const resolvedExtensionAdoptions = artifact.card.extensionAdoptions !== undefined
+        ? structuredClone(artifact.card.extensionAdoptions)
+        : existingCard?.content.extensionAdoptions !== undefined
+          ? structuredClone(existingCard.content.extensionAdoptions)
+          : undefined
       const card = await writeDocument<CardSourceContent>(tx, {
         id: cardId,
         type: applicationDocumentTypes.cardSource,
@@ -303,16 +399,17 @@ export async function importCardBundle(input: {
               artifact.externalContextAssetIds!.includes(artifact.contextAssets[index]!.id)),
           } : {}),
           stateDefinitionIds,
+          ...(artifactStateTemplates.length > 0 ? { stateTemplates: structuredClone(artifactStateTemplates) } : {}),
           ...(stateContribution ? { stateEntityTypes: structuredClone(stateContribution.entityTypes) } : {}),
           ...(stateContribution ? { timelineStateEntities: structuredClone(stateContribution.entities) } : {}),
           ...(stateContribution ? { timelineComponentMounts: structuredClone(stateContribution.componentMounts) } : {}),
           timelineStateBindings: structuredClone(artifactStateBindings),
           ...(artifact.card.stateContributionIds !== undefined ? { stateContributionIds: [...artifact.card.stateContributionIds] } : {}),
-          ...(artifact.card.extensionAdoptions !== undefined ? { extensionAdoptions: structuredClone(artifact.card.extensionAdoptions) } : {}),
-          createdAt: timestamp,
+          ...(resolvedExtensionAdoptions !== undefined ? { extensionAdoptions: resolvedExtensionAdoptions } : {}),
+          createdAt: existingCard?.content.createdAt ?? timestamp,
           updatedAt: timestamp,
         },
-        ifNotExists: true,
+        ...(replaced ? {} : { ifNotExists: true }),
       })
       const bindings = storedResources.filter(resource => resource.rootNode.kind === 'module' && (resource.rootNode.category === 'lore' || resource.rootNode.category === 'preset')).map(resource => ({
         id: createId('binding'),
@@ -342,13 +439,14 @@ export async function importCardBundle(input: {
         },
         ifNotExists: true,
       })
-      return { card, importBundle }
+      return { card, importBundle, replaced }
     })
     }))
 
   return {
     card: toVersioned(transaction.value.value.card),
     importBundle: toVersioned(transaction.value.value.importBundle),
+    ...(transaction.value.value.replaced ? { replaced: true } : {}),
   }
 }
 
@@ -371,6 +469,7 @@ export async function exportCardArtifact(input: {
     ...(resource.metadata ? { metadata: resource.metadata } : {}),
     ...(resource.macros !== undefined ? { macros: resource.macros } : {}),
     ...(resource.macroOptions !== undefined ? { macroOptions: resource.macroOptions } : {}),
+    ...(resource.macroDefaultLabels !== undefined ? { macroDefaultLabels: resource.macroDefaultLabels } : {}),
     ...(resource.useCardLore !== undefined ? { useCardLore: resource.useCardLore } : {}),
     ...(resource.useCardText !== undefined ? { useCardText: resource.useCardText } : {}),
     ...(resource.useGlobalLore !== undefined ? { useGlobalLore: resource.useGlobalLore } : {}),
@@ -409,7 +508,7 @@ export async function exportCardArtifact(input: {
     .sort((left, right) => left.content.orderIndex - right.content.orderIndex || left.id.localeCompare(right.id))
   if (mounts.length > 0 && !input.blobs) throw new Error('Blob Store is required to export Loom Script attachments')
   const scriptAttachments = await Promise.all(mounts.map(async (mount): Promise<LoomScriptAttachmentArtifact> => {
-    const script = await readLoomScriptRevision(input.documents, mount.content.scriptDocumentId, mount.content.pinnedDocumentVersion)
+    const script = await readLoomScript(input.documents, mount.content.scriptDocumentId)
     // A Card adoption exports a portable snapshot; importing it creates a new Card-owned copy.
     // Exporting never changes the active Script's owner or uses Metadata to resolve its identity.
     // ponytail: retaining a package contribution binding after import needs an explicit reference attachment protocol.
@@ -428,7 +527,7 @@ export async function exportCardArtifact(input: {
       ...(mount.content.rendererUsage ? { rendererUsage: mount.content.rendererUsage } : {}),
       ...(script.content.loreNodeReferences ? { loreNodeReferences: script.content.loreNodeReferences } : {}),
       loreResourceReferences: Object.fromEntries(script.content.contributions.flatMap(contribution => contribution.kind === 'text-transform'
-        ? resolveTextTransformContributionRule(contribution, resolveLoomScriptSettings(script.content.settings ?? [], mount.content.adoptedSettings ?? {})).loreRefs?.map(ref => {
+        ? resolveTextTransformContributionRule(contribution, resolveLoomScriptSettings(script.content.settings ?? [], pruneLoomScriptSettings(script.content.settings ?? [], mount.content.adoptedSettings ?? {}))).loreRefs?.map(ref => {
           const current = script.content.loreResourceReferences?.[ref.resourceId] ?? ref.resourceId
           return [ref.resourceId, resources.find(resource => resource.id === current)?.rootNode.id ?? current]
         }) ?? [] : [])),
@@ -473,13 +572,12 @@ export async function exportCardArtifact(input: {
   }
 }
 
-async function readLoomScriptRevision(
+async function readLoomScript(
   documents: DocumentStore,
   scriptDocumentId: string,
-  version?: number,
 ): Promise<DocumentRecord<LoomScriptContent>> {
   const script = await documents.get(scriptDocumentId)
-  if (!script) throw new Error(`Loom Script revision not found: ${scriptDocumentId}${version === undefined ? '' : `@${version}`}`)
+  if (!script) throw new Error(`Loom Script not found: ${scriptDocumentId}`)
   if (script.type !== applicationDocumentTypes.loomScript) throw new Error(`Unexpected document type for ${scriptDocumentId}: ${script.type}`)
   return script as DocumentRecord<LoomScriptContent>
 }

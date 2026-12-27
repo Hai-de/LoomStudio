@@ -1,3 +1,4 @@
+import { Checkbox } from '@loom-studio/ui'
 import type { useProviderSettings } from '../../features/provider-settings/model/use-provider-settings.js'
 import type { JsonValue as ClientJsonValue } from '@loom-studio/shared'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -545,7 +546,7 @@ function FieldInput(props: {
 }) {
   const { field } = props
   if (field.type === 'boolean') {
-    return <input checked={props.value === true} type="checkbox" onChange={event => props.onChange(event.target.checked)} />
+    return <Checkbox checked={props.value === true} onChange={event => props.onChange(event.target.checked)} />
   }
   if (field.type === 'select') {
     return (

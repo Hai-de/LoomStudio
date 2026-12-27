@@ -12,4 +12,9 @@
   font-weight: var(--loom-font-weight-3);
   text-transform: none;
 }
+.configurationDialog[data-loom-ui-dialog][data-layout='workbench'] > [data-loom-ui-dialog-frame] > [data-loom-ui-dialog-header] {
+  margin-inline: 0;
+  padding: 18px 24px 10px;
+  border-bottom: 0;
+}
 .configurationDialog [data-loom-ui-dialog-title-row] h2 { flex-wrap: wrap; }

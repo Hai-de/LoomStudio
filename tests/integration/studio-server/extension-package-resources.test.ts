@@ -64,11 +64,14 @@ describe('Studio Server Extension Package resources', () => {
       const mount = mounts[0]!
       await expect(callRpc(port, 'application.updateLoomScriptMount', {
         mountId: mount.id, expectedVersion: mount.version, enabled: true, orderIndex: 0, grantedCapabilities: [], pinnedDocumentVersion: 1,
-      })).rejects.toThrow('cannot pin')
+      })).rejects.toThrow('pinnedDocumentVersion')
       await callRpc(port, 'application.updateLoomScriptMount', {
         mountId: mount.id, expectedVersion: mount.version, enabled: true, orderIndex: 0, grantedCapabilities: ['state.read'],
       })
-      const resolve = (card: typeof a) => callRpc<{ mounts: Array<{ source: string; enabled: boolean; grantedCapabilities: string[]; script: { metadataId: string; contributions: Array<{ kind: string; inputs?: Array<{ ruleId: string }> }> } }> }>(
+      const resolve = (card: typeof a) => callRpc<{
+        mounts: Array<{ source: string; enabled: boolean; grantedCapabilities: string[]; script: { metadataId: string; contributions: Array<{ kind: string; inputs?: Array<{ ruleId: string }> }> } }>
+        unavailableMounts: Array<{ scriptDocumentId: string; reason: string; enabled: boolean }>
+      }>(
         port, 'application.resolveLoomScriptRendererMounts', { timelineId: card.timelineId, presetId: card.presetId },
       )
       const findScene = (resolved: Awaited<ReturnType<typeof resolve>>) => resolved.mounts.find(item => item.script.metadataId === 'example.scene')!
@@ -86,8 +89,12 @@ describe('Studio Server Extension Package resources', () => {
         })
       }
       await update('2.0.0', source.replace('value = 1', 'value = 2'))
-      // Package updates take effect immediately on the current Script revision while preserving mount settings and grants.
-      expect(findScene(await resolve(a))).toMatchObject({ enabled: true, grantedCapabilities: ['state.read'], source: expect.stringContaining('value = 2') })
+      // Changed sandbox scripts require explicit re-adoption before executing the new digest.
+      const pendingAdoption = await resolve(a)
+      expect(findScene(pendingAdoption)).toBeUndefined()
+      expect(pendingAdoption.unavailableMounts).toContainEqual(expect.objectContaining({
+        scriptDocumentId: a.scriptId, reason: 'adoption-required', enabled: true,
+      }))
       const updatedMount = (await callRpc<{ mounts: Array<{ id: string; version: number }> }>(port, 'application.listLoomScriptMounts', { target: { kind: 'preset', presetId: a.presetId } })).mounts[0]!
       await callRpc(port, 'application.refreshLoomScriptMount', { mountId: updatedMount.id, expectedVersion: updatedMount.version })
       expect(findScene(await resolve(a))).toMatchObject({ enabled: true, grantedCapabilities: ['state.read'], source: expect.stringContaining('value = 2') })

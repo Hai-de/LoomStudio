@@ -95,7 +95,7 @@ Studio Shell 从 Chat Composer 外框读取 Narrative 左右两个实时锚点�
 
 两者默认高度沿用 Shell 的 `calc(100% - 50px)` 规则，不依赖 Composer Base 顶边。用户显式 Resize 后保存的 Window Size 优先于默认 Placement；Immersive Mode 继续覆盖 Reference Placement。
 
-Placement 只定义默认展开几何，不定义用户缩放下限。Reference Window 的缩放约束由 `--loom-window-min-width` 与 `window-resize.ts` 的最小宽高共同控制；无论是 `beside-narrative` 还是 `cover-narrative` 面板，都允许用户按统一窗口约束自由缩放。内容是否仍适合窄宽度，由 Window 内的 Column 组合和业务 Panel 自己处理，不允许用 Placement 类型阻止缩放。`CatalogPicker`、模型与预设快捷选择器属于临时 Popover / Overlay 层，不参与 Window Column 轨道计算。
+Placement 只定义默认展开几何，不定义用户缩放下限。Reference Window 的缩放约束由 `--loom-window-min-width` 与 `window-resize.ts` 的最小宽高共同控制；无论是 `beside-narrative` 还是 `cover-narrative` 面板，都允许用户按统一窗口约束自由缩放。内容是否仍适合窄宽度，由 Window 内的 Column 组合和业务 Panel 自己处理，不允许用 Placement 类型阻止缩放。模型与预设快捷选择器属于临时 Popover / Overlay 层，不参与 Window Column 轨道计算。
 
 ## 6. 资源工作台映射
 

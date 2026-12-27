@@ -156,21 +156,22 @@ describe('Card package attachments', () => {
       expect(applied.card.portableExtensionPayloadIds).toEqual(card.portableExtensionPayloadIds)
       const after = await snapshotLoomScriptMounts({ documents: f.documents }, { kind: 'card', cardId: card.id })
       expect(before.snapshots[0]!.documentVersion).toBe(1)
-      expect(after.snapshots[0]).toMatchObject({ documentVersion: 2, settings: { caption: 'Player' }, orderIndex: 9, mountVersion: mount.runtimeRevision + 1 })
+      expect(after.snapshots).toEqual([])
+      expect(after.unavailableMounts).toEqual([expect.objectContaining({ mountId: mount.id, reason: 'adoption-required' })])
       next.scriptAttachments![0]!.script.source = scriptSource('fog.panel', '1.2.0', true)
       input = { ...input, expectedVersion: applied.card.version, artifact: next }
       review = await f.runtime.previewCardPackageUpdate(input)
       expect(review.attachmentChanges[0]).toMatchObject({ requiresAdoption: true, addedContributions: ['renderer:extra'] })
       applied = await f.runtime.applyCardPackageUpdate({ ...input, expectedFingerprint: review.fingerprint })
       const pending = await snapshotLoomScriptMounts({ documents: f.documents }, { kind: 'card', cardId: card.id })
-      expect(pending.snapshots[0]!.documentVersion).toBe(3)
+      expect(pending.unavailableMounts).toEqual([expect.objectContaining({ mountId: mount.id, reason: 'adoption-required' })])
       expect((await f.runtime.listLoomScriptMounts({ target: { kind: 'card', cardId: card.id } })).mounts[0]!.grantedCapabilities).toEqual(['runtime.client'])
       next.scriptAttachments![0]!.script.source = scriptSource('fog.panel', '1.3.0').replace('// ==/LoomScript==', '// @require https://example.test/weather.js\n// ==/LoomScript==')
       input = { ...input, expectedVersion: applied.card.version, artifact: next }
       review = await f.runtime.previewCardPackageUpdate(input)
       expect(review.attachmentChanges[0]).toMatchObject({ requiresAdoption: true, addedContributions: [], addedRequirements: ['https://example.test/weather.js'] })
       await f.runtime.applyCardPackageUpdate({ ...input, expectedFingerprint: review.fingerprint })
-      expect((await snapshotLoomScriptMounts({ documents: f.documents }, { kind: 'card', cardId: card.id })).snapshots[0]!.documentVersion).toBe(4)
+      expect((await snapshotLoomScriptMounts({ documents: f.documents }, { kind: 'card', cardId: card.id })).unavailableMounts).toEqual([expect.objectContaining({ mountId: mount.id, reason: 'adoption-required' })])
 
     } finally { await f.engine.close() }
   })
@@ -209,9 +210,9 @@ describe('Card package attachments', () => {
       const input = { cardId: card.id, expectedVersion: card.version, artifact: next }
       const review = await f.runtime.previewCardPackageUpdate(input)
       const mount = (await f.runtime.listLoomScriptMounts({ target: { kind: 'card', cardId: card.id } })).mounts[0]!
-      await f.runtime.updateLoomScriptMount({ mountId: mount.id, expectedVersion: mount.version, enabled: false, orderIndex: 4, grantedCapabilities: [], pinnedDocumentVersion: 1 })
+      await f.runtime.updateLoomScriptMount({ mountId: mount.id, expectedVersion: mount.version, enabled: false, orderIndex: 4, grantedCapabilities: [] })
       await expect(f.runtime.applyCardPackageUpdate({ ...input, expectedFingerprint: review.fingerprint })).rejects.toThrow('preview the update again')
-      expect((await f.runtime.previewCardPackageUpdate(input)).blockingChanges).toEqual([expect.stringContaining('pinned')])
+      expect((await f.runtime.previewCardPackageUpdate(input)).blockingChanges).toEqual([])
       next.scriptAttachments!.push(structuredClone(next.scriptAttachments![0]!))
       await expect(f.runtime.previewCardPackageUpdate(input)).rejects.toThrow('metadataId must be unique')
     } finally { await f.engine.close() }

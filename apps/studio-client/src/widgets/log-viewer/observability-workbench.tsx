@@ -144,8 +144,16 @@ function RecordView({ record, onSelectStep, stepNotice }: { record: ObservationR
   const [stepId, setStepId] = useState(record.steps.find(item => item.kind === 'request')?.id ?? record.steps[0]?.id)
   const [view, setView] = useWorkbenchView<View>('model-log.detail', 'messages', ['messages', 'build', 'variables', 'tools', 'usage'])
   const [infoOpen, setInfoOpen] = useState(false)
+  const [copiedKey, setCopiedKey] = useState<'run' | 'timeline'>()
   const [sourceId, setSourceId] = useState<string>()
   const [changesOnly, setChangesOnly] = useState(true)
+  const timelineId = record.identity?.Timeline
+  const copyDebugId = async (kind: 'run' | 'timeline', value: string) => {
+    if (await tryWriteClipboardText(value)) {
+      setCopiedKey(kind)
+      setTimeout(() => setCopiedKey(current => (current === kind ? undefined : current)), 1800)
+    }
+  }
   const step = record.steps.find(item => item.id === stepId) ?? record.steps.find(item => item.kind === 'request') ?? record.steps[0]
   const stepIndex = record.steps.findIndex(item => item.id === step?.id)
   function selectStep(id: string) { setStepId(id); setSourceId(undefined) }
@@ -154,7 +162,7 @@ function RecordView({ record, onSelectStep, stepNotice }: { record: ObservationR
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0 }, [step?.id, view])
   return <section data-loom-mobile-tab-scope="" ref={scroller} className={styles.detail} aria-label={record.title}>
     <div className={styles.recordHeading}>
-      <h2><LogOrigin source={record.source} title={record.title} modelId={record.modelId ?? step?.model} metadata={<span className={styles.eyebrow}>{kindNames[record.kind]} · <time>{record.time}</time></span>} /><Status status={record.status} /><IconButton aria-label={t('observation.identifiers')} onClick={() => setInfoOpen(true)}><Info size={16} /></IconButton></h2>
+      <h2><LogOrigin source={record.source} title={record.title} modelId={record.modelId ?? step?.model} metadata={<span className={styles.eyebrow}>{kindNames[record.kind]} · <time>{record.time}</time></span>} /><Status status={record.status} /><IconButton data-testid="copy-debug-run-id" title={copiedKey === 'run' ? t('observation.copied') : `${t('observation.copy')} runId (${record.id})`} aria-label={`${t('observation.copy')} runId`} onClick={() => { void copyDebugId('run', record.id) }}>{copiedKey === 'run' ? <Check size={15} /> : <Copy size={15} />}</IconButton>{timelineId && <Button size="small" data-testid="copy-debug-timeline-id" title={copiedKey === 'timeline' ? t('observation.copied') : `${t('observation.copy')} timelineId (${timelineId})`} aria-label={`${t('observation.copy')} timelineId`} onClick={() => { void copyDebugId('timeline', timelineId) }}>{copiedKey === 'timeline' ? <Check size={13} /> : <Copy size={13} />}timelineId</Button>}<IconButton aria-label={t('observation.identifiers')} onClick={() => setInfoOpen(true)}><Info size={16} /></IconButton></h2>
       <Dialog closeLabel={defaultDialogT('common.close')} className={styles.identityDialog} open={infoOpen} title={t('observation.identifiers')} onClose={() => setInfoOpen(false)} closeOnBackdrop>
         <div className={styles.identitySections}>
           <section className={styles.identitySection}><h3>{t('observation.runInfo')}</h3><p>{kindNames[record.kind]} · {record.time} · {record.origin}</p></section>

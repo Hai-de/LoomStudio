@@ -1,6 +1,7 @@
 import type {
   JsonObject,
   MacroCandidate,
+  MacroDefaultLabels,
   MacroInspection,
   MacroInspectionEntry,
   MacroProviderContext,
@@ -20,15 +21,18 @@ export type MacroStaticSource = {
   sourceLabel: string
   macros: Record<string, string>
   macroOptions?: MacroOptions
+  macroDefaultLabels?: MacroDefaultLabels
 }
 
 export type MacroProviderRegistry = {
+  hasProviders(): boolean
   register(provider: MacroProviderDefinition, target?: ExtensionInstallationTarget, isAvailable?: (context: MacroProviderContext) => Promise<boolean>): { dispose(): void }
   inspect(input: {
     snapshot: VariableSnapshot
     context: MacroProviderContext
     staticSources?: MacroStaticSource[]
     macroSelections?: MacroSelectionMap
+    referencedNames?: ReadonlySet<string>
     capturedAt: string
   }): Promise<MacroInspection>
 }
@@ -40,6 +44,10 @@ export function createMacroProviderRegistry(): MacroProviderRegistry {
   let order = 0
 
   return {
+    hasProviders() {
+      return providers.size > 0
+    },
+
     register(provider, target = { kind: 'global' }, isAvailable) {
       validateProvider(provider)
       if (providers.has(provider.id)) throw new Error(`Macro provider id is already registered: ${provider.id}`)
@@ -63,12 +71,18 @@ export function createMacroProviderRegistry(): MacroProviderRegistry {
 
       collectSnapshotCandidates(input.snapshot, add)
       for (const source of input.staticSources ?? []) {
+        const defaultLabels = new Map<string, string>()
+        for (const [labelName, labelValue] of Object.entries(source.macroDefaultLabels ?? {})) {
+          if (labelValue.trim()) defaultLabels.set(canonicalMacroName(labelName), labelValue.trim())
+        }
         for (const [name, value] of Object.entries(source.macros)) {
           assertWritableMacroName(name, 'static macro')
+          const defaultLabel = defaultLabels.get(canonicalMacroName(name))
           add(name, {
             sourceId: source.sourceId,
             sourceKind: source.sourceKind,
             sourceLabel: source.sourceLabel,
+            ...(defaultLabel ? { defaultLabel } : {}),
             value,
           })
         }
@@ -85,31 +99,44 @@ export function createMacroProviderRegistry(): MacroProviderRegistry {
         }
       }
 
-      const providerContext = freezeContext(input.context)
-      let cardProviderContext: MacroProviderContext | undefined
-      for (const provider of [...providers.values()].sort((left, right) => left.order - right.order)) {
-        if (provider.target.kind === 'card' && provider.target.cardId !== providerContext.cardId) continue
-        if (provider.isAvailable && !await provider.isAvailable(providerContext)) continue
-        assertWritableMacroName(provider.name, 'macro provider')
-        try {
-          const context = provider.target.kind === 'global'
-            ? providerContext
-            : (cardProviderContext ??= freezeContext({ ...providerContext, global: {} }))
-          const value = await provider.resolve(context)
-          if (typeof value !== 'string') throw new Error('Macro provider must return a string')
-          add(provider.name, {
-            sourceId: provider.id,
-            sourceKind: 'provider',
-            sourceLabel: provider.sourceLabel,
-            value,
-          })
-        } catch (error) {
-          add(provider.name, {
-            sourceId: provider.id,
-            sourceKind: 'provider',
-            sourceLabel: provider.sourceLabel,
-            error: error instanceof Error ? error.message : String(error),
-          })
+      const selectedCanonicalNames = new Set(Object.keys(input.macroSelections ?? {}).map(canonicalMacroName))
+      const eligibleProviders = [...providers.values()]
+        .sort((left, right) => left.order - right.order)
+        .filter(provider => {
+          if (provider.target.kind === 'card' && provider.target.cardId !== input.context.cardId) return false
+          if (input.referencedNames !== undefined) {
+            const canonical = canonicalMacroName(provider.name)
+            if (!input.referencedNames.has(canonical) && !selectedCanonicalNames.has(canonical)) return false
+          }
+          return true
+        })
+
+      if (eligibleProviders.length > 0) {
+        const providerContext = freezeContext(input.context)
+        let cardProviderContext: MacroProviderContext | undefined
+        for (const provider of eligibleProviders) {
+          assertWritableMacroName(provider.name, 'macro provider')
+          try {
+            const context = provider.target.kind === 'global'
+              ? providerContext
+              : (cardProviderContext ??= freezeContext({ ...providerContext, global: {} }))
+            if (provider.isAvailable && !await provider.isAvailable(context)) continue
+            const value = await provider.resolve(context)
+            if (typeof value !== 'string') throw new Error('Macro provider must return a string')
+            add(provider.name, {
+              sourceId: provider.id,
+              sourceKind: 'provider',
+              sourceLabel: provider.sourceLabel,
+              value,
+            })
+          } catch (error) {
+            add(provider.name, {
+              sourceId: provider.id,
+              sourceKind: 'provider',
+              sourceLabel: provider.sourceLabel,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          }
         }
       }
 
@@ -129,7 +156,11 @@ export function createMacroProviderRegistry(): MacroProviderRegistry {
         const allCandidates = group.candidates
         const selection = readSelection(input.macroSelections, canonicalName)
         const presetDefault = allCandidates.find(candidate => candidate.sourceKind === 'preset' && candidate.optionId === undefined)
-        const defaultCandidate = presetDefault ?? (allCandidates.length === 1 ? allCandidates[0] : undefined)
+        const uniqueSourceIds = new Set(allCandidates.map(candidate => candidate.sourceId))
+        const singleSourceDefault = uniqueSourceIds.size === 1
+          ? allCandidates.find(candidate => candidate.optionId === undefined)
+          : undefined
+        const defaultCandidate = presetDefault ?? singleSourceDefault ?? (allCandidates.length === 1 ? allCandidates[0] : undefined)
         const selected = selection === undefined ? defaultCandidate : allCandidates.find(candidate => macroSelectionMatches(selection, candidate))
         const status = selection !== undefined && !selected ? 'error' : selected?.error ? 'error' : selected ? 'resolved' : 'conflict'
         if (status === 'conflict') defineOwn(macroDiagnostics, canonicalName, 'macro.conflict')
@@ -141,6 +172,7 @@ export function createMacroProviderRegistry(): MacroProviderRegistry {
           ...(selected ? { selectedSourceId: selected.sourceId } : {}),
           ...(selected?.optionId ? { selectedOptionId: selected.optionId } : {}),
           ...(defaultCandidate ? { defaultSelection: { sourceId: defaultCandidate.sourceId, ...(defaultCandidate.optionId ? { optionId: defaultCandidate.optionId } : {}) } } : {}),
+          ...(defaultCandidate?.defaultLabel ? { defaultLabel: defaultCandidate.defaultLabel } : {}),
           ...(selected?.value !== undefined ? { value: selected.value } : {}),
           status,
         }
@@ -193,8 +225,6 @@ function collectSnapshotCandidates(
   snapshot: VariableSnapshot,
   add: (name: string, candidate: MacroCandidate) => void,
 ): void {
-  collectObject(snapshot.global, 'global', 'state', 'Global State', add)
-  if (snapshot.timeline) collectObject(snapshot.timeline, 'timeline', 'state', 'Timeline State', add)
   collectObject(snapshot.computed, 'computed', 'builtin', 'Computed', add)
   for (const [alias, target] of Object.entries(snapshot.aliases)) {
     const value = readPath(snapshot, target)

@@ -27,7 +27,7 @@ describe('VFS control character boundaries', () => {
     ]
     for (const [displayName, expected] of cases) {
       const entries = createPromptVfsEntries({
-        prompt: { messages: [], editorProjection: { sourceRows: [], promptRows: [] } },
+        prompt: { messages: [] },
         sourceNodes: [{ id: 'node', sourceId: 'resource', parentId: null, displayName, kind: 'entry', orderIndex: 0 }],
         contributions: [{
           id: 'contribution', sourceRef: { kind: 'preset', sourceId: 'resource', sourceNodeId: 'node' },

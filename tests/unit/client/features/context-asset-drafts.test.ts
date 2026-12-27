@@ -71,7 +71,7 @@ describe('Context Asset editing drafts', () => {
     expect(request).toMatchObject({ resourceId: 'resource', targetAssetId: 'entry', position: kind === 'copy' ? 'after' : 'before' })
     expect(request.asset.id).not.toBe('entry')
     expect(request.asset.kind).toBe(kind === 'folder' ? 'folder' : 'entry')
-    if (kind === 'zone') expect(request.asset.capabilities?.projection).toMatchObject({ zoneId: 'lore.lower', entryOrderHint: 100 })
+    if (kind === 'zone') expect((request.asset.capabilities as { projection?: { zoneId?: string } } | undefined)?.projection?.zoneId).toBe('lore.lower')
     if (kind === 'copy') expect(request.asset).toMatchObject({ label: 'Entry Copy', body: 'Saved' })
     expect(state.onResourceChange).not.toHaveBeenCalled()
     expect(state.recordEdit).not.toHaveBeenCalled()

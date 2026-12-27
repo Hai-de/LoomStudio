@@ -88,12 +88,9 @@ describe('application macro provider integration', () => {
     const stateRegistry = createMacroProviderRegistry()
     const stateContext = createVariableRenderContext({ global: { stats: { hp: 42, enabled: true, empty: null } } })
     const stateInspection = await stateRegistry.inspect({ snapshot: stateContext.snapshot, context: { global: stateContext.snapshot.global }, capturedAt: '2026-09-09T00:00:00.000Z' })
-    expect(stateInspection.entries).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: 'global.stats.hp', value: '42' }),
-      expect.objectContaining({ name: 'global.stats.enabled', value: 'true' }),
-      expect.objectContaining({ name: 'global.stats.empty', value: 'null' }),
-    ]))
+    expect(stateInspection.entries.some(entry => entry.name === 'global.stats.hp')).toBe(false)
     expect(stateInspection.entries.some(entry => entry.name === 'stats.hp')).toBe(false)
+    expect(stateInspection.snapshot.global).toEqual({ stats: { hp: 42, enabled: true, empty: null } })
 
     const selected = await runtime.inspectMacros({
       cardId: card.card.id,

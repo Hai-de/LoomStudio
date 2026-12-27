@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildExtensionAuthoring } from '../../../scripts/pack/extension-authoring.js'
-import { loadResourceAuthoring, projectResourceAuthoring, writeResourceAuthoring } from '../../../apps/studio-server/src/codecs/resource-authoring.js'
+import { loadResourceAuthoring, projectResourceAuthoring, writeResourceAuthoring } from '@loom-studio/authoring-cli'
 import { installExtensionPackageFromDirectory } from '@loom-studio/kernel/extension-manager'
 
 const roots: string[] = []

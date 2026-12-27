@@ -245,8 +245,27 @@
   min-height: 0;
   overflow: auto;
 
+  &:not([hidden]) {
+    animation: panel-stage-fade-in var(--loom-motion-duration-fast, 120ms) var(--loom-shell-motion-easing, cubic-bezier(0.2, 0, 0.2, 1));
+  }
+
   &[hidden] {
     display: none !important;
+  }
+}
+
+@keyframes panel-stage-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:global(html[data-loom-motion='reduce']) .panelStage:not([hidden]) {
+  animation: none;
+}
+
+@include reduced-motion {
+  :global(html:not([data-loom-motion='full'])) .panelStage:not([hidden]) {
+    animation: none;
   }
 }
 

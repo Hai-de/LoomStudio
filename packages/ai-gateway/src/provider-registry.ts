@@ -171,7 +171,7 @@ function createOfficialAdapters(): ProviderAdapter[] {
       credentialSchema: emptyAccountSchema,
       parseAccountConfig: input => fakeAccountConfigParser.parse(input),
       parseCredential: input => emptySchema.parse(input),
-      capability: { streaming: false, nativeFunctionTools: false, providerCustomTools: false },
+      capability: { streaming: true, nativeFunctionTools: true, providerCustomTools: false },
       listModels: async () => [officialFakeModelId],
     },
   ]

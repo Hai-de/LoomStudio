@@ -15,7 +15,7 @@
     margin: 0;
     font-size: 13px;
     font-weight: 600;
-    color: var(--loom-color-text-primary);
+    color: var(--loom-color-text);
   }
 
   p {
@@ -42,12 +42,12 @@
 
   &:hover {
     border-color: var(--loom-color-accent);
-    background: var(--loom-color-surface-hover);
+    background: var(--loom-color-surface-emphasis);
   }
 
   span {
     font-size: 13px;
-    color: var(--loom-color-text-primary);
+    color: var(--loom-color-text);
   }
 
   small {
@@ -71,7 +71,7 @@
     border: 1px solid var(--loom-color-border);
     border-radius: var(--loom-radius-control);
     background: var(--loom-color-surface-raised);
-    color: var(--loom-color-text-primary);
+    color: var(--loom-color-text);
     font-size: 12px;
 
     &:focus {
@@ -94,7 +94,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border: 1px solid var(--loom-color-border-subtle);
+  border: 1px solid var(--loom-color-divider);
   border-radius: var(--loom-radius-control);
   background: var(--loom-color-surface);
   cursor: pointer;
@@ -102,14 +102,14 @@
   transition: background 0.15s ease;
 
   &:hover {
-    background: var(--loom-color-surface-hover);
+    background: var(--loom-color-surface-emphasis);
     border-color: var(--loom-color-border);
   }
 
   strong {
     font-size: 12px;
     font-weight: 500;
-    color: var(--loom-color-text-primary);
+    color: var(--loom-color-text);
   }
 
   small {
@@ -121,7 +121,7 @@
 .errorNotice {
   padding: 8px 12px;
   border-radius: var(--loom-radius-control);
-  background: var(--loom-color-danger-subtle, rgba(255, 77, 79, 0.1));
-  color: var(--loom-color-danger, #ff4d4f);
+  background: var(--loom-color-danger-background);
+  color: var(--loom-color-danger);
   font-size: 12px;
 }

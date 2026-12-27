@@ -45,9 +45,6 @@ export function validateTimelineStateBinding(binding: TimelineStateBinding): voi
   if (!Number.isInteger(binding.templateVersion) || binding.templateVersion < 1) {
     throw new StateDefinitionError('state.binding_template_version_invalid', 'Timeline state binding templateVersion must be a positive integer')
   }
-  if (binding.initial !== undefined && !isJsonObject(binding.initial)) {
-    throw new StateDefinitionError('state.binding_initial_invalid', 'Timeline state binding initial value must be an object')
-  }
 }
 
 export function materializeTimelineState(input: {
@@ -101,7 +98,11 @@ function applySingleBinding(
   if (template.templateVersion !== binding.templateVersion) {
     throw new StateDefinitionError('state.template_version_mismatch', `Timeline state template version mismatch: ${binding.templateId}`)
   }
-  const value = deepMerge(template.initial, binding.initial ?? {})
+  const value: JsonValue = binding.initial === undefined
+    ? structuredClone(template.initial)
+    : isJsonObject(template.initial) && isJsonObject(binding.initial)
+      ? deepMerge(template.initial, binding.initial)
+      : structuredClone(binding.initial)
   validateStateValue(value, template.schema, binding.path)
   setObjectPath(target, binding.path.split('.'), value)
 }
@@ -163,25 +164,27 @@ export function validateStateValue(value: JsonValue, schema: JsonObject, path = 
   if (reference) validateEntityReferenceValue(value, reference, path)
   const type = schema.type
   if (type !== undefined && !(Array.isArray(type) ? type : [type]).some(candidate => typeof candidate === 'string' && matchesType(value, candidate))) {
-    throw new StateDefinitionError('state.schema_type', `Expected ${type} at ${path}`)
+    const expected = Array.isArray(type) ? type.join(' | ') : String(type)
+    throw new StateDefinitionError('state.schema_type', `Expected ${expected} at ${path}`)
   }
   if (Array.isArray(schema.enum) && !schema.enum.some(candidate => jsonEquals(candidate, value))) {
-    throw new StateDefinitionError('state.schema_enum', `Value is not allowed at ${path}`)
+    const allowed = schema.enum.map(candidate => JSON.stringify(candidate)).join(', ')
+    throw new StateDefinitionError('state.schema_enum', `Value is not allowed at ${path} (allowed: ${allowed})`)
   }
   if (typeof value === 'number') {
     if (typeof schema.minimum === 'number' && value < schema.minimum) {
-      throw new StateDefinitionError('state.schema_minimum', `Value is below minimum at ${path}`)
+      throw new StateDefinitionError('state.schema_minimum', `Value ${value} is below minimum ${schema.minimum} at ${path}`)
     }
     if (typeof schema.maximum === 'number' && value > schema.maximum) {
-      throw new StateDefinitionError('state.schema_maximum', `Value is above maximum at ${path}`)
+      throw new StateDefinitionError('state.schema_maximum', `Value ${value} is above maximum ${schema.maximum} at ${path}`)
     }
   }
   if (typeof value === 'string') {
     if (typeof schema.minLength === 'number' && value.length < schema.minLength) {
-      throw new StateDefinitionError('state.schema_min_length', `String is shorter than minLength at ${path}`)
+      throw new StateDefinitionError('state.schema_min_length', `String length ${value.length} is shorter than minLength ${schema.minLength} at ${path}`)
     }
     if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
-      throw new StateDefinitionError('state.schema_max_length', `String is longer than maxLength at ${path}`)
+      throw new StateDefinitionError('state.schema_max_length', `String length ${value.length} is longer than maxLength ${schema.maxLength} at ${path}`)
     }
   }
   if (Array.isArray(value)) {
@@ -203,6 +206,8 @@ export function validateStateValue(value: JsonValue, schema: JsonObject, path = 
     const childSchema = Object.hasOwn(properties, key) ? properties[key] : undefined
     if (isJsonObject(childSchema)) {
       validateStateValue(child, childSchema, `${path}/${key}`)
+    } else if (isJsonObject(schema.additionalProperties)) {
+      validateStateValue(child, schema.additionalProperties, `${path}/${key}`)
     } else if (schema.additionalProperties === false) {
       throw new StateDefinitionError('state.schema_additional_property', `Additional property is not allowed at ${path}/${key}`)
     }
@@ -247,8 +252,13 @@ function validateSchema(schema: JsonObject, path: string): void {
     if (!isJsonObject(schema.items)) throw new StateDefinitionError('state.schema_invalid', `Schema items must be an object: ${path}`)
     validateSchema(schema.items, `${path}.items`)
   }
-  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') {
-    throw new StateDefinitionError('state.schema_invalid', `Schema additionalProperties must be boolean: ${path}`)
+  if (schema.additionalProperties !== undefined) {
+    if (typeof schema.additionalProperties !== 'boolean' && !isJsonObject(schema.additionalProperties)) {
+      throw new StateDefinitionError('state.schema_invalid', `Schema additionalProperties must be boolean or object: ${path}`)
+    }
+    if (isJsonObject(schema.additionalProperties)) {
+      validateSchema(schema.additionalProperties, `${path}.additionalProperties`)
+    }
   }
   for (const key of ['minimum', 'maximum'] as const) {
     if (schema[key] !== undefined && (typeof schema[key] !== 'number' || !Number.isFinite(schema[key]))) {
@@ -331,7 +341,7 @@ function deepMerge(base: JsonObject, override: JsonObject): JsonObject {
   return result
 }
 
-function setObjectPath(root: JsonObject, segments: string[], value: JsonObject): void {
+function setObjectPath(root: JsonObject, segments: string[], value: JsonValue): void {
   let current = root
   for (const segment of segments.slice(0, -1)) {
     const existing = Object.hasOwn(current, segment) ? current[segment] : undefined

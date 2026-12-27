@@ -457,7 +457,7 @@ function parseMarkdownRuleSource(source: string): ParsedLoomScriptMetadata {
 
 const markdownRuleHeader = z.strictObject({
   format: z.literal(1).optional(), id: identifier, name: z.string().trim().min(1).regex(/^[^\r\n]+$/),
-  version: z.string().default('1.0.0'), tags: z.array(z.string().regex(/^[^\r\n]+$/)).default([]),
+  version: z.string().trim().min(1).regex(/^[^\r\n]+$/).default('1.0.0'), tags: z.array(z.string().regex(/^[^\r\n]+$/)).default([]),
   regex: z.union([z.string(), z.strictObject({ $config: z.string(), as: z.enum(['literal', 'raw']).optional() })]),
   description: z.string().optional(), description_anchor: z.string().trim().min(1).optional(),
   regex_flags: z.string().default('g'), enabled: z.boolean().default(true), order: z.number().int().default(0),

@@ -176,6 +176,9 @@ describe('Timeline extension participation panel', () => {
     await f.settle()
     expect(f.render().some(element => element.props.children === t('participation.installationUpdateRequired'))).toBe(true)
     expect(f.render().some(element => element.type === Button && element.props.children === t('participation.recover'))).toBe(false)
+    expect(f.render().find(element => element.type === 'button' && element.props['aria-pressed'] === true)).toBeUndefined()
+    expect(f.api.previewAdoption).not.toHaveBeenCalled()
+    expect(f.api.update).not.toHaveBeenCalled()
   })
 
   it('pauses only the current story without changing other stories', async () => {

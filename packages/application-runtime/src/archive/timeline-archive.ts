@@ -7,7 +7,6 @@ import { playerProfilePath } from '@loom-studio/shared'
 import { validateStateContribution } from '../state/state-contribution.js'
 import { validateStateDefinitionDraft, validateStateValue } from '../state/state-definition.js'
 import { assertAuthorPlayerState, createPlayerStateContribution } from '../profiles/player-state.js'
-import { isDeepStrictEqual } from 'node:util'
 import { parseAgentRunMaterialBaseline } from '../agents/run-recovery.js'
 
 export type TimelineArchive = {
@@ -239,15 +238,28 @@ function validateRuntimeContext(archive: TimelineArchive): void {
   }
   const profileBinding = context.stateBindings.find(binding => binding.path === playerProfilePath)
   const expectedSchema = createPlayerStateContribution({ name: 'User', description: '' }).templates[0]!.schema
-  if (!profileBinding || !isDeepStrictEqual(profileBinding.schema, expectedSchema)) throw new Error('Invalid archived player profile Schema')
+  if (!profileBinding || !isCompatiblePlayerProfileSchema(profileBinding.schema)) {
+    throw new Error('Invalid archived player profile Schema')
+  }
   for (const revision of archive.state.revisions) {
     let profile: JsonValue = revision.snapshot
     for (const segment of playerProfilePath.split('.')) {
       if (!isRecord(profile) || !Object.hasOwn(profile, segment)) throw new Error('Archived player profile is missing')
       profile = profile[segment] as JsonValue
     }
-    validateStateValue(profile, expectedSchema, playerProfilePath)
+    if (!isRecord(profile) || typeof profile.name !== 'string' || typeof profile.description !== 'string') {
+      throw new Error('Archived player profile is missing required string fields (name, description)')
+    }
+    validateStateValue({ name: profile.name, description: profile.description, ...(typeof profile.avatarAssetId === 'string' ? { avatarAssetId: profile.avatarAssetId } : {}) }, expectedSchema, playerProfilePath)
   }
+}
+
+function isCompatiblePlayerProfileSchema(schema: unknown): boolean {
+  if (!isRecord(schema) || schema.type !== 'object' || !isRecord(schema.properties)) return false
+  const nameProp = schema.properties.name
+  const descriptionProp = schema.properties.description
+  return isRecord(nameProp) && nameProp.type === 'string'
+    && isRecord(descriptionProp) && descriptionProp.type === 'string'
 }
 
 function identifier(value: unknown): asserts value is string {

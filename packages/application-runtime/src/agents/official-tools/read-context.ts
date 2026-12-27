@@ -29,8 +29,15 @@ export const officialReadContextTool: ToolDefinition = {
 export const officialReadContextRegistration: ToolRuntimeRegistration = {
   toolId: officialReadContextTool.id,
   execute: ({ invocation, scope }) => {
-    const id = invocation.arguments?.id ? String(invocation.arguments.id) : undefined
-    const path = invocation.arguments?.path ? String(invocation.arguments.path) : undefined
+    const id = typeof invocation.arguments?.id === 'string' && invocation.arguments.id.trim().length > 0
+      ? invocation.arguments.id.trim()
+      : undefined
+    const path = typeof invocation.arguments?.path === 'string' && invocation.arguments.path.trim().length > 0
+      ? invocation.arguments.path.trim()
+      : undefined
+    if (!path && !id) {
+      throw new Error('read_context requires either path or id')
+    }
     const item = scope?.context.find(candidate => (path && candidate.virtualPath === path) || (id && candidate.id === id))
     if (!item) throw new Error(`Active context item not found: ${path ?? id}`)
     return {

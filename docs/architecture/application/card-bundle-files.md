@@ -4,7 +4,7 @@ Card 的统一包、ZIP 容器与 PNG 载体共用同一套编解码；Lore 与 
 
 Card 包可通过 `bundledDependencies` 携带扩展程序归档或依赖声明，与扩展 Portable Payload 分开索引。导入归档不会自动激活其中代码；安装记录、资源导入、模块启用和授权是分开的生命周期操作。角色安装的 Client 文件通过带 Card ID、包版本及归档 SHA-256 的私有 URL 提供，读取时校验该 Card 当前安装归档，不以同名全局包回退。
 
-v4 的可选 `contextAssetSettings` 按 `contextAssets` 根节点 ID 保存资源显示元数据（含可选包图标引用）、宏、宏选项、两个 Lore 开关、历史策略与文本使用配置，文件投影与 ZIP 会保留这些配置。图标仍引用包内文件，不把图像字节嵌入资源设置。旧 v4 未携带该字段时沿用原默认值；机器本地模型绑定和授权策略不随该字段传播。重复导入发生节点 ID 冲突时，导入集合内的隐式 virtual 锚点引用同步重写，显式公共锚名保持不变。
+v4 的可选 `contextAssetSettings` 按 `contextAssets` 根节点 ID 保存资源显示元数据（含可选包图标引用）、宏、宏选项、`macroDefaultLabels`、两个 Lore 开关、两个 Text 开关、历史策略与文本使用配置，文件投影与 ZIP 会保留这些配置。图标仍引用包内文件，不把图像字节嵌入资源设置。旧 v4 未携带该字段时沿用原默认值；机器本地模型绑定和授权策略不随该字段传播。重复导入发生节点 ID 冲突时，导入集合内的隐式 virtual 锚点引用同步重写，显式公共锚名保持不变。
 
 ## 全局 Framework 引用
 
@@ -114,4 +114,4 @@ ST 扩展导入时只将世界书写入 Prompt Resource，不再复制进内联 
 - [角色扩展安装与私有文件路由](../../../packages/kernel/src/extension-manager/extension-manager.ts)
 
 
-远程下载的原生 Card 另有 `resourceDownloads.previewCardUpdate/applyCardUpdate` 路径，执行包与 SQL 的一次性比较。内部导入映射维护作者节点、脚本 metadataId 与归档身份；它不是逐项审阅历史。该路径可更新文字资源、可证明归属的脚本／载荷／内嵌扩展归档和媒体，保留玩家选择及挂载设置；新声明不自动授权，归档不自动安装。State 和缺乏稳定源身份的旧规则仍拒绝隐式覆盖。合同与范围见[资源下载服务](../../../apps/studio-server/src/resource-downloads/README.md)。
+远程下载的原生 Card 另有 `resourceDownloads.previewCardUpdate/applyCardUpdate` 路径，执行包与 SQL 的一次性比较。内部导入映射维护作者节点、脚本 metadataId 与归档身份；它不是逐项审阅历史。该路径可更新文字资源（含 `tags`、`authorNote`、`cardVersion`、`macroDefaultLabels`）、`contextAssetSettings` 中已对齐的字段（预览对比与写入保持一致）、可证明归属的脚本／载荷／内嵌扩展归档和媒体，保留玩家选择及挂载设置；新声明不自动授权，归档不自动安装。State 和缺乏稳定源身份的旧规则仍拒绝隐式覆盖。合同与范围见[资源下载服务](../../../apps/studio-server/src/resource-downloads/README.md)。

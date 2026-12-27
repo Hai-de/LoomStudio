@@ -1,5 +1,5 @@
 import { t as defaultDialogT } from '../../i18n/index.js'
-import { ChevronDown, ChevronRight, Info, GripVertical, MoreHorizontal, X } from 'lucide-react'
+import { ChevronRight, Info, GripVertical, MoreHorizontal, X } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { measureFileTreeElement, observeFileTreeOffset } from './file-tree-virtual-scroll.js'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type ElementType } from 'react'
@@ -8,10 +8,14 @@ import { useEffectiveMotion } from '../../hooks/use-motion-preference.js'
 import { useSlidingHover } from '../../hooks/use-sliding-hover.js'
 import { readDragTopScrollSpeed, readDropPosition, readDropZone, readFileTreeKeyboardTarget, readVisibleFileTreeNodes, type FileTreeNode } from './file-tree-model.js'
 import { createTranslator, resolveCurrentLocale } from '../../i18n/index.js'
+import { notify } from '../../notifications/index.js'
+import { resolveBinding, useCommandHandler, useKeymapStore, useShortcutCapability } from '../../shortcuts/index.js'
 import { useListSelection } from './use-list-selection.js'
+import { resolveIconPackUrl, useFileTreeIconPackStore, type FileTreeIconDomain } from './file-tree-icon-pack.js'
 import styles from './file-tree.module.scss'
 
 export type { FileTreeNode } from './file-tree-model.js'
+export type { FileTreeIconDomain } from './file-tree-icon-pack.js'
 
 export type FileTreeBatchAction = {
   id: string
@@ -48,9 +52,16 @@ type FileTreeProps = {
   onMoveNode?: (draggedId: string, targetId: string, position: 'before' | 'inside' | 'after') => void
   onEditCommit?: (id: string, newLabel: string) => void
   onEditCancel?: (id: string) => void
+  onRequestRename?: (node: FileTreeNode) => void
+  onDuplicateNode?: (node: FileTreeNode) => void
+  onCopyNode?: (node: FileTreeNode) => void
+  onPasteNode?: (sourceNodeId: string, targetNode: FileTreeNode) => void
+  onToggleEnabled?: (node: FileTreeNode) => void
+  selectOnArrowNavigate?: boolean
   onExpandedIdsChange: (expandedIds: string[]) => void
   onSelect: (node: FileTreeNode) => void
   canOpenFolderDetails?: (node: FileTreeNode) => boolean
+  iconDomain?: FileTreeIconDomain
   renderIcon?: (node: FileTreeNode, expanded: boolean) => ReactNode
   renderLabelSuffix?: (node: FileTreeNode) => ReactNode
   renderMetaLeading?: (node: FileTreeNode) => ReactNode
@@ -58,18 +69,28 @@ type FileTreeProps = {
   renderExpandedRow?: (node: FileTreeNode) => ReactNode
   selectedId?: string
   revealId?: string
+  revealToken?: number
   variant?: 'tree' | 'flat' | 'indented'
   virtualized?: boolean
 }
 
 export function FileTree(props: FileTreeProps) {
+  const activeIconPack = useFileTreeIconPackStore(state => state.activePack)
+  const failedIconUrls = useFileTreeIconPackStore(state => state.failedUrls)
+  const markIconUrlFailed = useFileTreeIconPackStore(state => state.markUrlFailed)
+  const iconDomain = props.iconDomain ?? 'generic'
   const [contextOpen, setContextOpen] = useState(false)
   const [contextActions, setContextActions] = useState<MenuAction[]>([])
   const lastContextMenuTimeRef = useRef(0)
   const [focusedId, setFocusedId] = useState<string>()
+  const shortcutsEnabled = useShortcutCapability()
+  const arrowSelectTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const copiedNodeRef = useRef<{ nodeId: string; label: string } | undefined>(undefined)
   const draggedIdRef = useRef<string | undefined>(undefined)
   const draggedElementRef = useRef<HTMLElement | undefined>(undefined)
   const dragOverRef = useRef<{ element: HTMLElement; position: 'before' | 'inside' | 'after' } | undefined>(undefined)
+  const springLoadTimerRef = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | undefined>(undefined)
+  const toggleExpandRef = useRef<(id: string) => void>(() => {})
   const stopDragScrollRef = useRef<(() => void) | undefined>(undefined)
   const treeRef = useRef<HTMLDivElement>(null)
   const virtualContentRef = useRef<HTMLDivElement>(null)
@@ -207,6 +228,8 @@ export function FileTree(props: FileTreeProps) {
   useEffect(() => () => {
     for (const animation of virtualAnimationsRef.current.values()) animation.cancel()
     stopDragScrollRef.current?.()
+    if (springLoadTimerRef.current) clearTimeout(springLoadTimerRef.current.timer)
+    if (arrowSelectTimerRef.current) clearTimeout(arrowSelectTimerRef.current)
   }, [])
 
   function toggleExpand(id: string) {
@@ -221,15 +244,20 @@ export function FileTree(props: FileTreeProps) {
     else next.add(id)
     props.onExpandedIdsChange([...next])
   }
+  toggleExpandRef.current = toggleExpand
 
-  function focusNode(id: string | undefined) {
+  function focusNode(id: string | undefined, align: 'auto' | 'center' = 'auto') {
     if (!id) return
     setFocusedId(id)
     if (props.virtualized) {
       const index = visibleNodes.findIndex(item => item.node.id === id)
-      if (index >= 0) virtualizer.scrollToIndex(index, { align: 'auto' })
+      if (index >= 0) virtualizer.scrollToIndex(index, { align })
     }
-    requestAnimationFrame(() => treeItemRefs.current.get(id)?.focus())
+    requestAnimationFrame(() => {
+      const element = treeItemRefs.current.get(id)
+      if (!props.virtualized && align === 'center') element?.scrollIntoView?.({ block: 'center' })
+      element?.focus()
+    })
   }
 
   useEffect(() => {
@@ -237,12 +265,135 @@ export function FileTree(props: FileTreeProps) {
       revealedIdRef.current = undefined
       return
     }
-    if (revealedIdRef.current === props.revealId || !visibleNodes.some(item => item.node.id === props.revealId)) return
-    revealedIdRef.current = props.revealId
-    focusNode(props.revealId)
-  }, [props.revealId, visibleNodes])
+    const key = props.revealToken !== undefined ? `${props.revealId}:${props.revealToken}` : props.revealId
+    if (revealedIdRef.current === key || !visibleNodes.some(item => item.node.id === props.revealId)) return
+    revealedIdRef.current = key
+    focusNode(props.revealId, props.revealToken !== undefined ? 'center' : 'auto')
+  }, [props.revealId, props.revealToken, visibleNodes])
+
+  function clearPendingArrowSelect() {
+    if (!arrowSelectTimerRef.current) return
+    clearTimeout(arrowSelectTimerRef.current)
+    arrowSelectTimerRef.current = undefined
+  }
+
+  function findMenuAction(node: FileTreeNode, id: string): Exclude<MenuAction, { type: 'separator' }> | undefined {
+    return props.getActions?.(node).find(
+      (action): action is Exclude<MenuAction, { type: 'separator' }> =>
+        action.type !== 'separator' && action.id === id && !action.disabled,
+    )
+  }
+
+  function canRenameNode(node: FileTreeNode): boolean {
+    return Boolean(props.onRequestRename || findMenuAction(node, 'rename'))
+  }
+
+  function resolveFocusedEventNode(event: globalThis.KeyboardEvent): FileTreeNode | null {
+    if (batchLocked || !treeRef.current || !(event.target instanceof Element)) return null
+    if (!treeRef.current.contains(event.target)) return null
+    if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return null
+    const itemEl = event.target.closest<HTMLElement>('[role="treeitem"][data-file-tree-node-id]')
+    const id = itemEl?.dataset.fileTreeNodeId
+    if (!id) return null
+    return visibleNodes.find(item => item.node.id === id)?.node ?? null
+  }
+
+  useCommandHandler('tree.rename', event => {
+    const node = resolveFocusedEventNode(event)
+    if (!node) return false
+    if (props.onRequestRename) {
+      props.onRequestRename(node)
+      return true
+    }
+    const action = findMenuAction(node, 'rename')
+    if (!action) return false
+    action.onSelect()
+    return true
+  })
+
+  useCommandHandler('tree.duplicate', event => {
+    const node = resolveFocusedEventNode(event)
+    if (!node) return false
+    if (props.onDuplicateNode) {
+      props.onDuplicateNode(node)
+      return true
+    }
+    const action = findMenuAction(node, 'duplicate')
+    if (!action) return false
+    action.onSelect()
+    return true
+  })
+
+  useCommandHandler('tree.copy', event => {
+    const node = resolveFocusedEventNode(event)
+    if (!node) return false
+    if (typeof window !== 'undefined' && window.getSelection()?.isCollapsed === false) return false
+    if (props.onCopyNode) {
+      props.onCopyNode(node)
+      return true
+    }
+    const copyAction = findMenuAction(node, 'copy')
+    const duplicateAction = findMenuAction(node, 'duplicate')
+    if (!duplicateAction) {
+      if (copyAction) {
+        copyAction.onSelect()
+        return true
+      }
+      return false
+    }
+    const label = props.formatLabel ? props.formatLabel(node) : node.label
+    copiedNodeRef.current = { nodeId: node.id, label }
+    notify.info(t('shortcuts.treeCopied', { label }))
+    return true
+  })
+
+  useCommandHandler('tree.paste', event => {
+    const node = resolveFocusedEventNode(event)
+    const copied = copiedNodeRef.current
+    if (!node || !copied) return false
+    if (props.onPasteNode) {
+      props.onPasteNode(copied.nodeId, node)
+      return true
+    }
+    const sourceNode = visibleNodes.find(item => item.node.id === copied.nodeId)?.node
+    const duplicateAction = sourceNode ? findMenuAction(sourceNode, 'duplicate') : undefined
+    if (!duplicateAction) return false
+    duplicateAction.onSelect()
+    return true
+  })
+
+  useCommandHandler('tree.delete', event => {
+    const node = resolveFocusedEventNode(event)
+    if (!node) return false
+    if (selectedNodes.length > 0 && props.getBatchActions) {
+      const batchDelete = batchActions.find(action => action.id === 'delete' && !action.disabled)
+      if (batchDelete) {
+        requestBatch(batchDelete, selectedNodes)
+        return true
+      }
+    }
+    const deleteAction = findMenuAction(node, 'delete')
+    if (!deleteAction) return false
+    deleteAction.onSelect()
+    return true
+  })
+
+  useCommandHandler('tree.toggleEnabled', event => {
+    const node = resolveFocusedEventNode(event)
+    if (!node || !props.onToggleEnabled) return false
+    props.onToggleEnabled(node)
+    return true
+  })
+
+  useCommandHandler('tree.selectAll', event => {
+    const node = resolveFocusedEventNode(event)
+    if (!node || !props.getBatchActions || batchLocked) return false
+    selection.setSelected(new Set(batchNodes.map(item => item.id)))
+    return true
+  })
 
   function selectNode(node: FileTreeNode) {
+    clearPendingArrowSelect()
     if (node.kind !== 'folder' || node.isSection) props.onSelect(node)
     if (node.kind === 'folder' && node.children && !node.isSection) toggleExpand(node.id)
   }
@@ -256,25 +407,68 @@ export function FileTree(props: FileTreeProps) {
     }
     if (props.getBatchActions && !batchLocked && event.shiftKey && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault()
+      clearPendingArrowSelect()
       const target = readFileTreeKeyboardTarget({ expandedIds, key: event.key, nodeId: node.id, visibleNodes })
       if (target.focusId) { selection.selectRange(target.focusId, event.ctrlKey || event.metaKey, node.id); focusNode(target.focusId) }
       return
     }
-    if (event.key === 'Enter' || event.key === ' ') {
+    if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      const overrides = useKeymapStore.getState().overrides
+      const renameBinding = resolveBinding('tree.rename', overrides)
+      if (shortcutsEnabled && renameBinding?.code === 'Enter' && !renameBinding.mod && !renameBinding.ctrl && !renameBinding.alt && !renameBinding.shift && canRenameNode(node)) {
+        return
+      }
+      event.preventDefault()
+      selectNode(node)
+      return
+    }
+    if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      const overrides = useKeymapStore.getState().overrides
+      const toggleBinding = resolveBinding('tree.toggleEnabled', overrides)
+      if (shortcutsEnabled && props.onToggleEnabled && toggleBinding?.code === 'Space' && !toggleBinding.mod && !toggleBinding.ctrl && !toggleBinding.alt && !toggleBinding.shift) {
+        return
+      }
       event.preventDefault()
       selectNode(node)
       return
     }
     if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    if (event.altKey || event.metaKey || event.ctrlKey) return
     event.preventDefault()
     const target = readFileTreeKeyboardTarget({ expandedIds, key: event.key, nodeId: node.id, visibleNodes })
-    if (target.toggleId) toggleExpand(target.toggleId)
-    else focusNode(target.focusId)
+    if (target.toggleId) {
+      toggleExpand(target.toggleId)
+      return
+    }
+    if (target.focusId) {
+      focusNode(target.focusId)
+      if (props.selectOnArrowNavigate !== false && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        const targetNode = visibleNodes.find(item => item.node.id === target.focusId)?.node
+        clearPendingArrowSelect()
+        if (targetNode && (targetNode.kind !== 'folder' || targetNode.isSection)) {
+          arrowSelectTimerRef.current = setTimeout(() => {
+            arrowSelectTimerRef.current = undefined
+            props.onSelect(targetNode)
+          }, 70)
+        }
+      }
+    }
   }
 
   function handleDragStart(event: DragEvent<HTMLElement>, node: FileTreeNode) {
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', node.id)
+    if (typeof document !== 'undefined' && typeof event.dataTransfer.setDragImage === 'function') {
+      const ghost = document.createElement('div')
+      ghost.className = 'loom-drag-ghost'
+      const label = document.createElement('span')
+      label.className = 'loom-drag-ghost__label'
+      label.textContent = props.formatLabel ? props.formatLabel(node) : node.label
+      ghost.appendChild(label)
+      document.body.appendChild(ghost)
+      event.dataTransfer.setDragImage(ghost, 14, 14)
+      requestAnimationFrame(() => ghost.remove())
+    }
     draggedIdRef.current = node.id
     draggedElementRef.current = event.currentTarget.closest<HTMLElement>('[data-file-tree-node-id]') ?? undefined
     draggedElementRef.current?.classList.add(styles.dragging)
@@ -361,7 +555,14 @@ export function FileTree(props: FileTreeProps) {
     return (props.canDrop?.(sourceId, target.id, position) ?? true) ? position : undefined
   }
 
+  function clearSpringLoadTimer() {
+    if (!springLoadTimerRef.current) return
+    clearTimeout(springLoadTimerRef.current.timer)
+    springLoadTimerRef.current = undefined
+  }
+
   function clearDragOverHighlight() {
+    clearSpringLoadTimer()
     const current = dragOverRef.current
     if (!current) return
     current.element.classList.remove(styles.dragOver, styles.dragOverBefore, styles.dragOverAfter)
@@ -394,6 +595,21 @@ export function FileTree(props: FileTreeProps) {
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
     paintDragOver(event.currentTarget, position)
+    if (position === 'inside' && node.children !== undefined && !node.isSection && !expandedIds.has(node.id)) {
+      if (springLoadTimerRef.current?.id !== node.id) {
+        clearSpringLoadTimer()
+        const targetId = node.id
+        springLoadTimerRef.current = {
+          id: targetId,
+          timer: setTimeout(() => {
+            springLoadTimerRef.current = undefined
+            if (draggedIdRef.current) toggleExpandRef.current(targetId)
+          }, 550),
+        }
+      }
+    } else {
+      clearSpringLoadTimer()
+    }
   }
 
   function handleDrop(event: DragEvent<HTMLElement>, targetNode: FileTreeNode) {
@@ -431,7 +647,7 @@ export function FileTree(props: FileTreeProps) {
       ? (selection.selected.has(node.id) ? selectedNodes : singleActions.length ? [] : [node]) : []
     if (batch.length && node && !selection.selected.has(node.id)) selection.setSelected(new Set([node.id]))
     const actions: MenuAction[] = batch.length ? (props.getBatchActions?.(batch) ?? []).map(action => ({
-      id: action.id, label: action.label, icon: action.icon, tone: action.tone,
+      id: action.id, label: action.confirm && !action.label.endsWith('…') ? `${action.label}…` : action.label, icon: action.icon, tone: action.tone,
       disabled: action.disabled || batchLocked, onSelect: () => requestBatch(action, batch),
     })) : singleActions
     if (actions.length === 0) {
@@ -472,7 +688,13 @@ export function FileTree(props: FileTreeProps) {
         onSelect={selectNode}
         onToggleExpand={toggleExpand}
         renderChildren={renderChildren}
-        renderIcon={props.renderIcon}
+        renderIcon={(node, expanded) => {
+          const packUrl = resolveIconPackUrl(activeIconPack, node, expanded, iconDomain, failedIconUrls)
+          if (packUrl) {
+            return <img className={styles.packIcon} src={packUrl} alt="" decoding="async" draggable={false} onError={() => markIconUrlFailed(packUrl)} />
+          }
+          return props.renderIcon?.(node, expanded)
+        }}
         renderLabelSuffix={props.renderLabelSuffix}
         renderMetaLeading={props.renderMetaLeading}
         renderTrailing={node => node.kind === 'folder' && !node.isSection && props.canOpenFolderDetails?.(node) ? <>
@@ -514,7 +736,6 @@ export function FileTree(props: FileTreeProps) {
     <ContextMenu onOpenChange={open => {
       setContextOpen(open)
       lastContextMenuTimeRef.current = Date.now()
-      if (!open) setContextActions([])
     }}>
       <ContextMenuTrigger asChild disabled={!props.getActions && !props.getBatchActions}>
         <div
@@ -667,7 +888,9 @@ function FileTreeRow(props: {
   const expanded = props.node.isSection || (hasChildren && props.expandedIds.has(props.node.id))
   const selected = props.batchSelectedIds?.size ? props.batchSelectedIds.has(props.node.id) : props.node.id === props.selectedId
   const [actionsOpen, setActionsOpen] = useState(false)
-  const actions = actionsOpen ? props.getActions?.(props.node) ?? [] : []
+  const lastActionsRef = useRef<MenuAction[]>([])
+  if (actionsOpen) lastActionsRef.current = props.getActions?.(props.node) ?? []
+  const actions = lastActionsRef.current
   const metaLeading = props.renderMetaLeading?.(props.node)
   const labelSuffixElement = props.renderLabelSuffix?.(props.node)
   const trailingElement = props.renderTrailing?.(props.node)
@@ -777,7 +1000,7 @@ function FileTreeRow(props: {
                 props.onToggleExpand(props.node.id)
               }}
             >
-              {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+              <ChevronRight aria-hidden="true" data-open={expanded || undefined} />
             </button>
           ) : <span className={styles.disclosure} aria-hidden="true" />}
           {props.variant !== 'flat' && props.variant !== 'indented' && expanded && hasChildren ? <span className={styles.branchContinuation} aria-hidden="true" /> : null}
@@ -849,11 +1072,9 @@ function FileTreeRow(props: {
                   <MoreHorizontal aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
-              {actionsOpen ? (
-                <DropdownMenuContent align="start" side="bottom">
-                  {renderMenuContent(actions, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator)}
-                </DropdownMenuContent>
-              ) : null}
+              <DropdownMenuContent align="start" side="bottom">
+                {renderMenuContent(actions, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator)}
+              </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
         </div>
@@ -966,7 +1187,7 @@ function renderMenuContent(actions: MenuAction[], Item: ElementType, CheckboxIte
       )
     }
     return (
-      <Item key={action.id} icon={action.icon} tone={action.tone} disabled={action.disabled} onSelect={() => action.onSelect()}>
+      <Item key={action.id} icon={action.icon} tone={action.tone} shortcut={action.shortcut} disabled={action.disabled} onSelect={() => action.onSelect()}>
         {action.label}
       </Item>
     )

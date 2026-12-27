@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRootLogger } from '@loom-studio/logging'
 import { useStudioDerivedValues } from '../../../../apps/studio-client/src/app/use-studio-derived-values.js'
 import { useStudioState } from '../../../../apps/studio-client/src/app/use-studio-state.js'
+import { useComposerDraftStore } from '../../../../apps/studio-client/src/features/narrative-runtime/model/composer-draft-store.js'
 import type { useNarrativeRuntime } from '../../../../apps/studio-client/src/features/narrative-runtime/model/use-narrative-runtime.js'
 import { createTranslator } from '../../../../apps/studio-client/src/shared/i18n/index.js'
 import { renderHook } from '../../../support/client/render-hook.js'
@@ -59,6 +60,11 @@ const input: Parameters<typeof useStudioDerivedValues>[0] = {
 const session = { kind: 'timeline' as const, id: 'timeline', timelineId: 'timeline', agentPresetId: 'preset', entryCount: 0, createdAt: '', updatedAt: '' }
 const logger = createRootLogger({ service: 'send-target-test', instanceId: 'test', sinks: [] }).child('studio')
 beforeEach(() => {
+  vi.stubGlobal('EventSource', class extends EventTarget {
+    readyState = 1
+    close() { this.readyState = 2 }
+  })
+  useComposerDraftStore.setState({ narrativeInput: input.narrativeInput, agentInput: input.agentInput })
   runtime.current = { timeline: input.timeline, branch: input.branch, nodes: [], input: input.narrativeInput,
     agentInput: input.agentInput, agentSessionReady: true, primarySession: session,
     narrativeAttachments: { values: [], ready: true, items: [], notice: '', add: vi.fn(async () => {}), retry: vi.fn(async () => {}), remove: vi.fn(), moveTo: vi.fn(), clear: vi.fn() } }

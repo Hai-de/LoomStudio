@@ -4,7 +4,7 @@ import { Button, Dialog } from '@loom-studio/ui'
 import { ArrowUpCircle, Download, Loader2, SquareArrowRightEnter } from 'lucide-react'
 import type { CharacterCardSummary } from '../model/character-card-summary.js'
 import type { ResourceDownloadsClient } from '../../../shared/api/resource-downloads-client.js'
-import type { ResourceDownloadTask } from '../../../../../studio-server/src/resource-downloads/types.js'
+import type { ResourceDownloadTask } from '@loom-studio/shared'
 import { t as defaultT, type Translator } from '../../../shared/i18n/index.js'
 import styles from './character-update-dialog.module.scss'
 

@@ -7,7 +7,7 @@
 Loom Studio 固定使用下面的开发工具链，避免不同机器重新解析依赖或生成无关的 lockfile 变更：
 
 - **Node.js**: 24.22.0（见 `.node-version` 与 `.nvmrc`）
-- **包管理器**: pnpm 9.15.0（见根 `package.json` 的 `packageManager`）
+- **包管理器**: pnpm 12.29.0（见根 `package.json` 的 `packageManager`）
 
 ## 2. 安装与构建
 

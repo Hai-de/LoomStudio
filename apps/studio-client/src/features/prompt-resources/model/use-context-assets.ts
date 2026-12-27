@@ -73,10 +73,14 @@ export function useContextAssets(input: UseContextAssetsInput) {
 
   function setResources(next: PromptResource[]) {
     const previous = new Map(scope.resources.map(resource => [resource.id, resource]))
-    scope.resources = next.map(resource => {
+    const merged = next.map(resource => {
       const current = previous.get(resource.id)
       return current && current.version > resource.version ? current : resource
     })
+    if (merged.length === scope.resources.length && merged.every((resource, index) => resource === scope.resources[index])) {
+      return
+    }
+    scope.resources = merged
     publishDrafts()
   }
 

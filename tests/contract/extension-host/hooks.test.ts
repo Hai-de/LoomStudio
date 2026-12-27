@@ -427,7 +427,6 @@ describe('server Extension Hook registry', () => {
               id: 'example.doc-guard:blocked',
               type: 'example.doc-guard.note',
               content: { blocked: true },
-              expectedVersion: 'new',
             })
           } catch (error) {
             blockedError = error instanceof Error ? error.message : String(error)
@@ -436,7 +435,6 @@ describe('server Extension Hook registry', () => {
             id: 'example.doc-guard:allowed',
             type: 'example.doc-guard.note',
             content: { blocked: false },
-            expectedVersion: 'new',
           })
         },
       }),

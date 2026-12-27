@@ -443,6 +443,10 @@ export function createAgentStore(options: CreateAgentStoreOptions): AgentStore {
     listSessions: (input) =>
       engine.read((database) => readSessions(database, input)),
     listRunStates: () => engine.read(database => {
+      const hasTimelinesTable = Boolean(database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'narrative_timelines'").get())
+      const timelineFilter = hasTimelinesTable
+        ? ' AND (s.timeline_id IS NULL OR NOT EXISTS (SELECT 1 FROM narrative_timelines t WHERE t.id = s.timeline_id AND t.tombstoned = 1))'
+        : ''
       const rows = database.prepare(`
         SELECT s.id AS session_id, s.title, s.timeline_id, s.updated_at AS session_updated_at,
           e.run_id, e.created_at AS run_updated_at,
@@ -455,7 +459,7 @@ export function createAgentStore(options: CreateAgentStoreOptions): AgentStore {
             AND json_extract(latest.entry_json, '$.kind') = 'run-state'
           ORDER BY latest.sequence DESC LIMIT 1
         )
-        WHERE s.tombstoned = 0
+        WHERE s.tombstoned = 0${timelineFilter}
       `).all()
       return rows.map((row): AgentSessionRunSummary => ({
         agentSessionId: String(row.session_id),
@@ -753,6 +757,9 @@ function readSessions(
 
   const conditions = ['tombstoned = 0']
   if (!input.includeTimelines) conditions.push("kind = 'agent'")
+  if (!input.includeTombstonedTimeline && database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'narrative_timelines'").get()) {
+    conditions.push('(timeline_id IS NULL OR NOT EXISTS (SELECT 1 FROM narrative_timelines t WHERE t.id = agent_sessions.timeline_id AND t.tombstoned = 1))')
+  }
   const params: Array<string | number> = []
 
   if (input.agentPresetId) {

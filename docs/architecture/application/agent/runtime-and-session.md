@@ -81,7 +81,7 @@ Agent 主动读取与 ToolResult 的生命周期由 Runtime 管理，不等于 P
 
 `completeAgentSessionHandoff` 保存已生成的工作摘要，不负责生成摘要。计数 CAS 和 Store 内的安全边界校验保证不会在运行 / 暂停的 Run 或未完成工具组中提交交接。提交后旧段退出投影，摘要进入 `@memory.session`，原始记录仍可查询；后续 resume 不复活交接前的失败任务。剧情采用通知与失败收据见 [默认剧情上下文来源](../extension/narrative-context.md)。
 
-`session-summary.ts` 沿当前 Session 的固定上下文执行自我交接，仅任务期间开放提交工具；支持全文替换/patch、5000 Token 默认上限、可配置缓冲及同步/异步。来源与历史压缩边界由宿主确定，结果和共享 MEMORY 在安全边界通过同一事务采用；失败不清理历史。正常游玩在下一条正式正文输入持久化后触发；无楼层 Session 在下一输入前检查上轮 Token 压力。已采用版本持久化，未采用任务重启后丢弃。默认共享文件通过 `@memory.workspace` 注入，摘要通过 `@memory.session` 注入；自定义 Preset 需显式挂载锚点。具体接口、调度默认值和验证边界已收拢为当前实现（历史实施记录已迁至上层 LoomProject 工作区归档目录）。
+`session-summary.ts` 沿当前 Session 的固定上下文执行自我交接，仅任务期间开放提交工具；支持全文替换/patch、5000 Token 默认上限、可配置缓冲及同步/异步。来源与历史压缩边界由宿主确定，结果和共享 MEMORY 在安全边界通过同一事务采用；失败不清理历史。正常游玩在下一条正式正文输入持久化后触发；无楼层 Session 在下一输入前检查上轮 Token 压力。已采用版本持久化，未采用任务重启后丢弃。进入终态（`adopted` / `failed`）后主动释放 `result` / `toolArguments` / `promise` 与 `plan` 大文本引用，仅保留轻量状态（终态缓存上限 64 条）。默认共享文件通过 `@memory.workspace` 注入，摘要通过 `@memory.session` 注入；自定义 Preset 需显式挂载锚点。具体接口、调度默认值和验证边界已收拢为当前实现（历史实施记录已迁至上层 LoomProject 工作区归档目录）。
 
 
 ## 5. 持久化与恢复边界
@@ -94,7 +94,7 @@ Server 的 Run 事件重放由 `ApplicationRuntime.runs`（`createAgentRunServic
 
 Run 状态记录中的版本化 `recovery` 保存原请求、实际 Branch、Provider/Model 身份、用户 Entry、完整消息、工具合同和下一 Provider Step。首个运行状态与 user 同事务写入；工具组开始前记录不安全边界，完整工具组的最后结果与下一检查点同事务写入；最终 Assistant 与 completed 同事务提交。失败时已取得的 partial 文本和对应检查点也同事务保存。它不是 Provider 端 HTTP 请求或流的断点续传。
 
-`application.agent.run.resume` 在缺少内存实例时，通过 Runtime 分页读取完整工作记录，校验检查点后重建，不再用最近 100 条和一段提示词猜测原请求。原 user、已接受消息和已完成工具结果保留，不重新执行已完成的工具组。续跑使用该 Session 绑定的 Preset 当前模型配置，不冻结为 checkpoint 中的旧模型；当前绑定缺失或不可用时明确失败，不自动选择替代模型。Runtime 重新编译并校验工具合同，合同变化时拒绝恢复。下一 Step 编号沿用检查点，不从第一步重跑。
+`application.agent.run.resume` 在缺少内存实例时，通过 Runtime 分页读取完整工作记录，校验检查点后重建，不再用最近 100 条和一段提示词猜测原请求。原 user、已接受消息和已完成工具结果保留，不重新执行已完成的工具组。续跑使用该 Session 绑定的 Preset 当前模型配置，不冻结为 checkpoint 中的旧模型；当前绑定缺失或不可用时明确失败，不自动选择替代模型。Runtime 重新编译并校验工具合同，合同变化时拒绝恢复。下一 Step 编号沿用检查点，不从第一步重跑。`runToolLoop` 设高水位安全熔断（`MAX_PROVIDER_STEPS = 100`、`MAX_CONSECUTIVE_LENGTH_CONTINUATIONS = 8`，任何非 `length` 完成均清零连续截断计数），防止死循环无限消耗额度。
 
 接管前确认原执行者不再运行：当前进程使用实际执行登记，其他 PID 仅在探测明确返回不存在时允许恢复；进程仍存活或权限不足以判断时拒绝。没有分布式租约或跨机器接管。旧 Run 终结和新 Run 开始在同一事务完成，并校验读取检查点时的 entryCount；Store 的 Session busy 保护不移除。只有用户显式继续才会调用 Provider，初始化不自动续跑。
 

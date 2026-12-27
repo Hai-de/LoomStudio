@@ -1,11 +1,10 @@
-import { t as defaultDialogT } from '../../shared/i18n/index.js'
 import { HeroArtwork } from '../../shared/ui/story-hero/hero-artwork.js'
 import { StoryHero } from '../../shared/ui/story-hero/story-hero.js'
 import type { CardSummary } from '../../entities/index.js'
 import { useWorkbenchView } from '../../shared/studio-shell/use-workbench-view.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Dialog, Tabs } from '@loom-studio/ui'
-import { ArrowRightLeft, ArrowUpRight, Camera, Check, Plus, Search, Trash2, UserRound, Pencil } from 'lucide-react'
+import { Button, Dialog, SearchField, Tabs } from '@loom-studio/ui'
+import { ArrowRightLeft, ArrowUpRight, Camera, Check, Plus, Trash2, UserRound, Pencil } from 'lucide-react'
 import { t as defaultT, type Translator } from '../../shared/i18n/index.js'
 import styles from './my-profile.module.scss'
 import { notify } from '../../shared/notifications/index.js'
@@ -212,7 +211,7 @@ export function MyProfile(props: MyProfileProps) {
       onScroll={event => { if (active) scrollPositions.current.resources = event.currentTarget.scrollTop }}>{props.resources}</section>
     </div>
 
-    <Dialog closeLabel={defaultDialogT('common.close')} open={editing && !!current} onClose={() => { props.onCommit?.(); setEditing(false) }} title={t('userProfile.edit')} className={styles.editDialog}>
+    <Dialog closeLabel={defaultT('common.close')} open={editing && !!current} onClose={() => { props.onCommit?.(); setEditing(false) }} title={t('userProfile.edit')} className={styles.editDialog}>
       {current && <div className={styles.editFields}>
         <label htmlFor={nameId}>{t('userProfile.name')}</label>
         <input id={nameId} className={styles.editName} value={current.name} disabled={props.busy} onChange={event => props.onChange(current.id, { name: event.target.value })} onBlur={() => props.onCommit?.()} />
@@ -231,14 +230,14 @@ export function MyProfile(props: MyProfileProps) {
         </div>}
       </div>}
     </Dialog>
-    <Dialog closeLabel={defaultDialogT('common.close')} open={deleteOpen} onClose={() => setDeleteOpen(false)} title={t('userProfile.deleteTitle', { name: current?.name.trim() || 'User' })} description={t('userProfile.deleteHint')}
+    <Dialog closeLabel={defaultT('common.close')} open={deleteOpen} onClose={() => setDeleteOpen(false)} title={t('userProfile.deleteTitle', { name: current?.name.trim() || 'User' })} description={t('userProfile.deleteHint')}
       actions={<><Button disabled={props.busy} variant="secondary" onClick={() => setDeleteOpen(false)}>{t('userProfile.cancel')}</Button><Button disabled={props.busy} onClick={async () => { if (current && await props.onDelete?.(current.id) !== false) { setDeleteOpen(false); setEditing(false) } }}>{t('userProfile.delete')}</Button></>}>{props.error ? <p className={styles.error} role="alert">{props.error}</p> : null}</Dialog>
-    <Dialog closeLabel={defaultDialogT('common.close')} open={refreshOpen} onClose={() => setRefreshOpen(false)} title={t('userProfile.refreshTitle')} description={t('userProfile.refreshHint')}
+    <Dialog closeLabel={defaultT('common.close')} open={refreshOpen} onClose={() => setRefreshOpen(false)} title={t('userProfile.refreshTitle')} description={t('userProfile.refreshHint')}
       actions={<><Button variant="secondary" onClick={() => setRefreshOpen(false)}>{t('userProfile.cancel')}</Button><Button onClick={() => { props.onRefresh?.(); setRefreshOpen(false) }}>{t('userProfile.refresh')}</Button></>} />
-    <Dialog closeLabel={defaultDialogT('common.close')} open={pickerOpen} onClose={() => setPickerOpen(false)} title={t('userProfile.switchTitle')} description={t('userProfile.switchHint')} className={styles.picker}
+    <Dialog closeLabel={defaultT('common.close')} open={pickerOpen} onClose={() => setPickerOpen(false)} title={t('userProfile.switchTitle')} description={t('userProfile.switchHint')} className={styles.picker}
       actions={<Button disabled={props.busy || props.loading || props.ready === false} onClick={createProfile}><Plus size={15} />{t('userProfile.createUse')}</Button>}>
       {props.error ? <p className={styles.error} role="alert">{props.error}</p> : null}
-      <label className={styles.search}><Search size={16} aria-hidden="true" /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder={t('userProfile.search')} aria-label={t('userProfile.searchLabel')} /></label>
+      <SearchField autoFocus containerClassName={styles.search} clearLabel={t('sessions.clearSearch')} value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} placeholder={t('userProfile.search')} aria-label={t('userProfile.searchLabel')} />
       <div className={styles.profileList}>
         {matches.map(profile => <button type="button" key={profile.id} className={styles.profileOption} aria-pressed={profile.id === current?.id} disabled={props.busy} onClick={async () => { if (await props.onSelect(profile.id) !== false) setPickerOpen(false) }}>
           <span className={styles.smallAvatar}>{active && <Avatar profile={profile} />}</span>

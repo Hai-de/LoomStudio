@@ -70,6 +70,7 @@ export function createStudioPanels(input: {
   setUiScale: (scale: number) => void
   userBackgrounds: UserBackgroundLibrary
   backgrounds: readonly RegisteredClientBackground[]
+  inspectorHeaderMainHost?: HTMLDivElement | null
 }): Record<StudioPanelId, (active: boolean, surface?: 'tool') => ReactNode> {
   const { state, uiState, navigation, rendererHost, clientExtensions, clientLogs, resourcePanels, cardsBusy, providerBusy, activePresetId, sessionBusy, openStateSource, uiScale, setUiScale, backgrounds } = input
   // Shared panels follow the playing Timeline; gallery browsing stays in its own route.
@@ -374,36 +375,45 @@ export function createStudioPanels(input: {
           version: card.version,
           macros: card.macros ?? {},
           macroOptions: card.macroOptions,
+          macroDefaultLabels: card.macroDefaultLabels,
           onSave: async input => {
             const updated = await state.updateCardMacros({
               cardId: card.id,
               macros: input.macros,
               macroOptions: input.macroOptions,
+              macroDefaultLabels: input.macroDefaultLabels,
             })
-            return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions }
+            return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions, macroDefaultLabels: input.macroDefaultLabels }
           }
         })
       }
-      
-      const boundIds = new Set(currentCard?.promptResourceIds ?? [])
-      if (activePresetId) boundIds.add(activePresetId)
-      
-      const globalMountIds = new Set(state.loreMounts.filter(m => m.source.id === 'global').map(m => m.loreResourceId))
+
+      const presetIds = new Set<string>()
+      for (const id of currentCard?.promptResourceIds ?? []) presetIds.add(id)
+      if (activePresetId) presetIds.add(activePresetId)
 
       for (const resource of state.promptResources) {
-        if (boundIds.has(resource.id) || globalMountIds.has(resource.id)) {
+        if (resource.resourceKind !== 'preset') continue
+        const isExternalPreset = resource.origin?.kind === 'extension-package' || resource.origin?.kind === 'builtin'
+        if (presetIds.has(resource.id) || !isExternalPreset) {
           sources.push({
             id: resource.id,
-            kind: resource.resourceKind === 'preset' ? 'preset' : 'workspace',
-            sourceGroup: resource.origin?.kind === 'extension-package' || resource.origin?.kind === 'builtin' ? 'extension' : 'personal',
+            kind: 'preset',
+            sourceGroup: isExternalPreset ? 'extension' : 'personal',
             label: resource.rootNode.label,
             version: resource.version,
-            readonly: resource.origin?.kind === 'extension-package' || resource.origin?.kind === 'builtin',
+            readonly: isExternalPreset,
+            ...(isExternalPreset ? {
+              onDuplicateToPersonal: async () => {
+                await state.duplicatePromptResource(resource.id)
+              },
+            } : {}),
             macros: resource.macros ?? {},
             macroOptions: resource.macroOptions,
+            macroDefaultLabels: resource.macroDefaultLabels,
             onSave: async input => {
               const updated = await state.updatePresetMacros(resource.id, input)
-              return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions }
+              return { version: updated.version, macros: input.macros, macroOptions: input.macroOptions, macroDefaultLabels: input.macroDefaultLabels }
             }
           })
         }
@@ -424,22 +434,59 @@ export function createStudioPanels(input: {
     'text-transform': () => null,
     inspector: active => active ? (
       <LazyInspectorPanel
+        active={active}
+        headerMainHost={input.inspectorHeaderMainHost}
         api={state.api}
         endpoint={state.endpoint}
         runId={state.lastRun?.runId}
-        agentTranscript={state.agentMessages}
-        cardSnapshot={currentCard ?? null}
-        promptBuildSteps={state.promptBuildSteps}
-        promptBuildTrace={state.promptBuildTrace ?? null}
+        agentSessionId={state.narrativeAgentSession?.id ?? state.agentChatSession?.id}
+        sessions={[
+          ...(state.narrativeAgentSession ? [{
+            id: state.narrativeAgentSession.id,
+            label: state.narrativeTimeline?.title ? `剧情 · ${state.narrativeTimeline.title}` : '当前剧情会话',
+            kind: 'narrative' as const,
+            presetId: state.narrativeAgentSession.agentPresetId ?? activePresetId,
+            presetLabel: state.agentPresets.find(p => p.id === (state.narrativeAgentSession?.agentPresetId ?? activePresetId))?.rootNode.label,
+          }] : []),
+          ...(state.agentChatSession && state.agentChatSession.id !== state.narrativeAgentSession?.id ? [{
+            id: state.agentChatSession.id,
+            label: state.agentChatSession.title || '右侧助手会话',
+            kind: 'agent' as const,
+            presetId: state.agentChatSession.agentPresetId,
+            presetLabel: state.agentPresets.find(p => p.id === state.agentChatSession?.agentPresetId)?.rootNode.label,
+          }] : []),
+        ]}
+        timelineId={state.narrativeTimeline?.id}
+        timelineTitle={state.narrativeTimeline?.title}
+        branchId={state.branch?.id}
+        branchLabel={state.branch?.title}
+        activePresetId={activePresetId}
+        presets={state.agentPresets}
+        providers={state.providerAccounts}
+        currentInput={state.input}
+        macroSelections={state.macroSelections}
         promptMessages={state.promptMessages ?? null}
-        providerPayloadPreview={state.providerPayloadPreview ?? null}
         tokenEstimate={state.tokenEstimate}
-        runDetails={state.lastRun ?? null}
         buildId={state.promptPreview ? undefined : state.lastRun?.buildId}
         loadBuild={id => state.api.observations.getBuild(id)}
-        resolvePromptBuildSteps={state.resolvePromptBuildSteps}
-        toolPromptBuildTrace={state.promptPreview?.toolPromptBuildTrace ?? null}
-        macroInspection={state.promptPreview?.macroInspection ?? null}
+        macroInspection={state.promptPreview?.macroInspection ?? state.macroInspection ?? null}
+        onOpenMacroPanel={() => { void navigation.openPanel('macro') }}
+        onOpenStatePanel={path => {
+          uiState.setVariableView('state')
+          if (path) {
+            const params = new URLSearchParams({ statePath: `/${path.replace(/^timeline\.|^global\./, '').replaceAll('.', '/')}` })
+            void navigation.openPath(`/studio/state?${params}`)
+          } else {
+            void navigation.openPanel('state')
+          }
+        }}
+        onOpenLogs={() => { void navigation.openPanel('logs') }}
+        onOpenResource={(resourceId, nodeId) => {
+          const resource = state.promptResources.find(r => r.id === resourceId)
+          if (resource) {
+            void navigation.openResource(resource.resourceKind === 'preset' ? 'agent' : 'resource', resource.id, nodeId ?? resource.rootNode.id)
+          }
+        }}
         t={state.t}
       />
     ) : null,
@@ -562,6 +609,7 @@ export function createStudioPanels(input: {
         defaultModel={state.defaultModel}
         onChangeDefaultModel={state.setDefaultModel}
         backupSettingsApi={state.api.settings}
+        developerBridgeSettingsApi={state.api.settings}
         onCreateBackup={async () => {
           try {
             const result = await state.api.dashboard.createBackup()

@@ -39,7 +39,7 @@ export type ApplyStateMutationResult = {
 
 export type StateDefinitionDraft =
   | { kind: 'global'; path: string; schema: { [key: string]: ClientJsonValue }; default?: ClientJsonValue; readOnly?: boolean; label?: string }
-  | { kind: 'timeline-template'; templateVersion: number; schema: { [key: string]: ClientJsonValue }; initial: { [key: string]: ClientJsonValue }; componentKey?: string; targetEntityTypeIds?: string[]; label?: string }
+  | { kind: 'timeline-template'; templateVersion: number; schema: { [key: string]: ClientJsonValue }; initial: ClientJsonValue; componentKey?: string; targetEntityTypeIds?: string[]; label?: string }
 
 type StateDefinition = StateDefinitionDraft & {
   id: string

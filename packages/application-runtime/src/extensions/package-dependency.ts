@@ -56,10 +56,20 @@ export async function resolvePackageIcon(input: {
   }
   const sameInstallation = icon.packageId === input.consumerPackageId
     && extensionInstallationId(icon.packageId, target) === extensionInstallationId(input.consumerPackageId, consumerTarget)
-  if (sameInstallation && input.importingVersion) return { icon: { ...icon, target }, packageVersion: input.importingVersion, checks: [] as Array<{ id: string; version: number }>, sameInstallation }
+  if (sameInstallation && input.importingVersion) return { icon: { ...icon, target }, packageVersion: input.importingVersion, checks: [] as Array<{ id: string; version: number }>, sameInstallation, optional: false, available: true }
+  const dependency = sameInstallation ? undefined : input.dependencies?.find(item => item.id === icon.packageId)
+  if (dependency?.optional) {
+    try {
+      const resolved = await resolvePackageDependency({ packageId: icon.packageId, target, consumerPackageId: input.consumerPackageId,
+        consumerTarget, dependencies: input.dependencies, documents: input.documents })
+      return { icon: { ...icon, target }, packageVersion: resolved.installation.content.packageVersion, checks: [] as Array<{ id: string; version: number }>, sameInstallation, optional: true, available: true }
+    } catch {
+      return { icon: { ...icon, target }, packageVersion: undefined, checks: [] as Array<{ id: string; version: number }>, sameInstallation, optional: true, available: false }
+    }
+  }
   const resolved = await resolvePackageDependency({ packageId: icon.packageId, target, consumerPackageId: input.consumerPackageId,
     consumerTarget, dependencies: input.dependencies, documents: input.documents })
-  return { icon: { ...icon, target }, packageVersion: resolved.installation.content.packageVersion, checks: resolved.checks, sameInstallation }
+  return { icon: { ...icon, target }, packageVersion: resolved.installation.content.packageVersion, checks: resolved.checks, sameInstallation, optional: false, available: true }
 }
 
 export async function assertPackageDependencyRevisions(documents: DocumentTransaction, checks: readonly { id: string; version: number }[]): Promise<void> {
@@ -82,6 +92,7 @@ export async function resolveDeclaredPackageDependencies(input: {
   for (const dependency of input.dependencies ?? []) {
     if (!dependency.target) continue
     if (dependency.target === 'card' && input.target.kind !== 'card') throw new Error('Global extension cannot depend on a Card installation')
+    if (dependency.optional) continue
     const resolved = await resolvePackageDependency({ packageId: dependency.id,
       target: dependency.target === 'global' ? { kind: 'global' } : input.target,
       consumerPackageId: input.packageId, consumerTarget: input.target,

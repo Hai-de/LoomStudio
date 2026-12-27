@@ -151,15 +151,18 @@ describe('Timeline + Preset macro configuration', () => {
       const selection = { tone: { sourceId: `preset:${s.preset.id}`, optionId: 'gentle' } }
       await f.runtime.updateTimelinePresetConfig({ ...s.target, expectedVersion: 0, macroSelections: selection })
       const { archive } = await f.runtime.exportTimelineArchive({ timelineId: s.target.timelineId })
-      expect(archive.macroConfigurations).toEqual([{ presetId: s.preset.id, macroSelections: selection }])
+      expect(archive.macroConfigurations).toEqual([
+        { presetId: '__card__', macroSelections: {} },
+        { presetId: s.preset.id, macroSelections: selection },
+      ])
       const restored = await f.runtime.importTimelineArchive({ source: JSON.stringify(archive) })
       expect((await f.runtime.getTimelinePresetConfig({ ...s.target, timelineId: restored.timelineId })).config.macroSelections).toEqual(selection)
       const { session } = await f.runtime.createAgentSession({ agentPresetId: s.agentPreset.id, timelineId: restored.timelineId })
       expect(JSON.stringify((await f.runtime.previewAgentTurn({ agentSessionId: session.id, input: 'Restored' })).messages)).toContain('TONE=GENTLE_TEXT')
       await f.runtime.deleteNarrativeTimeline({ timelineId: s.target.timelineId, permanent: true })
       const records = await f.documents.list({ type: 'airp.timelinePresetConfig' })
-      expect(records.items).toHaveLength(1)
-      expect(records.items[0]?.content).toMatchObject({ timelineId: restored.timelineId })
+      expect(records.items).toHaveLength(2)
+      expect(records.items.every(item => (item.content as { timelineId: string }).timelineId === restored.timelineId)).toBe(true)
       await expect(f.runtime.importTimelineArchive({
         source: JSON.stringify({ ...archive, macroConfigurations: [archive.macroConfigurations![0], archive.macroConfigurations![0]] }),
       })).rejects.toThrow(/Duplicate archived macro configuration/)

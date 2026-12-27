@@ -81,7 +81,7 @@ describe('CharacterPanel MasterDetail', () => {
     })
 
     expect(html).toContain('奇境世界书')
-    expect(html).toContain('character.stateVariables')
+    expect(html).toContain('directory.attachments')
   })
 
   it('renders session card with open button and sort toggle without duplicate timestamp', () => {

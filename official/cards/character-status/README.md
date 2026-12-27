@@ -2,11 +2,9 @@
 
 这是一个可导入的 Loom Card 样例，演示：
 
-- Card 自有 Text Transform Rule；
-- Card 自有 Text Extractor；
-- Card 自带 `.loom.js` Renderer；
+- Card 随附单文件 `.loom.js`（同时声明 `text-transform` `mark` 锚点规则与消息内 `client-sandbox` Renderer）；
 - 导入后默认关闭 Script Mount，用户确认能力后再启用；
-- 通过正式 Card Bundle ZIP / PNG 编解码导出和导入。
+- 通过正式 Unified Package v3 编解码导出和导入。
 
 生成 `.loomcard.zip`：
 

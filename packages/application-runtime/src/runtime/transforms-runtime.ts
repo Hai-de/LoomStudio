@@ -55,7 +55,7 @@ const builtInRenderers: RendererDefinition[] = [
   },
 ]
 
-export async function sampleRuntimeNarrative(
+async function sampleRuntimeNarrative(
   ctx: TransformsRuntimeContext,
   input: SampleNarrativeInput,
   signal?: AbortSignal,

@@ -3,7 +3,7 @@ import { summarizePackageResource, type PackageResourceSummary } from '@loom-stu
 import type { ManagedExtensionPackage } from '../../../entities/extension.js'
 import { createSessionFetch } from '../../../shared/api/session-fetch.js'
 
-export type PackageResourceKind = 'preset' | 'lore' | 'prompt' | 'script' | 'tool' | 'rule' | 'extractor' | 'theme' | 'style' | 'background'
+export type PackageResourceKind = 'preset' | 'lore' | 'prompt' | 'script' | 'tool' | 'rule' | 'extractor' | 'theme' | 'style' | 'background' | 'icon-pack'
 export type PackageResourceEntry = {
   id: string
   kind: PackageResourceKind
@@ -12,6 +12,7 @@ export type PackageResourceEntry = {
   source: string
   declaration: unknown
   parameters?: Array<{ label: string; default: string | number | boolean }>
+  previewIcons?: string[]
 }
 
 export function packageResourceEntries(pkg: ManagedExtensionPackage): PackageResourceEntry[] {
@@ -26,6 +27,7 @@ export function packageResourceEntries(pkg: ManagedExtensionPackage): PackageRes
     ...(['theme', 'style'] as const).flatMap(kind => (kind === 'theme' ? resources?.themes ?? [] : resources?.styles ?? [])
       .map(item => ({ id: item.id, kind, label: item.label, description: item.description, parameters: item.parameters, source: item.css, declaration: item }))),
     ...(resources?.backgrounds ?? []).map(item => ({ id: item.id, kind: 'background' as const, label: item.name, description: item.description, source: item.image, declaration: item })),
+    ...(resources?.iconPacks ?? []).map(item => ({ id: item.id, kind: 'icon-pack' as const, label: item.label, description: item.description, source: item.source, previewIcons: item.previewIcons, declaration: item })),
   ]
 }
 
@@ -48,7 +50,7 @@ export async function readPackageResource(url: string, signal: AbortSignal): Pro
   return response.text()
 }
 
-export async function readPackageResourceSummary(url: string, kind: Exclude<PackageResourceKind, 'background'>, signal: AbortSignal): Promise<PackageResourceSummary> {
+export async function readPackageResourceSummary(url: string, kind: Exclude<PackageResourceKind, 'background' | 'icon-pack'>, signal: AbortSignal): Promise<PackageResourceSummary> {
   const response = await sessionFetch(`${url}?preview=summary&kind=${encodeURIComponent(kind)}`, { signal })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   return response.json() as Promise<PackageResourceSummary>
@@ -65,6 +67,15 @@ function record(value: unknown): Record<string, unknown> {
 
 export function previewPackageResource(entry: PackageResourceEntry, source: string): PackageResourcePreview {
   if (entry.kind === 'background') throw new Error('Background resources do not have a text preview')
+  if (entry.kind === 'icon-pack') {
+    const value = record(JSON.parse(source))
+    return {
+      title: entry.label ?? entry.id,
+      ...(entry.description ? { description: entry.description } : {}),
+      sections: [],
+      source: JSON.stringify(value, null, 2),
+    }
+  }
   const summary = summarizePackageResource(entry.kind, source)
   if (entry.kind === 'script') {
     const metadata = parseLoomScriptSource(source)

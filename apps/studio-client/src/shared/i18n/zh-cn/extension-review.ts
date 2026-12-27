@@ -2,7 +2,7 @@ export const messages = {
   "renderer.review.title": "资源采用预览 · {{name}}",
   "renderer.review.reload": "重新预览",
   "renderer.review.apply": "确认采用并覆盖",
-  "renderer.review.overwrite": "将按下表重新采用包资源；直接编辑可能被覆盖，移除项会删除。此操作不自动合并。",
+  "renderer.review.overwrite": "将按下表替换为新版包资源，直接编辑会被覆盖，已移除项会删除。",
   "renderer.review.unknown": "没有可靠作者基线的资源标为“本地修改未知”，不能据此认定没有编辑。",
   "renderer.review.limits": "预览范围与限制",
   "renderer.review.resource": "资源",
@@ -23,6 +23,6 @@ export const messages = {
   "renderer.batch.success": "成功",
   "renderer.batch.failed": "失败",
   "renderer.batch.unchanged": "无需变更",
-  "renderer.batch.accepted": "批次已由服务器受理，离开页面不会中断。结果仅保留于当前服务进程。",
+  "renderer.batch.accepted": "批量任务已提交，离开页面不会中断；结果仅保留至本次服务重启前。",
   "renderer.review.versions": "代码 {{code}} · 已采用资源 {{resources}}"
 } as const

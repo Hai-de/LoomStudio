@@ -1,31 +1,31 @@
 import { executeCodeAct } from '../codeact/execute.js'
-import { renderCodeActTutorial } from '../codeact/prompts.js'
+import { defaultCodeActTutorial } from '../codeact/prompts.js'
 import type { ToolDefinition, ToolRuntimeRegistration } from '../tool-registry.js'
 
 export const officialCodeActTool: ToolDefinition = {
   id: 'official/codeact',
   owner: { namespace: 'official' },
   name: 'codeact',
-  description: 'FREEFORM JavaScript, NOT a JSON tool. Never call codeact through native tool_calls or wrap its source in {"code":"..."}. Emit <loom_tool name="codeact"><metadata>{}</metadata><content>RAW JAVASCRIPT</content></loom_tool> in assistant content. Combines authorized ctx reads, filtering and guarded writes in one isolated invocation; use documented State readValue for typed edits.',
+  description: 'Run JavaScript in an isolated sandbox with authorized ctx methods for batch reads, filtering, and guarded edits. Emit raw JavaScript inside <loom_tool name="codeact"><metadata>{}</metadata><content>...</content></loom_tool> in assistant content.',
   input: { kind: 'freeform', mediaType: 'application/javascript' },
-  prompt: { guidance: renderCodeActTutorial(), content: { targetAnchorId: '@chat.tools' } },
+  prompt: { guidance: defaultCodeActTutorial, content: { targetAnchorId: '@chat.tools' } },
 }
 
 export const officialCodeActJsonTool: ToolDefinition = {
   id: 'official/codeact_json',
   owner: { namespace: 'official' },
   name: 'codeact_json',
-  description: 'JSON alternative to Freeform codeact. Call codeact_json through native tool_calls with {"code":"JavaScript source"}. Do not use this JSON envelope with the separate Freeform codeact tool. Combines authorized ctx reads, filtering and guarded writes; State readValue returns typed values.',
+  description: 'Run JavaScript in an isolated sandbox with authorized ctx methods for batch reads, filtering, and guarded edits. Pass source code via {"code": "..."}.',
   input: {
     kind: 'structured',
     schema: {
       type: 'object',
-      properties: { code: { type: 'string', description: 'JavaScript source using documented ctx methods; await all operations and print concise results.', minLength: 1, maxLength: 40960 } },
+      properties: { code: { type: 'string', description: 'JavaScript source using ctx methods; await all async calls and print concise results.', minLength: 1, maxLength: 40960 } },
       required: ['code'],
       additionalProperties: false,
     },
   },
-  prompt: { guidance: renderCodeActTutorial() },
+  prompt: { guidance: defaultCodeActTutorial },
 }
 
 export const officialCodeActRegistration: ToolRuntimeRegistration = {

@@ -1,14 +1,25 @@
 .filterRow,
 .filterRowCompact {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+}
+
+.filterRow {
+  flex-wrap: wrap;
   gap: 4px 14px;
 }
 
 .filterRowCompact {
-  gap: 2px 10px;
-  padding: 6px 10px 2px;
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 5px 10px 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .filterChip,

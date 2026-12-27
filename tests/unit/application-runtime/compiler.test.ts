@@ -2,9 +2,16 @@ import { collectPromptInputs } from '../../../packages/application-runtime/src/c
 import { createVariableRenderContext } from '../../../packages/application-runtime/src/prompt/variables.js'
 import type { ObservationBuild } from '../../../packages/application-runtime/src/observability/types.js'
 import { describe, expect, it } from 'vitest'
-import { compilePromptDataModel } from '../../../packages/application-runtime/src/prompt/prompt-build-pipeline.js'
+import { compilePromptDataModel, planPromptBlocks } from '../../../packages/application-runtime/src/prompt/prompt-build-pipeline.js'
 import type { PromptContribution, SourceNode } from '../../../packages/application-runtime/src/prompt/prompt-builder.js'
-import { combineActivationGates, type PromptActivation } from '../../../packages/application-runtime/src/prompt/prompt-activation.js'
+import {
+  collectKeywordRegexPatterns,
+  combineActivationGates,
+  evaluatePromptActivation,
+  keywordRegexKey,
+  type PromptActivation,
+} from '../../../packages/application-runtime/src/prompt/prompt-activation.js'
+import { evaluateKeywordRegexesIsolated } from '../../../packages/application-runtime/src/prompt/prompt-regex-isolation.js'
 
 function node(id: string, parentId: string | null, orderIndex: number, kind: SourceNode['kind']): SourceNode {
   return {
@@ -326,5 +333,53 @@ describe('PromptBuildPipeline', () => {
       content: 'User Input Content',
       fragmentIds: ['c-input'],
     })
+  })
+
+  it('isolates catastrophic backtracking keyword regexes in a Worker with timeout', async () => {
+    const pattern = '(a+)+$'
+    const input = 'a'.repeat(30) + '!'
+    const patterns = collectKeywordRegexPatterns([
+      { kind: 'keyword', matchMode: 'regex', keywords: [pattern] },
+    ])
+    expect(patterns).toEqual([{ pattern, caseSensitive: false }])
+
+    const result = await evaluateKeywordRegexesIsolated(input, patterns, 150)
+    expect(result.timedOut).toBe(true)
+    expect(result.matches.get(keywordRegexKey(pattern, false))).toBe(false)
+
+    const evalResult = evaluatePromptActivation({
+      activation: { kind: 'keyword', matchMode: 'regex', keywords: [pattern] },
+      currentInput: input,
+      regexCache: result.matches,
+    })
+    expect(evalResult.active).toBe(false)
+  })
+
+  it('does not guess message block role from node.meta substrings', () => {
+    const blocks = planPromptBlocks({
+      sourceNodes: [
+        {
+          id: 'msg-1',
+          sourceId: 'preset-1',
+          parentId: null,
+          displayName: 'Block',
+          orderIndex: 0,
+          kind: 'message',
+          meta: 'note for user and assistant',
+        },
+        {
+          id: 'entry-1',
+          sourceId: 'preset-1',
+          parentId: 'msg-1',
+          displayName: 'Entry',
+          orderIndex: 0,
+          kind: 'entry',
+          body: 'Hello',
+        },
+      ],
+      contributions: [],
+    })
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]?.[0]?.role).toBe('system')
   })
 })

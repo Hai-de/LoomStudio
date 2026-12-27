@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, Folder, FolderOpen, RefreshCw, RotateCcw } from 'lucide-react'
-import { SearchField } from '@loom-studio/ui'
+import { ChevronRight, Folder, FolderOpen, RefreshCw, RotateCcw } from 'lucide-react'
+import { SearchField, Radio } from '@loom-studio/ui'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { canonicalMacroName, macroSelectionMatches, type MacroCandidate, type MacroInspection, type MacroSelection, type MacroSelectionMap } from '@loom-studio/shared'
 import { MasterDetailWorkbench } from '../../../shared/ui/master-detail-workbench/master-detail-workbench.js'
@@ -118,7 +118,7 @@ export function MacroInspectorPanel(props: MacroInspectorPanelProps) {
                           ? current.filter(status => status !== group.status)
                           : [...current, group.status])}
                       >
-                        {query || !collapsedGroups.includes(group.status) ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />}
+                        <ChevronRight className={styles.disclosureChevron} data-open={Boolean(query || !collapsedGroups.includes(group.status)) || undefined} aria-hidden="true" size={14} />
                         {query || !collapsedGroups.includes(group.status) ? <FolderOpen aria-hidden="true" size={14} /> : <Folder aria-hidden="true" size={14} />}
                         <span>{statusLabel(group.status, props.t)}</span>
                         <small>{group.entries.length}</small>
@@ -177,15 +177,14 @@ function MacroInspectionEntryDetail(props: { entry: MacroInspection['entries'][n
           <legend>{panel.t('macroInspector.source')}</legend>
           {entry.candidates.filter(isMacroSource).map(candidate => (
             <label key={JSON.stringify([candidate.sourceId, candidate.optionId])}>
-              {canSelectSource ? <input
+              {canSelectSource ? <Radio
                 aria-label={panel.t('macroInspector.selectSource', { name: entry.name })}
                 checked={macroSelectionMatches(selected, candidate)}
                 name={`macro-source-${entry.name}`}
                 disabled={panel.loading}
-                type="radio"
                 onChange={() => panel.onSelectSource(entry.name, { sourceId: candidate.sourceId, ...(candidate.optionId ? { optionId: candidate.optionId } : {}) })}
               /> : <span aria-hidden="true" className={styles.sourceMarker}>{macroSelectionMatches(selected, candidate) ? '●' : '○'}</span>}
-              <span>{candidate.optionLabel ?? candidate.sourceLabel}</span>
+              <span>{candidate.optionLabel ?? (candidate.defaultLabel ? `${candidate.defaultLabel}（默认）` : candidate.sourceLabel)}</span>
               <small>{candidate.sourceKind}</small>
               {candidate.value !== undefined ? <code>{candidate.value}</code> : null}
               {candidate.error ? <em>{candidate.error}</em> : null}

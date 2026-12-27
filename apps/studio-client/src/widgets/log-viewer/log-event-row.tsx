@@ -7,6 +7,7 @@ import { ArrowDownLeft, ArrowUpRight, Check, CircleAlert, Copy, Filter, Info, Li
 import type { LogReferenceLabel } from '../../features/log-viewer/model/use-log-reference-labels.js'
 import { readLogReferences, logReferenceLabelKey } from '../../features/log-viewer/model/log-references.js'
 import { logSource } from '../../features/log-viewer/model/log-presentation.js'
+import { tryWriteClipboardText } from '../../shared/browser/clipboard.js'
 import { formatNumber, formatTime, type Translator } from '../../shared/i18n/index.js'
 import styles from './log-event-row.module.scss'
 
@@ -43,11 +44,11 @@ export function LogEventRow({ record, striped, t, onFilterRun, onInspect, refere
   )
 
   async function copyRecord() {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(record, null, 2))
+    const ok = await tryWriteClipboardText(JSON.stringify(record, null, 2))
+    if (ok) {
       setCopied(true)
       setCopyError(false)
-    } catch {
+    } else {
       setCopyError(true)
     }
   }

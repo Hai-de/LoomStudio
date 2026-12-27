@@ -197,6 +197,7 @@ export async function exportExtensionPackageZip(
   for (const entry of [
     ...(manifest.modules ?? []).map(module => module.entry),
     ...(manifest.contributes?.backgrounds ?? []).map(background => background.image),
+    ...(manifest.contributes?.iconPacks ?? []).flatMap(pack => [pack.source, ...(pack.previewIcons ?? [])]),
     ...(manifest.contributes?.promptResources ?? []).map(resource => resource.source),
     ...(manifest.contributes?.agentTools ?? []).map(tool => tool.source),
     ...(manifest.contributes?.transformRules ?? []).map(rule => rule.source),
@@ -211,6 +212,13 @@ export async function exportExtensionPackageZip(
     ...(manifest.icon ? [manifest.icon] : []),
   ]) {
     if (!files[entry.replace(/^\.\//, '')]) throw new Error(`Extension Package entry is missing: ${entry}`)
+  }
+  for (const iconPack of manifest.contributes?.iconPacks ?? []) {
+    const source = iconPack.source.replace(/^\.\//, '')
+    const definition = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(files[source])) as unknown
+    for (const assetPath of collectIconPackAssetPaths(definition, source)) {
+      if (!files[assetPath]) throw new Error(`Extension Package iconPack asset is missing: ${assetPath}`)
+    }
   }
   for (const resource of manifest.contributes?.promptResources ?? []) {
     const source = resource.source.replace(/^\.\//, '')
@@ -271,6 +279,7 @@ async function validateInstalledPackage(
   for (const entry of [
     ...(copied.modules ?? []).map(moduleManifest => moduleManifest.entry),
     ...(copied.contributes?.backgrounds ?? []).map(background => background.image),
+    ...(copied.contributes?.iconPacks ?? []).flatMap(pack => [pack.source, ...(pack.previewIcons ?? [])]),
     ...(copied.contributes?.transformRules ?? []).map(rule => rule.source),
     ...(copied.contributes?.textExtractors ?? []).map(extractor => extractor.source),
     ...(copied.contributes?.promptResources ?? []).map(resource => resource.source),
@@ -297,6 +306,26 @@ async function validateInstalledPackage(
       throw error
     })
     if (!stat.isFile()) throw new Error(`Extension Package entry must be a file: ${entry}`)
+  }
+  for (const iconPack of copied.contributes?.iconPacks ?? []) {
+    const sourcePath = resolve(directory, iconPack.source)
+    if ((await lstat(sourcePath)).size > maxPromptResourceBytes) throw new Error('Icon pack definition exceeds maximum size')
+    const definition = JSON.parse(await readFile(sourcePath, 'utf8')) as unknown
+    for (const assetPath of collectIconPackAssetPaths(definition, iconPack.source.replace(/^\.\//, ''))) {
+      const candidate = resolve(directory, assetPath)
+      const actual = await realpath(candidate).catch((error: unknown) => {
+        if (isNodeError(error, 'ENOENT')) {
+          throw new Error(`扩展 ${copied.id} 的图标包缺少引用的图标文件：${assetPath}`)
+        }
+        throw error
+      })
+      const inside = relative(resolve(directory), actual)
+      if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+        throw new Error(`Extension Package iconPack asset escapes its root: ${assetPath}`)
+      }
+      const info = await lstat(actual)
+      if (!info.isFile() || info.size > maxPromptResourceBytes) throw new Error(`Invalid iconPack asset file: ${assetPath}`)
+    }
   }
   for (const resource of copied.contributes?.promptResources ?? []) {
     const source = resolve(directory, resource.source)
@@ -347,6 +376,53 @@ function assertSafeZipEntryName(entryName: string): void {
   if (!entryName || entryName.includes('\0') || entryName.includes('\\') || entryName.startsWith('/') || /^[A-Za-z]:[\\/]/.test(entryName)) {
     throw new Error(`Extension Package ZIP contains an unsafe path: ${entryName}`)
   }
+}
+
+function collectIconPackAssetPaths(definition: unknown, normalizedSourcePath: string): string[] {
+  if (!isRecord(definition) || definition.schemaVersion !== 1) {
+    throw new Error(`Invalid icon pack definition (expected schemaVersion: 1): ${normalizedSourcePath}`)
+  }
+  const baseDir = posix.dirname(normalizedSourcePath)
+  const paths = new Set<string>()
+  const add = (value: unknown, field: string) => {
+    if (typeof value !== 'string' || !value.trim() || value !== value.trim() || isAbsolute(value)
+      // eslint-disable-next-line no-control-regex -- Control characters are intentionally rejected in paths.
+      || /[\\:%?#\x00-\x1f]/.test(value) || !/\.(svg|png|jpe?g|webp|gif|avif)$/i.test(value)
+      || value.replace(/^\.\//, '').split('/').some(part => part === '..' || part === '.' || part === '')) {
+      throw new Error(`Invalid icon pack asset path at ${field}: ${String(value)}`)
+    }
+    const resolved = posix.normalize(baseDir === '.' ? value.replace(/^\.\//, '') : posix.join(baseDir, value))
+    if (!resolved || resolved === '..' || resolved.startsWith('../') || resolved.startsWith('/')) {
+      throw new Error(`Icon pack asset path escapes package root at ${field}: ${value}`)
+    }
+    paths.add(resolved)
+  }
+  const addFolderIcon = (value: unknown, field: string) => {
+    if (!isRecord(value)) throw new Error(`Invalid folder icon object at ${field}`)
+    add(value.closed, `${field}.closed`)
+    if (value.open !== undefined) add(value.open, `${field}.open`)
+  }
+  if (isRecord(definition.defaults)) {
+    if (definition.defaults.folder !== undefined) addFolderIcon(definition.defaults.folder, 'defaults.folder')
+    if (definition.defaults.file !== undefined) add(definition.defaults.file, 'defaults.file')
+  }
+  if (isRecord(definition.folders)) {
+    if (isRecord(definition.folders.exact)) {
+      for (const [key, icon] of Object.entries(definition.folders.exact)) addFolderIcon(icon, `folders.exact.${key}`)
+    }
+    if (Array.isArray(definition.folders.keywords)) {
+      definition.folders.keywords.forEach((rule, index) => addFolderIcon(rule, `folders.keywords[${index}]`))
+    }
+  }
+  if (isRecord(definition.files)) {
+    if (isRecord(definition.files.exact)) {
+      for (const [key, icon] of Object.entries(definition.files.exact)) add(icon, `files.exact.${key}`)
+    }
+    if (isRecord(definition.files.extensions)) {
+      for (const [key, icon] of Object.entries(definition.files.extensions)) add(icon, `files.extensions.${key}`)
+    }
+  }
+  return [...paths]
 }
 
 function isNodeError(error: unknown, code: string): boolean {

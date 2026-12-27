@@ -25,12 +25,12 @@ function run(command, args) {
 try {
   if (!existsSync(join(root, 'node_modules'))) {
     if (manifest.loomStudioRelease) run('npm', ['ci', '--omit=dev'])
-    else run('npm', ['exec', '--yes', '--package=pnpm@9.15.0', '--', 'pnpm', 'install', '--frozen-lockfile'])
+    else run('npm', ['exec', '--yes', '--package=pnpm@12.29.0', '--', 'pnpm', 'install', '--frozen-lockfile'])
   }
   if (!existsSync(join(root, 'apps/studio-server/dist/main.js'))
     || !existsSync(join(root, 'apps/studio-client/dist/index.html'))) {
     if (manifest.loomStudioRelease) throw new Error('Release files are incomplete. Download and extract the full release again.')
-    run('npm', ['exec', '--yes', '--package=pnpm@9.15.0', '--', 'pnpm', 'build:app'])
+    run('npm', ['exec', '--yes', '--package=pnpm@12.29.0', '--', 'pnpm', 'build:app'])
   }
   process.env.NODE_ENV = 'production'
   // ponytail: Node #66438 reports Windows long-path hangs; verify the pinned Node before enabling it there.

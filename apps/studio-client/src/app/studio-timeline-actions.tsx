@@ -6,6 +6,7 @@ import type { useStudioState } from './use-studio-state.js'
 import type { useStudioNavigation } from '../shared/studio-shell/use-studio-navigation.js'
 import { TimelineQuickActions } from '../widgets/timeline-quick-actions/timeline-quick-actions.js'
 import { CardDeleteConfirmation } from '../features/cards/ui/card-delete-confirmation.js'
+import { PermanentDeleteOption } from '../shared/ui/permanent-delete-option/index.js'
 import { useCharacterGalleryStore } from '../widgets/character-panel/character-gallery-store.js'
 import { formatDateTime } from '../shared/i18n/index.js'
 import { cardMediaUrl, useCardMediaRevision } from '../shared/lib/card-media.js'
@@ -122,10 +123,7 @@ export function StudioTimelineActions({ state, navigation, cardId, busy, onDelet
     >
       {dialog === 'rename' ? <TextInput ref={renameInputRef} aria-label={t('sessions.rename')} value={draft} onChange={event => setDraft(event.target.value)} disabled={pending} /> : null}
       {dialog === 'delete-story' ? (
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', cursor: 'pointer', marginTop: '4px' }}>
-          <input checked={permanentDelete} disabled={pending} type="checkbox" onChange={event => setPermanentDelete(event.target.checked)} />
-          <span>直接永久删除（跳过回收站，无法恢复）</span>
-        </label>
+        <PermanentDeleteOption checked={permanentDelete} disabled={pending} onChange={setPermanentDelete} />
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
     </Dialog>

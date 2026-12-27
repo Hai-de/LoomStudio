@@ -14,7 +14,7 @@ export const messages = {
   'dashboard.extension.unavailableTitle': 'Extension statistics unavailable',
   'dashboard.extension.unavailableDescription': 'The corresponding extension page is not registered or has been disabled.',
   'dashboard.rangeHelpTitle': 'Counting method',
-  'dashboard.rangeHelpText': 'Records start on {{date}}. Earlier usage is not backfilled. Only provider-reported tokens are counted, including retries and generations that were not adopted.',
+  'dashboard.rangeHelpText': 'Tracks provider-reported token usage since {{date}} (including retries and discarded generations).',
   'dashboard.rangeHelpStarted': 'Usage and send records begin on {{date}}; earlier data is not backfilled.',
   'dashboard.rangeLabel': 'Date range',
   'dashboard.rangeAria': 'Statistics date range',

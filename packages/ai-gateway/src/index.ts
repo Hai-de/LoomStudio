@@ -5,8 +5,20 @@ export {
 } from './capability-registry.js'
 export { createProfiledAiGateway, createProfiledRun } from './profiled-gateway.js'
 export {
+  createFakeDebugController,
   createOfficialFakeChatCompletion,
   officialFakeModelId,
+  type FakeDebugController,
+  type FakeDebugMetadata,
+  type FakeExecuteChatInput,
+  type FakeExecuteChatResult,
+  type FakeExecutionSnapshot,
+  type FakeExecutionStatus,
+  type FakePauseReason,
+  type FakeScenarioAssertion,
+  type FakeScenarioDefinition,
+  type FakeScenarioStep,
+  type FakeScenarioToolCall,
 } from './fake-provider.js'
 export { parseProviderOptions } from './provider-options.js'
 export { createOfficialProviderAdapterRegistry } from './provider-registry.js'

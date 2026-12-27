@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { AlertCircle, XCircle, PauseCircle, BookOpen, RefreshCw, CheckCircle2, ChevronDown, ChevronRight, FileCode, Globe, Search, Terminal } from 'lucide-react'
+import { AlertCircle, XCircle, PauseCircle, BookOpen, RefreshCw, CheckCircle2, ChevronRight, FileCode, Globe, Search, Terminal } from 'lucide-react'
 import { t as defaultT, type Translator } from '../../../shared/i18n/index.js'
 import { StreamingViewport } from '../../../shared/ui/streaming-viewport/streaming-viewport.js'
 import type { StepToolItem } from '../model/transcript-render-items.js'
@@ -117,11 +117,7 @@ export function AgentToolActionItem(props: StepToolItem & { defaultOpen?: boolea
           title={tr(({ success: 'misc.tool.executedSuccess', error: 'misc.tool.executedFailed', interrupted: 'misc.tool.executedInterrupted', preparing: 'misc.tool.preparingParams', running: 'misc.tool.running' } as const)[props.status])}>
           {props.status === 'success' ? <CheckCircle2 aria-hidden="true" /> : props.status === 'error' ? <XCircle aria-hidden="true" /> : props.status === 'interrupted' ? <PauseCircle aria-hidden="true" /> : <RefreshCw className={styles.toolSpinner} aria-hidden="true" />}
         </span>}
-        {open ? (
-          <ChevronDown className={styles.toolItemChevron} aria-hidden="true" />
-        ) : (
-          <ChevronRight className={styles.toolItemChevron} aria-hidden="true" />
-        )}
+        <ChevronRight className={styles.toolItemChevron} data-open={open || undefined} aria-hidden="true" />
       </button>
 
       <ToolCollapse open={open}>
@@ -162,11 +158,7 @@ export function AgentToolGroupBlock(props: {
           <BookOpen aria-hidden="true" />
         </span>
         <span>{props.label}</span>
-        {open ? (
-          <ChevronDown className={styles.toolGroupChevron} aria-hidden="true" />
-        ) : (
-          <ChevronRight className={styles.toolGroupChevron} aria-hidden="true" />
-        )}
+        <ChevronRight className={styles.toolGroupChevron} data-open={open || undefined} aria-hidden="true" />
       </button> : null}
 
       <ToolCollapse open={props.tools.length === 1 || open}>

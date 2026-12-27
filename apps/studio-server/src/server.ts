@@ -46,6 +46,7 @@ import {
 } from '@loom-studio/kernel/platform'
 import { createStudioBackupService } from './backup/backup-service.js'
 import { createApplicationSessionAuth } from './http/application-session-auth.js'
+import { createDeveloperBridgeSettingsStore } from './http/developer-bridge-settings.js'
 import { withDocumentStoreLogging } from './logging/document-store-logging.js'
 import { createStudioHttpServer } from './http/http-server.js'
 import type { StudioRpcServices } from './rpc/trpc/services-context.js'
@@ -251,6 +252,9 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
           const networkSettings = createNetworkSettingsStore({
             filename: join(localPaths.configRoot, 'network.json'),
             resolveSystemProxyUrl,
+          })
+          const developerBridgeSettings = createDeveloperBridgeSettingsStore({
+            filename: join(localPaths.configRoot, 'developer-bridge.json'),
           })
           const secrets = createSecretStore({
             engine: dataEngine,
@@ -506,6 +510,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             host: extensionHost,
             documents,
             diagnostics,
+            fetch: proxiedFetch,
           })
           resources.scripts = scripts
 
@@ -572,6 +577,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             logs: options.logs,
             logHistory: options.logHistory,
             networkSettings,
+            developerBridgeSettings,
             emitEvent: (name, payload, context) => {
               kernel.getEventBus().emit(name, payload, {
                 publisher: { kind: 'kernel' },
@@ -616,6 +622,7 @@ export function createStudioServer(options: CreateStudioServerOptions = {}): Stu
             auth: createApplicationSessionAuth({
               allowedOrigins: options.applicationSessionOrigins ?? (options.runtimeMode === 'production' ? [] : [defaultClientOrigin]),
               allowPrivateNetworkOrigins: options.runtimeMode === 'development' && process.env.LOOM_DEV_LAN === '1',
+              developerBridge: developerBridgeSettings,
             }),
             clientDirectory: options.clientDirectory,
             assets,

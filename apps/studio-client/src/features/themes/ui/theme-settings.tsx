@@ -2,8 +2,9 @@ import { isSharedAppearanceParameter, readSharedAppearanceParameter } from '../m
 import { useAppearanceStore } from '../../../shared/studio-shell/appearance-store.js'
 import { useStudioLayoutStore } from '../../../shared/studio-shell/studio-layout-store.js'
 import { useEffect, useState, type MouseEvent } from 'react'
+import { Folder } from 'lucide-react'
 import type { ThemeTransitionOrigin } from '../model/theme-transition.js'
-import { Button } from '@loom-studio/ui'
+import { Button, Checkbox } from '@loom-studio/ui'
 import type { StyleParameterValue } from '@loom-studio/extension-sdk'
 import type { Translator } from '../../../shared/i18n/index.js'
 import type { ThemeController } from '../model/theme-controller.js'
@@ -64,7 +65,7 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
         {t(entry.module?.desired.enabled ? 'settings.themeJsAuthorized' : 'settings.themeAuthorizeJs')}
       </Button>
       {entry.definition.supportsCssOnly ? <label className={styles.checkbox}>
-        <input type="checkbox" disabled={controller.busy} checked={draft.cssOnly.includes(entry.key)} onChange={event => {
+        <Checkbox disabled={controller.busy} checked={draft.cssOnly.includes(entry.key)} onChange={event => {
           setDraft({ ...draft, cssOnly: event.target.checked ? [...draft.cssOnly, entry.key] : draft.cssOnly.filter(key => key !== entry.key) })
         }} />{t('settings.themeCssOnly')}
       </label> : null}
@@ -91,13 +92,37 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
       {selectedTheme.definition.description ? <p>{selectedTheme.definition.description}</p> : null}
       {scriptControls(selectedTheme)}
     </div> : null}
+    <h4>文件树图标</h4>
+    <div className={styles.themeGrid} role="group" aria-label="文件树图标">
+      <button type="button" className={styles.themeChoice} aria-pressed={controller.iconPack === null} disabled={controller.busy}
+        onClick={() => controller.selectIconPack(null)}>
+        <span>原生线性</span>
+        <span className={styles.iconPreviews} aria-hidden="true"><Folder size={16} /></span>
+      </button>
+      {controller.iconPacks.map(pack => <button type="button" key={pack.key} className={styles.themeChoice}
+        aria-pressed={controller.iconPack === pack.key} disabled={controller.busy || !pack.available}
+        title={pack.definition.description ? `${pack.definition.label} · ${pack.definition.description}` : `${pack.definition.label} · ${pack.packageLabel}`}
+        onClick={() => controller.selectIconPack(pack.key)}>
+        <span>{pack.definition.label}{!pack.packageId.startsWith('official.') && <small>{pack.packageLabel}</small>}</span>
+        {pack.previewUrls.length > 0 && <span className={styles.iconPreviews} aria-hidden="true">
+          {pack.previewUrls.map((url, index) => <img key={index} src={url} alt="" decoding="async" draggable={false} />)}
+        </span>}
+      </button>)}
+    </div>
+    <label className={styles.checkbox}>
+      <Checkbox
+        checked={controller.loreRootCharacterAvatar}
+        onChange={event => controller.setLoreRootCharacterAvatar(event.target.checked)}
+      />
+      角色世界书根节点显示角色头像
+    </label>
     <h4>{t('settings.themeEnhancements')}</h4>
     {!ordered.length ? <p>{t('settings.themeEnhancementsEmpty')}</p> : null}
     {ordered.map(entry => {
       const index = draft.enhancements.indexOf(entry.key)
       return <div key={entry.key} className={styles.entry}>
         <label className={styles.checkbox}>
-          <input type="checkbox" disabled={controller.busy || (!entry.available && index < 0)} checked={index >= 0} onChange={event => {
+          <Checkbox disabled={controller.busy || (!entry.available && index < 0)} checked={index >= 0} onChange={event => {
             setDraft({ ...draft, enhancements: event.target.checked ? [...draft.enhancements, entry.key] : draft.enhancements.filter(key => key !== entry.key) })
           }} />{entry.definition.label} · {entry.packageLabel}
         </label>
@@ -124,7 +149,7 @@ export function ThemeSettings({ controller, t }: { controller: ThemeController; 
             {parameter.type === 'number' ? <input key={String(value)} type="number" min={parameter.min} max={parameter.max} step={parameter.step ?? 'any'} defaultValue={Number(value)} onBlur={event => {
               const next = event.currentTarget.valueAsNumber
               if (Number.isFinite(next) && next !== value) update(next)
-            }} /> : parameter.type === 'boolean' ? <input type="checkbox" checked={Boolean(value)} onChange={event => update(event.target.checked)} />
+            }} /> : parameter.type === 'boolean' ? <Checkbox checked={Boolean(value)} onChange={event => update(event.target.checked)} />
               : parameter.type === 'select' ? <select value={String(value)} onChange={event => update(event.target.value)}>{parameter.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
                 : <input key={String(value)} type="text" spellCheck={false} defaultValue={String(value)} onBlur={event => { if (event.target.value !== String(value)) update(event.target.value) }} />}
           </label>

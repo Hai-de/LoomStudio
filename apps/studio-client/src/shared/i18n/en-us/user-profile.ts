@@ -1,7 +1,7 @@
 export const messages = {
   "userProfile.edit": "Edit profile",
   "userProfile.currentStory": "Current story",
-  "userProfile.currentStoryHint": "View and edit the name and description used by the current branch. Changes do not update the template.",
+  "userProfile.currentStoryHint": "Edit the name and bio used in this story (current story only).",
   "userProfile.openCurrentStory": 'Story profile',
   "userProfile.changedElsewhere": "Profiles or the current selection changed in another window. Your unsaved edits are kept here. Copy anything you need before refreshing.",
   "userProfile.title": "Me",
@@ -25,7 +25,7 @@ export const messages = {
   "userProfile.emptyBody": "Save several profiles and switch whenever you like.",
   "userProfile.first": "Write your first profile",
   "userProfile.switchTitle": "Switch user profile",
-  "userProfile.switchHint": "Choose the default template for new stories. New stories that already use a profile copy stay unchanged.",
+  "userProfile.switchHint": "Choose the default player profile template for new stories.",
   "userProfile.createUse": "Create and use",
   "userProfile.search": "Find a profile",
   "userProfile.searchLabel": "Search user profiles",
@@ -34,7 +34,7 @@ export const messages = {
   "userProfile.noResults": "No profiles match this name",
   "userProfile.delete": "Delete this profile",
   "userProfile.deleteTitle": "Delete “{{name}}”?",
-  "userProfile.deleteHint": "New stories using a profile copy stay unchanged. Deleting the current template resets the default to User with an empty description for new stories and older stories that still follow the global profile. Other templates are kept.",
+  "userProfile.deleteHint": "New stories and legacy stories using global settings will fall back to default User; existing story copies remain intact.",
   "userProfile.cancel": "Cancel",
   "userProfile.save": "Save",
   "userProfile.retry": "Retry save",
@@ -59,8 +59,8 @@ export const messages = {
   "newStory.loading": "Loading profile templates and available extensions…",
   "newStory.playerProfile": "Player profile for this story",
   "newStory.template": "Copy from a profile template",
-  "newStory.blankProfile": "Blank identity (User)",
-  "newStory.profileHint": "Templates fill this draft only. The name, description, and avatar are copied when you start. Edits here do not change the template.",
+  "newStory.blankProfile": "Blank profile",
+  "newStory.profileHint": "Pre-fills this draft from the template. Adjust freely; a separate copy is saved when you start.",
   "newStory.name": "Name for this story",
   "newStory.description": "Description for this story",
   "newStory.descriptionPlaceholder": "Describe the identity, appearance, or personality you want to use in this story.",
@@ -72,5 +72,5 @@ export const messages = {
   "newStory.cardExtension": "Installed with the character",
   "newStory.globalExtension": "Installed in the workspace",
   "newStory.noExtensions": "No extensions need to run with this story. You can start now.",
-  "newStory.confirmHint": "Starting copies the player profile and initializes the selected extensions. Your current story, history, and character defaults stay unchanged."
+  "newStory.confirmHint": "Creates a new story with these settings and initializes selected extensions."
 } as const

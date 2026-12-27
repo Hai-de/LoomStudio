@@ -5,7 +5,17 @@ export type RadioProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & {
 }
 
 export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio({ label, className, style, id, ...props }, ref) {
-  const input = <input ref={ref} data-loom-ui-radio="" id={id} {...props} type="radio" />
+  const input = (
+    <input
+      ref={ref}
+      className={label ? undefined : className}
+      data-loom-ui-radio=""
+      id={id}
+      style={label ? undefined : style}
+      {...props}
+      type="radio"
+    />
+  )
   if (!label) return input
   return (
     <label className={className} data-loom-ui-choice-label="" style={style}>

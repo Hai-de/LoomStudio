@@ -59,7 +59,11 @@
   height: 13px;
   flex-shrink: 0;
   color: var(--loom-color-text-subtle);
-  transition: transform 0.2s cubic-bezier(0.2, 0, 0.2, 1);
+  transition: transform var(--loom-motion-duration-standard) var(--loom-shell-motion-easing);
+
+  &[data-open='true'] {
+    transform: rotate(90deg);
+  }
 }
 
 /* 工具组独立滚动区间 (上限 260px，gap 为 0，极度紧凑精致) */
@@ -138,11 +142,16 @@
 }
 
 .toolItemChevron {
-  margin-left: auto;  width: 12px;
+  margin-left: auto;
+  width: 12px;
   height: 12px;
   flex-shrink: 0;
   color: var(--loom-color-text-subtle);
-  transition: transform 0.2s cubic-bezier(0.2, 0, 0.2, 1);
+  transition: transform var(--loom-motion-duration-standard) var(--loom-shell-motion-easing);
+
+  &[data-open='true'] {
+    transform: rotate(90deg);
+  }
 }
 
 /* 图 3 规范：展开后的单层深色全宽卡片，无套娃、占满可用宽度、可适度放大但有上限 */
@@ -194,7 +203,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font-family: var(--loom-font-mono, monospace);
+  font-family: var(--loom-font-family-mono, monospace);
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--loom-color-text);
@@ -228,8 +237,7 @@
   }
 }
 
-.toolSpinner { animation: summarySpin 1.2s linear infinite; }
-@keyframes summarySpin { to { transform: rotate(360deg); } }
+.toolSpinner { animation: loom-spin 1.2s linear infinite; }
 @include reduced-motion { .toolSpinner { animation: none; } }
 [data-smooth-follow] .toolDetailCode { max-height: none; overflow: visible; }
 
@@ -244,7 +252,17 @@
   svg { width: 13px; height: 13px; }
 }
 
-:global(html[data-loom-motion='reduce']) .toolCollapse { transition: none; }
+:global(html[data-loom-motion='reduce']) {
+  .toolCollapse,
+  .toolGroupChevron,
+  .toolItemChevron { transition: none; }
+  .toolDetailCard { animation: none; }
+}
 @include reduced-motion {
-  :global(html:not([data-loom-motion='full'])) .toolCollapse { transition: none; }
+  :global(html:not([data-loom-motion='full'])) {
+    .toolCollapse,
+    .toolGroupChevron,
+    .toolItemChevron { transition: none; }
+    .toolDetailCard { animation: none; }
+  }
 }

@@ -1,7 +1,7 @@
 export const messages = {
   "userProfile.edit": "設定を編集",
   "userProfile.currentStory": "現在の物語",
-  "userProfile.currentStoryHint": "現在の分岐で使われている名前と説明を確認・編集できます。テンプレートには反映されません。",
+  "userProfile.currentStoryHint": "この物語で使う名前とプロフィールを編集します（現在の物語のみ）。",
   "userProfile.openCurrentStory": '物語のプロフィール',
   "userProfile.changedElsewhere": "別のウィンドウで設定または選択が変更されました。未保存の編集は保持されています。必要な内容をコピーしてから再読み込みしてください。",
   "userProfile.title": "マイページ",
@@ -25,7 +25,7 @@ export const messages = {
   "userProfile.emptyBody": "複数の設定を保存し、気分に合わせて切り替えられます。",
   "userProfile.first": "最初の設定を書く",
   "userProfile.switchTitle": "ユーザー設定を切り替え",
-  "userProfile.switchHint": "新しく作る物語の既定テンプレートを選びます。設定のコピーを使っている新しい物語は変わりません。",
+  "userProfile.switchHint": "新しい物語で既定として使うプレイヤープロフィールを選択します。",
   "userProfile.createUse": "新規作成して使用",
   "userProfile.search": "設定を探す",
   "userProfile.searchLabel": "ユーザー設定を検索",
@@ -34,7 +34,7 @@ export const messages = {
   "userProfile.noResults": "一致する名前の設定がありません",
   "userProfile.delete": "この設定を削除",
   "userProfile.deleteTitle": "「{{name}}」を削除しますか？",
-  "userProfile.deleteHint": "設定のコピーを使っている新しい物語は変わりません。現在のテンプレートを削除すると、これから作る物語と全体設定を使う以前の物語は、User と空の説明を使用します。他のテンプレートは残ります。",
+  "userProfile.deleteHint": "削除すると、新しい物語やグローバル設定を使う古い物語は既定の User に戻ります。既存の物語コピーは保持されます。",
   "userProfile.cancel": "キャンセル",
   "userProfile.save": "保存",
   "userProfile.retry": "保存を再試行",
@@ -59,8 +59,8 @@ export const messages = {
   "newStory.loading": "ユーザーテンプレートと利用可能な拡張機能を読み込み中…",
   "newStory.playerProfile": "今回のプレイヤー設定",
   "newStory.template": "ユーザーテンプレートからコピー",
-  "newStory.blankProfile": "空の設定（User）",
-  "newStory.profileHint": "テンプレートは今回の下書きだけに反映されます。開始時に名前、説明、アバターをコピーします。ここでの編集はテンプレートに影響しません。",
+  "newStory.blankProfile": "空白プロフィール",
+  "newStory.profileHint": "テンプレートから下書きを入力します。自由に調整でき、物語開始時に独立したコピーとして保存されます。",
   "newStory.name": "今回の名前",
   "newStory.description": "今回の説明",
   "newStory.descriptionPlaceholder": "今回の物語で使う身分、外見、性格などを記入してください。",
@@ -72,5 +72,5 @@ export const messages = {
   "newStory.cardExtension": "キャラクターと共にインストール",
   "newStory.globalExtension": "ワークスペースにインストール",
   "newStory.noExtensions": "物語と共に実行する拡張機能はありません。そのまま開始できます。",
-  "newStory.confirmHint": "開始時にプレイヤー設定をコピーし、選んだ拡張機能のデータを初期化します。現在の物語、履歴、キャラクターの既定設定は変わりません。"
+  "newStory.confirmHint": "この設定で新しい物語を作成し、選択した拡張データを初期化します。"
 } as const

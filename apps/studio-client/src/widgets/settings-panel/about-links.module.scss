@@ -11,6 +11,6 @@
   mask-image: linear-gradient(to bottom, #000 86%, rgb(0 0 0 / 60%) 94%, transparent 100%);
 }
 .copy { padding: 14px 22px 22px; }
-.copy > span { display: flex; align-items: center; gap: 8px; color: var(--loom-color-link, #82b5ff); }
+.copy > span { display: flex; align-items: center; gap: 8px; color: var(--loom-color-accent-strong, #82b5ff); }
 .copy p { margin: 10px 0 0; font-size: .875rem; line-height: 1.6; opacity: .75; }
 .card:hover strong { text-decoration: underline; text-underline-offset: 4px; }

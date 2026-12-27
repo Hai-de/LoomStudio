@@ -4,7 +4,7 @@
 .body { min-height: 0; flex: 1; overflow: auto; display: flex; flex-direction: column; }
 .bodyContent { flex: 1 0 auto; min-width: 0; padding: 8px 0 0; }
 .summary { width: 100%; margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.boundary { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--loom-color-border-subtle, var(--loom-color-divider)); color: var(--loom-color-text-muted); font-size: var(--loom-font-size-1); line-height: 1.7; }
+.boundary { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--loom-color-divider, var(--loom-color-divider)); color: var(--loom-color-text-muted); font-size: var(--loom-font-size-1); line-height: 1.7; }
 .empty { flex: 1; min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px 16px; text-align: center; color: var(--loom-color-text-muted); > svg { opacity: .65; } h3 { margin: 0; font-size: var(--loom-font-size-3); font-weight: 500; color: var(--loom-color-text); } p { max-width: 380px; margin: 0; font-size: var(--loom-font-size-2); line-height: 1.8; } span { max-width: 380px; font-size: var(--loom-font-size-1); line-height: 1.6; } }
 .error { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--loom-radius-control); background: var(--loom-color-surface-subtle); color: var(--loom-color-danger); font-size: var(--loom-font-size-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .settings { min-width: 0; fieldset { display: flex; flex-direction: column; gap: 18px; padding: 0; margin: 0; border: 0; min-width: 0; } }

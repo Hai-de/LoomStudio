@@ -5,7 +5,7 @@ export const officialReadStateTool: ToolDefinition = {
   id: 'official/read_state',
   owner: { namespace: 'official' },
   name: 'read_state',
-  description: 'Read state variables from the active narrative timeline (or global scope). Specify property names (e.g. ["entities.characters.alice.components.vitals.hp"]) or omit properties to inspect the full state object. No file paths or IDs required.',
+  description: 'Read state variables from the active narrative timeline (or global scope). Pass dot-notation property keys (e.g. ["player.hp", "gold"]) or omit properties to read the full state object.',
   input: {
     kind: 'structured',
     schema: {
@@ -14,7 +14,7 @@ export const officialReadStateTool: ToolDefinition = {
         properties: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional property keys or dot-notation names (e.g. ["entities.characters.alice.components.vitals.hp"]). Omit to read all state variables.',
+          description: 'Optional property keys in dot-notation (e.g. ["player.hp", "gold"]). Omit to read all state variables.',
         },
         scope: {
           type: 'string',
@@ -23,15 +23,10 @@ export const officialReadStateTool: ToolDefinition = {
         },
         target: {
           type: 'object',
-          description: 'Advanced target object. Optional.',
-        },
-        paths: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Deprecated legacy path array. Use properties instead.',
+          description: 'Optional explicit target ({ scope: "global" } or { scope: "timeline", timelineId, branchId }).',
         },
       },
-      additionalProperties: true,
+      additionalProperties: false,
     } satisfies JsonObject,
   },
   prompt: { provider: { order: 30 } },
@@ -46,20 +41,14 @@ export const officialReadStateRegistration: ToolRuntimeRegistration = {
       throw stateToolError('state.permission_denied', 'State target is not accessible in this Agent turn')
     }
     const snapshot = await scope.state.read(target)
-    const propertyList = invocation.arguments?.properties ?? invocation.arguments?.keys ?? invocation.arguments?.paths
+    const propertyList = invocation.arguments?.properties
     const properties = Array.isArray(propertyList) ? propertyList.map(String) : undefined
 
-    let resultValue: JsonValue
-    let propertyMap: Record<string, JsonValue> | undefined
-
-    if (properties && properties.length > 0) {
-      propertyMap = Object.fromEntries(
-        properties.map(prop => [prop, readPointer(snapshot.value, propertyToPointer(prop))])
-      )
-      resultValue = propertyMap
-    } else {
-      resultValue = snapshot.value
-    }
+    const resultValue: JsonValue = properties && properties.length > 0
+      ? Object.fromEntries(
+          properties.map(prop => [prop, readPointer(snapshot.value, propertyToPointer(prop))])
+        )
+      : snapshot.value
 
     return {
       invocationId: invocation.id,
@@ -71,7 +60,6 @@ export const officialReadStateRegistration: ToolRuntimeRegistration = {
           target,
           revisionId: snapshot.revisionId,
           value: resultValue,
-          ...(propertyMap ? { properties: propertyMap } : {}),
         },
       }],
     }

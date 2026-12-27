@@ -35,6 +35,9 @@ export const officialSearchContextRegistration: ToolRuntimeRegistration = {
   toolId: officialSearchContextTool.id,
   execute: ({ invocation, scope }) => {
     const query = String(invocation.arguments?.query ?? '').trim().toLocaleLowerCase()
+    if (!query) {
+      throw new Error('Search query cannot be empty')
+    }
     const requestedLimit = invocation.arguments?.limit
     const limit = typeof requestedLimit === 'number' ? requestedLimit : defaultLimit
     const matches = (scope?.context ?? [])

@@ -8,6 +8,17 @@
   border-radius: var(--loom-radius-control);
   background: transparent;
   color: var(--loom-color-text);
+  transition: background-color var(--loom-motion-duration-fast, 120ms) ease;
+}
+
+:global(html[data-loom-motion='reduce']) .row {
+  transition: none;
+}
+
+@include reduced-motion {
+  :global(html:not([data-loom-motion='full'])) .row {
+    transition: none;
+  }
 }
 .row + .row { margin-top: 2px; }
 .row:hover, .row:focus-within { background: var(--loom-color-surface-subtle); }

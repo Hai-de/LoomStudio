@@ -2,14 +2,13 @@ import { LayoutDashboard, Settings, Database } from 'lucide-react'
 import { cardMediaUrl } from '../../shared/lib/card-media.js'
 import { UserRound } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Button } from '@loom-studio/ui'
+import { Button, Tabs } from '@loom-studio/ui'
 import type { ClientRendererHost } from '../../shared/extension-renderer-runtime/client-renderer-host.js'
 import { rendererContributionKey } from '../../shared/extension-renderer-runtime/renderer-registry.js'
 import { RendererSurfaceHost } from '../../features/extension-renderers/ui/renderer-surface-host.js'
 import { GitBranch } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
 import type { StudioApi } from '../../shared/api/studio-api.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
+import { useMemoryOwner } from '../../features/memory/model/use-memory-owner.js'
 import { WorkspaceBrowser } from './workspace-browser.js'
 import { t as defaultT, type Translator } from '../../shared/i18n/index.js'
 import styles from './memory-panel.module.scss'
@@ -39,15 +38,7 @@ export function MemoryPanel(props: Props) {
   }, [])
   useSyncExternalStore(props.rendererHost.subscribe, props.rendererHost.renderRevision, props.rendererHost.renderRevision)
   const timelineId = props.timelineId ?? props.defaultTimelineId
-  const timelineQuery = useQuery({
-    queryKey: ['memory-timeline-owner', props.endpoint, timelineId],
-    queryFn: () => props.api.narratives.get(timelineId!), enabled: Boolean(timelineId), retry: false,
-  })
-  const timeline = timelineQuery.data?.timeline
-  const cardId = timeline?.createdFrom?.cardId
-  const cardQuery = useQuery({ queryKey: ['memory-card-owner', props.endpoint, cardId],
-    queryFn: () => props.api.cards.get(cardId!), enabled: Boolean(cardId), retry: false })
-  const card = cardQuery.data?.card
+  const { timelineQuery, timeline, cardId, card } = useMemoryOwner(props.api, props.endpoint, timelineId)
   const avatar = card ? cardMediaUrl(card.id, 'avatar', card.media?.avatarAssetId, card.version, card.updatedAt) : undefined
   const branchId = props.branchId ?? timeline?.activeBranchId
   const currentScope = props.rendererHost.scopeSnapshot()
@@ -65,7 +56,7 @@ export function MemoryPanel(props: Props) {
   }, [props.view, timelineId, branchId, timelineQuery.isPending, timelineQuery.error, hasMemoryRenderer, props.onNavigate])
   return <section ref={panelRef} data-memory-detail={props.view === 'plot' && memoryPage === 'detail'} data-loom-mobile-tab-scope="" className={styles.panel} aria-label={t('memory.aria')}>
     <header className={styles.header}>
-      <PanelTabs activeId={props.view} ariaLabel={t('memory.typeAria')} items={[
+      <Tabs activeId={props.view} ariaLabel={t('memory.typeAria')} items={[
         { id: 'plot', label: t('memory.plot') }, { id: 'workspace', label: t('memory.workspace') },
       ]} onChange={view => props.onNavigate({ timelineId, branchId, view })} />
       {props.view === 'plot' && <nav className={styles.pageTabs} aria-label={t('memory.pageAria')} role="tablist">{[

@@ -59,12 +59,15 @@ type ProvidersRuntimeContext = Pick<ApplicationRuntimeContext,
   'dataEngine' | 'aiCapabilities' | 'createId' | 'documents' | 'gateway' | 'now' | 'providerAdapters' | 'resolveProxyUrl' | 'secrets'
 >
 
-export function createProxiedFetch(resolveProxyUrl?: () => string | undefined): (input: string | URL, init?: RequestInit) => Promise<Response> {
+export function createProxiedFetch(resolveProxyUrl?: () => string | undefined): typeof fetch {
   const agents = new Map<string, ProxyAgent>()
-  return async (input, init) => {
-    const url = typeof input === 'string' ? new URL(input) : input
-    const isLoopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]' || url.hostname === '::1'
-    const proxyUrl = isLoopback ? undefined : resolveProxyUrl?.()
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string'
+      ? new URL(input)
+      : input instanceof URL
+        ? input
+        : new URL(input.url)
+    const proxyUrl = isLoopbackHostname(url.hostname) ? undefined : resolveProxyUrl?.()
     if (!proxyUrl) return await fetch(input, init)
     let dispatcher = agents.get(proxyUrl)
     if (!dispatcher) {
@@ -72,22 +75,25 @@ export function createProxiedFetch(resolveProxyUrl?: () => string | undefined): 
       agents.set(proxyUrl, dispatcher)
     }
     return await undiciFetch(input as never, { ...init, dispatcher } as never) as unknown as Response
-  }
+  }) as typeof fetch
 }
 
 export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
-  const adminTransports = new Map<string, typeof fetch>()
-  function resolveAdminTransport(): typeof fetch {
-    const proxyUrl = ctx.resolveProxyUrl?.()
-    if (!proxyUrl) return fetch
-    const existing = adminTransports.get(proxyUrl)
-    if (existing) return existing
-    const dispatcher = new ProxyAgent(proxyUrl)
-    const transport = (async (input, init) => {
-      return await undiciFetch(input as never, { ...init, dispatcher } as never) as unknown as Response
-    }) as typeof fetch
-    adminTransports.set(proxyUrl, transport)
-    return transport
+  const proxiedFetch = createProxiedFetch(ctx.resolveProxyUrl)
+  const profileLocks = new Map<string, Promise<void>>()
+  async function withProfileLock<T>(profileId: string, task: () => Promise<T>): Promise<T> {
+    const previous = profileLocks.get(profileId) ?? Promise.resolve()
+    let release!: () => void
+    const current = new Promise<void>(resolve => { release = resolve })
+    const tail = previous.then(() => current)
+    profileLocks.set(profileId, tail)
+    await previous
+    try {
+      return await task()
+    } finally {
+      release()
+      if (profileLocks.get(profileId) === tail) profileLocks.delete(profileId)
+    }
   }
 
   const requestProviderEndpoint = async (
@@ -173,7 +179,7 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
         headers[injectedAuth.name] = injectedAuth.value
       }
 
-      const transport = isLoopback ? fetch : resolveAdminTransport()
+      const transport = proxiedFetch
       let response: Response
       try {
         response = await transport(requestUrl, {
@@ -313,189 +319,193 @@ export function createProvidersRuntimeMethods(ctx: ProvidersRuntimeContext) {
 
     requestProviderEndpoint,
 
-    updateProviderProfile: async (input: UpdateProviderProfileInput, requestContext?: RuntimeRequestContext): Promise<UpdateProviderProfileResult> => {
-      if (input.tokenMultipliers !== undefined) {
-        for (const [modelId, multiplier] of Object.entries(input.tokenMultipliers)) {
-          if (!modelId.trim() || typeof multiplier !== 'number' || !Number.isFinite(multiplier) || multiplier <= 0) {
-            throw new Error('Token multipliers must be finite positive numbers keyed by model ID')
+    updateProviderProfile: (input: UpdateProviderProfileInput, requestContext?: RuntimeRequestContext): Promise<UpdateProviderProfileResult> =>
+      withProfileLock(input.providerProfileId, async () => {
+        if (input.tokenMultipliers !== undefined) {
+          for (const [modelId, multiplier] of Object.entries(input.tokenMultipliers)) {
+            if (!modelId.trim() || typeof multiplier !== 'number' || !Number.isFinite(multiplier) || multiplier <= 0) {
+              throw new Error('Token multipliers must be finite positive numbers keyed by model ID')
+            }
           }
         }
-      }
-      const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
-      if (input.displayName !== undefined) assertNonEmpty(input.displayName, 'displayName')
-      const providerConfig = input.config === undefined
-        ? existing.content.config
-        : ctx.providerAdapters.validateAccountConfig(existing.content.providerExtensionId, input.config)
-      const enabledModelIds = input.enabledModelIds === undefined
-        ? existing.content.enabledModelIds
-        : normalizeProviderModelIds(existing.content.providerExtensionId, input.enabledModelIds)
-      const providerCredential = input.credential === undefined ? undefined
-        : ctx.providerAdapters.validateCredential(existing.content.providerExtensionId, input.credential)
-      const owner = { type: 'provider-profile', id: existing.id }
-      const credentialHint = formatCredentialHint(providerCredential)
-      const secret = providerCredential ? await requireSecrets(ctx).create({
-        ...secretWriteContext(requestContext, 'application.updateProviderProfile.credential'),
-        owner,
-        purpose: 'provider.credentials',
-        label: input.displayName ?? existing.content.displayName,
-        plaintext: { values: providerCredential },
-      }) : undefined
-      const timestamp = ctx.now()
-      const nextContent: ProviderProfileContent = {
-        ...existing.content,
-        ...(input.tokenMultipliers !== undefined ? { tokenMultipliers: input.tokenMultipliers } : {}),
-        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
-        config: providerConfig,
-        enabledModelIds,
-        ...(secret ? { secretRef: secret.metadata.ref } : {}),
-        updatedAt: timestamp,
-      }
-      if (secret) {
-        if (credentialHint) nextContent.credentialHint = credentialHint
-        else delete nextContent.credentialHint
-      }
-      let updated
-      try {
-        updated = await writeDocument<ProviderProfileContent>(ctx.documents, {
-          ...promptResourceWriteContext(requestContext),
-          reason: 'application.updateProviderProfile',
-          id: existing.id,
-          type: applicationDocumentTypes.providerProfile,
-          content: nextContent,
-        })
-      } catch (error) {
-        if (secret) await requireSecrets(ctx).delete({
-          ...secretWriteContext(requestContext, 'application.updateProviderProfile.rollback'),
-          ref: secret.metadata.ref,
+        const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
+        if (input.displayName !== undefined) assertNonEmpty(input.displayName, 'displayName')
+        const providerConfig = input.config === undefined
+          ? existing.content.config
+          : ctx.providerAdapters.validateAccountConfig(existing.content.providerExtensionId, input.config)
+        const enabledModelIds = input.enabledModelIds === undefined
+          ? existing.content.enabledModelIds
+          : normalizeProviderModelIds(existing.content.providerExtensionId, input.enabledModelIds)
+        const providerCredential = input.credential === undefined ? undefined
+          : ctx.providerAdapters.validateCredential(existing.content.providerExtensionId, input.credential)
+        const owner = { type: 'provider-profile', id: existing.id }
+        const credentialHint = formatCredentialHint(providerCredential)
+        const secret = providerCredential ? await requireSecrets(ctx).create({
+          ...secretWriteContext(requestContext, 'application.updateProviderProfile.credential'),
           owner,
-        })
-        throw error
-      }
-      let credentialCleanupFailed = false
-      if (secret && existing.content.secretRef) {
+          purpose: 'provider.credentials',
+          label: input.displayName ?? existing.content.displayName,
+          plaintext: { values: providerCredential },
+        }) : undefined
+        const timestamp = ctx.now()
+        const nextContent: ProviderProfileContent = {
+          ...existing.content,
+          ...(input.tokenMultipliers !== undefined ? { tokenMultipliers: input.tokenMultipliers } : {}),
+          ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+          config: providerConfig,
+          enabledModelIds,
+          ...(secret ? { secretRef: secret.metadata.ref } : {}),
+          updatedAt: timestamp,
+        }
+        if (secret) {
+          if (credentialHint) nextContent.credentialHint = credentialHint
+          else delete nextContent.credentialHint
+        }
+        let updated
         try {
-          const cleanup = await requireSecrets(ctx).delete({
-            ...secretWriteContext(requestContext, 'application.updateProviderProfile.cleanup'),
-            ref: existing.content.secretRef,
+          updated = await writeDocument<ProviderProfileContent>(ctx.documents, {
+            ...promptResourceWriteContext(requestContext),
+            reason: 'application.updateProviderProfile',
+            id: existing.id,
+            type: applicationDocumentTypes.providerProfile,
+            content: nextContent,
+          })
+        } catch (error) {
+          if (secret) await requireSecrets(ctx).delete({
+            ...secretWriteContext(requestContext, 'application.updateProviderProfile.rollback'),
+            ref: secret.metadata.ref,
             owner,
           })
-          credentialCleanupFailed = cleanup.cleanupPending
-        } catch {
-          // The connection is committed; cleanup failure must not imply a failed save.
-          credentialCleanupFailed = true
+          throw error
         }
-      }
-      return { providerProfile: await toProviderProfileView(ctx, updated), credentialCleanupFailed }
-    },
+        let credentialCleanupFailed = false
+        if (secret && existing.content.secretRef) {
+          try {
+            const cleanup = await requireSecrets(ctx).delete({
+              ...secretWriteContext(requestContext, 'application.updateProviderProfile.cleanup'),
+              ref: existing.content.secretRef,
+              owner,
+            })
+            credentialCleanupFailed = cleanup.cleanupPending
+          } catch {
+            // The connection is committed; cleanup failure must not imply a failed save.
+            credentialCleanupFailed = true
+          }
+        }
+        return { providerProfile: await toProviderProfileView(ctx, updated), credentialCleanupFailed }
+      }),
 
-    replaceProviderCredential: async (input: ReplaceProviderCredentialInput, requestContext?: RuntimeRequestContext): Promise<ReplaceProviderCredentialResult> => {
-      const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
-      const providerCredential = ctx.providerAdapters.validateCredential(existing.content.providerExtensionId, input.credential)
-      const credentialHint = formatCredentialHint(providerCredential)
-      const secrets = requireSecrets(ctx)
-      const owner = { type: 'provider-profile', id: existing.id }
-      if (existing.content.secretRef) {
-        const result = await secrets.replace({
+    replaceProviderCredential: (input: ReplaceProviderCredentialInput, requestContext?: RuntimeRequestContext): Promise<ReplaceProviderCredentialResult> =>
+      withProfileLock(input.providerProfileId, async () => {
+        const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
+        const providerCredential = ctx.providerAdapters.validateCredential(existing.content.providerExtensionId, input.credential)
+        const credentialHint = formatCredentialHint(providerCredential)
+        const secrets = requireSecrets(ctx)
+        const owner = { type: 'provider-profile', id: existing.id }
+        if (existing.content.secretRef) {
+          const result = await secrets.replace({
+            ...secretWriteContext(requestContext, 'application.replaceProviderCredential'),
+            ref: existing.content.secretRef,
+            owner,
+            plaintext: { values: providerCredential },
+          })
+          const nextContent: ProviderProfileContent = { ...existing.content, updatedAt: ctx.now() }
+          if (credentialHint) nextContent.credentialHint = credentialHint
+          else delete nextContent.credentialHint
+          await writeDocument<ProviderProfileContent>(ctx.documents, {
+            ...promptResourceWriteContext(requestContext),
+            reason: 'application.replaceProviderCredential',
+            id: existing.id,
+            type: applicationDocumentTypes.providerProfile,
+            content: nextContent,
+          })
+          return { credential: { configured: true, updatedAt: result.metadata.updatedAt, ...(credentialHint ? { hint: credentialHint } : {}) } }
+        }
+        const created = await secrets.create({
           ...secretWriteContext(requestContext, 'application.replaceProviderCredential'),
-          ref: existing.content.secretRef,
           owner,
+          purpose: 'provider.credentials',
+          label: existing.content.displayName,
           plaintext: { values: providerCredential },
         })
-        const nextContent: ProviderProfileContent = { ...existing.content, updatedAt: ctx.now() }
+        const nextContent: ProviderProfileContent = { ...existing.content, secretRef: created.metadata.ref, updatedAt: ctx.now() }
         if (credentialHint) nextContent.credentialHint = credentialHint
         else delete nextContent.credentialHint
-        await writeDocument<ProviderProfileContent>(ctx.documents, {
-          ...promptResourceWriteContext(requestContext),
-          reason: 'application.replaceProviderCredential',
-          id: existing.id,
-          type: applicationDocumentTypes.providerProfile,
-          content: nextContent,
-        })
-        return { credential: { configured: true, updatedAt: result.metadata.updatedAt, ...(credentialHint ? { hint: credentialHint } : {}) } }
-      }
-      const created = await secrets.create({
-        ...secretWriteContext(requestContext, 'application.replaceProviderCredential'),
-        owner,
-        purpose: 'provider.credentials',
-        label: existing.content.displayName,
-        plaintext: { values: providerCredential },
-      })
-      const nextContent: ProviderProfileContent = { ...existing.content, secretRef: created.metadata.ref, updatedAt: ctx.now() }
-      if (credentialHint) nextContent.credentialHint = credentialHint
-      else delete nextContent.credentialHint
-      try {
-        await writeDocument<ProviderProfileContent>(ctx.documents, {
-          ...promptResourceWriteContext(requestContext),
-          reason: 'application.replaceProviderCredential',
-          id: existing.id,
-          type: applicationDocumentTypes.providerProfile,
-          content: nextContent,
-        })
-      } catch (error) {
-        await secrets.delete({
-          ...secretWriteContext(requestContext, 'application.replaceProviderCredential.rollback'),
-          ref: created.metadata.ref,
-          owner,
-        })
-        throw error
-      }
-      return { credential: { configured: true, updatedAt: created.metadata.updatedAt, ...(credentialHint ? { hint: credentialHint } : {}) } }
-    },
-
-    clearProviderCredential: async (input: ClearProviderCredentialInput, requestContext?: RuntimeRequestContext): Promise<ClearProviderCredentialResult> => {
-      const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
-      const secretRef = existing.content.secretRef
-      const nextContent: ProviderProfileContent = { ...existing.content, updatedAt: ctx.now() }
-      delete nextContent.secretRef
-      delete nextContent.credentialHint
-      if (!secretRef && !existing.content.credentialHint) {
-        return { credential: { configured: false }, credentialCleanupPending: false }
-      }
-      await writeDocument<ProviderProfileContent>(ctx.documents, {
-        ...promptResourceWriteContext(requestContext),
-        reason: 'application.clearProviderCredential',
-        id: existing.id,
-        type: applicationDocumentTypes.providerProfile,
-        content: nextContent,
-      })
-      let credentialCleanupPending = false
-      if (secretRef) {
         try {
-          const cleanup = await requireSecrets(ctx).delete({
-            ...secretWriteContext(requestContext, 'application.clearProviderCredential.cleanup'),
-            ref: secretRef,
-            owner: { type: 'provider-profile', id: existing.id },
+          await writeDocument<ProviderProfileContent>(ctx.documents, {
+            ...promptResourceWriteContext(requestContext),
+            reason: 'application.replaceProviderCredential',
+            id: existing.id,
+            type: applicationDocumentTypes.providerProfile,
+            content: nextContent,
           })
-          credentialCleanupPending = cleanup.cleanupPending
-        } catch {
-          credentialCleanupPending = true
+        } catch (error) {
+          await secrets.delete({
+            ...secretWriteContext(requestContext, 'application.replaceProviderCredential.rollback'),
+            ref: created.metadata.ref,
+            owner,
+          })
+          throw error
         }
-      }
-      return { credential: { configured: false }, credentialCleanupPending }
-    },
+        return { credential: { configured: true, updatedAt: created.metadata.updatedAt, ...(credentialHint ? { hint: credentialHint } : {}) } }
+      }),
 
-    deleteProviderProfile: async (input: DeleteProviderProfileInput, requestContext?: RuntimeRequestContext): Promise<DeleteProviderProfileResult> => {
-      const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
-      const documentParticipant = requireDocumentParticipant(ctx)
-      const pending = await ctx.dataEngine.transact({
-        ...promptResourceWriteContext(requestContext),
-        reason: 'application.deleteProviderProfile',
-      }, async dataTx => {
-        await documentParticipant.participateTransaction(dataTx, async documents => {
-          await documents.delete({ id: existing.id })
+    clearProviderCredential: (input: ClearProviderCredentialInput, requestContext?: RuntimeRequestContext): Promise<ClearProviderCredentialResult> =>
+      withProfileLock(input.providerProfileId, async () => {
+        const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
+        const secretRef = existing.content.secretRef
+        const nextContent: ProviderProfileContent = { ...existing.content, updatedAt: ctx.now() }
+        delete nextContent.secretRef
+        delete nextContent.credentialHint
+        if (!secretRef && !existing.content.credentialHint) {
+          return { credential: { configured: false }, credentialCleanupPending: false }
+        }
+        await writeDocument<ProviderProfileContent>(ctx.documents, {
+          ...promptResourceWriteContext(requestContext),
+          reason: 'application.clearProviderCredential',
+          id: existing.id,
+          type: applicationDocumentTypes.providerProfile,
+          content: nextContent,
         })
-        return existing.content.secretRef
-          ? requireSecrets(ctx).registerDelete(dataTx, {
-              ref: existing.content.secretRef,
+        let credentialCleanupPending = false
+        if (secretRef) {
+          try {
+            const cleanup = await requireSecrets(ctx).delete({
+              ...secretWriteContext(requestContext, 'application.clearProviderCredential.cleanup'),
+              ref: secretRef,
               owner: { type: 'provider-profile', id: existing.id },
             })
-          : undefined
-      })
-      const credentialCleanupPending = pending.value
-        ? (await pending.value.cleanup(secretWriteContext(requestContext, 'application.deleteProviderProfile.credential'))).cleanupPending
-        : false
-      return { deleted: true as const, credentialCleanupPending }
-    },
+            credentialCleanupPending = cleanup.cleanupPending
+          } catch {
+            credentialCleanupPending = true
+          }
+        }
+        return { credential: { configured: false }, credentialCleanupPending }
+      }),
+
+    deleteProviderProfile: (input: DeleteProviderProfileInput, requestContext?: RuntimeRequestContext): Promise<DeleteProviderProfileResult> =>
+      withProfileLock(input.providerProfileId, async () => {
+        const existing = await readDocument<ProviderProfileContent>(ctx.documents, input.providerProfileId, applicationDocumentTypes.providerProfile)
+        const documentParticipant = requireDocumentParticipant(ctx)
+        const pending = await ctx.dataEngine.transact({
+          ...promptResourceWriteContext(requestContext),
+          reason: 'application.deleteProviderProfile',
+        }, async dataTx => {
+          await documentParticipant.participateTransaction(dataTx, async documents => {
+            await documents.delete({ id: existing.id })
+          })
+          return existing.content.secretRef
+            ? requireSecrets(ctx).registerDelete(dataTx, {
+                ref: existing.content.secretRef,
+                owner: { type: 'provider-profile', id: existing.id },
+              })
+            : undefined
+        })
+        const credentialCleanupPending = pending.value
+          ? (await pending.value.cleanup(secretWriteContext(requestContext, 'application.deleteProviderProfile.credential'))).cleanupPending
+          : false
+        return { deleted: true as const, credentialCleanupPending }
+      }),
 
     createAiCapabilityProfile: async (input: CreateAiCapabilityProfileInput, requestContext?: RuntimeRequestContext): Promise<CreateAiCapabilityProfileResult> => {
       assertNonEmpty(input.providerProfileId, 'providerProfileId')
@@ -787,7 +797,8 @@ export async function initializeOfficialFakeProviderProfiles(
     const enabledModelIds = [officialFakeModelId]
     if (
       JSON.stringify(config) === JSON.stringify(profile.content.config)
-      && enabledModelIds.length === profile.content.enabledModelIds.length
+      && profile.content.enabledModelIds.length === 1
+      && profile.content.enabledModelIds[0] === officialFakeModelId
     ) continue
     await writeDocument<ProviderProfileContent>(ctx.documents, {
       id: profile.id,

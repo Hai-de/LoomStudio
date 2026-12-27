@@ -1,5 +1,6 @@
 import type { StudioRpcOutputs } from '../shared/api/trpc-client.js'
 export type ContextAssetNode = {
+  avatarUrl?: string
   body?: string
   category?: 'preset' | 'lore' | 'logic' | 'runtime' | 'history' | (string & {})
   children?: ContextAssetNode[]

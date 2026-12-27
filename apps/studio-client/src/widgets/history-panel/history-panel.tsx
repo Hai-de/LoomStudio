@@ -1,6 +1,6 @@
+import { Tabs } from '@loom-studio/ui'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Translator } from '../../shared/i18n/index.js'
-import { PanelTabs } from '../../shared/ui/panel-tabs/index.js'
 import styles from './history-panel.module.scss'
 
 export type HistoryTab = 'recent' | 'timelines' | 'sessions'
@@ -18,7 +18,7 @@ export function HistoryPanel(props: {
 
   return <section className={styles.panel} aria-label={props.t('rail.recent')}>
     <div className={styles.tabs}>
-      <PanelTabs activeId={props.tab} onChange={props.onTabChange} ariaLabel={props.t('rail.recent')} items={[
+      <Tabs activeId={props.tab} onChange={props.onTabChange} ariaLabel={props.t('rail.recent')} items={[
         { id: 'recent', label: props.t('history.tabRecent') },
         { id: 'timelines', label: props.t('history.tabTimelines') },
         { id: 'sessions', label: props.t('history.tabSessions') },

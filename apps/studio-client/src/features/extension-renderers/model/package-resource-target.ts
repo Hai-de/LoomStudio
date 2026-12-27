@@ -19,7 +19,7 @@ export async function resolvePackageResourceTarget(input: {
     const resource = input.promptResources.find(item => item.origin?.kind === 'extension-package' && matches(item.origin))
     return resource ? { resource } : undefined
   }
-  if (entry.kind === 'theme' || entry.kind === 'style' || entry.kind === 'background') return { path: '/studio/settings?category=appearance' }
+  if (entry.kind === 'theme' || entry.kind === 'style' || entry.kind === 'background' || entry.kind === 'icon-pack') return { path: '/studio/settings?category=appearance' }
   if (entry.kind === 'script') {
     const id = installedExtensionContributionId(pkg.packageId, target, `${pkg.packageId}/script/${entry.id}`)
     const { script } = await api.loomScripts.getSummary(id)

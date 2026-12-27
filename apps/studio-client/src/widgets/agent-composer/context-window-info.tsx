@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { Gauge } from 'lucide-react'
 import { t as defaultT, type Translator } from '../../shared/i18n/index.js'
 import styles from './context-window-info.module.scss'
 
@@ -14,10 +15,7 @@ export function ContextWindowInfo(props?: { t?: Translator }) {
     onKeyDown={event => { if (event.key === 'Escape') { setPinned(false); setHovered(false); event.stopPropagation() } }}>
     <button type="button" className={styles.trigger} aria-label={t('composer.contextInfo.aria')} aria-expanded={open} aria-controls={id}
       onClick={() => { setHovered(false); setPinned(value => !value) }} onFocus={() => setHovered(true)}>
-      <svg className={styles.ring} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-        <circle className={styles.ringTrack} cx="12" cy="12" r="9" pathLength="100" strokeDasharray="3 5" />
-        <circle cx="12" cy="12" r="9" pathLength="100" strokeDasharray="0 100" transform="rotate(-90 12 12)" />
-      </svg>
+      <Gauge aria-hidden="true" />
     </button>
     {open && <div id={id} className={styles.panel} role="region" aria-label={t('composer.contextInfo.title')}>
       <strong>{t('composer.contextInfo.window')}</strong>

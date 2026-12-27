@@ -267,7 +267,7 @@
   border: 1px solid var(--loom-color-border);
   border-radius: var(--loom-radius-control);
   background: color-mix(in srgb, var(--loom-color-surface) var(--loom-material-fill-opacity), transparent);
-  backdrop-filter: blur(var(--loom-material-blur));
+  @include backdrop-blur(blur(var(--loom-material-blur)));
 
   small { display: block; color: var(--loom-color-text-muted); margin-top: 4px; }
 }

@@ -29,7 +29,7 @@ export const messages = {
   'sessionMemory.noBuffer': 'この引き継ぎではバッファメッセージが保持されませんでした',
   'sessionMemory.newAfterHandoff': '引き継ぎ後の追加',
   'sessionMemory.newAfterHandoffText': 'メッセージ #{{from}}–#{{to}} は引き続き原文を保持します。',
-  'sessionMemory.sequenceHint': 'これらは現在のセッション内のメッセージ番号であり、物語 Timeline の階層ではありません。ツール記録は所属する作業範囲とともに処理されます。',
+  'sessionMemory.sequenceHint': '番号はこのセッションのメッセージ順に対応し、ツール記録は該当区間とまとめて整理されます。',
   'sessionMemory.summaryLabel': 'セッション要約',
   'sessionMemory.preview': 'プレビュー',
   'sessionMemory.editSummary': '要約を編集',

@@ -31,7 +31,7 @@ describe('StateVariablesPanel', () => {
     client.clear()
 
     expect(html).toContain('运行态变量')
-    expect(html).toContain('当前世界线状态')
+    expect(html).toContain('当前时间线状态')
     expect(html).toContain('全局状态')
     expect(html).not.toContain('共享 State Definition')
   })
@@ -96,7 +96,7 @@ describe('StateVariablesPanel', () => {
         selectNode: () => undefined,
         addRow: () => undefined,
         updateRow: () => undefined,
-        removeRow: () => undefined,
+        removeRow: async () => undefined,
         save: async () => undefined,
       },
     }))

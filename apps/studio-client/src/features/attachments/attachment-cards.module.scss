@@ -110,11 +110,10 @@
 }
 .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: var(--loom-color-surface); font-size: 11px; }
 .error { display: block; margin-top: 3px; font-size: 11px; line-height: 1.4; color: var(--loom-color-text); overflow-wrap: anywhere; }
-.spinner { animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { animation: loom-spin 1s linear infinite; }
 .preview {
   position: fixed;
-  z-index: 10000;
+  z-index: $z-lightbox;
   pointer-events: none;
   width: min(240px, calc(100vw - 24px));
   box-sizing: border-box;
@@ -147,7 +146,7 @@
 .strip[data-left]::before, .strip[data-right]::after { opacity: 1; }
 .card[data-tone='image'] .status { background: rgb(0 0 0 / 40%); color: white; }
 .retry { padding: 2px 6px; font-size: 12px; }
-.navigation { color: #eee; font-size: 12px; }
+.navigation { color: #eee; font-size: 12px; font-variant-numeric: tabular-nums; }
 .previous, .next {
   position: fixed;
   top: 50%;

@@ -96,21 +96,21 @@
 
     &:hover,
     &[data-state='open'] {
-      background: color-mix(in srgb, var(--loom-color-surface-overlay, #3b444e) 45%, transparent);
+      background: color-mix(in srgb, var(--loom-color-surface-raised, #3b444e) 45%, transparent);
     }
   }
 }
 
 .popoverContent {
-  width: min(420px, calc(100vw - 32px));
-  max-width: 430px;
+  width: min(500px, calc(100vw - 32px));
+  max-width: 520px;
   background: var(--loom-color-surface, #252b31);
   border: 1px solid var(--loom-color-border, rgba(235, 240, 243, 0.12));
   border-radius: var(--loom-radius-window, 8px);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
   color: var(--loom-color-text, #f2f4f5);
   overflow: hidden;
-  z-index: 1000;
+  z-index: $z-popover;
   display: flex;
   flex-direction: column;
 
@@ -122,7 +122,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 9px 14px;
   position: relative;
   flex-shrink: 0;
 
@@ -135,6 +135,13 @@
     height: 1px;
     background: var(--loom-color-divider, rgba(235, 240, 243, 0.08));
   }
+}
+
+.popoverHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .popoverTitle {
@@ -281,67 +288,29 @@
   box-sizing: border-box;
 }
 
-.currentBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px 4px;
-  font-size: 11px;
-  color: var(--loom-color-text-subtle, #9ea9b0);
-  border-bottom: none;
-  flex-shrink: 0;
-}
-
-.currentInfo {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  @include text-ellipsis;
-}
-
-.currentLabel {
-  flex-shrink: 0;
-  color: var(--loom-color-text-subtle, #9ea9b0);
-}
-
-.currentIcon {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  color: var(--loom-color-text, #f2f4f5);
-
-  svg, img {
-    width: 13px;
-    height: 13px;
-    object-fit: contain;
-  }
-}
-
-.currentText {
-  color: var(--loom-color-accent-strong, #e6c188);
-  font-weight: 500;
-  @include text-ellipsis;
-}
-
 .unbindLink {
   border: 0;
   background: transparent;
   color: var(--loom-color-danger, #e06c75);
   cursor: pointer;
-  padding: 0;
-  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.2;
   flex-shrink: 0;
 
-  &:hover {
+  &:hover:not(:disabled) {
     text-decoration: underline;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 }
 
 .searchHeader {
-  padding: 8px 10px 6px;
+  padding: 6px 10px 4px;
   flex-shrink: 0;
   position: relative;
 

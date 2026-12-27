@@ -63,8 +63,7 @@
 }
 .replyHeading { display: flex; align-items: center; gap: 6px; color: var(--loom-color-text-subtle); font-size: 10px; }
 .rotated { transform: rotate(90deg); }
-.spin { animation: narrative-flow-spin 1.2s linear infinite; }
-@keyframes narrative-flow-spin { to { transform: rotate(360deg); } }
+.spin { animation: loom-spin 1.2s linear infinite; }
 @include reduced-motion { .spin { animation: none; } }
 
 .reply {

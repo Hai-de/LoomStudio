@@ -48,7 +48,7 @@ import type {
   InvokeAgentTurnInput,
 } from '../types.js'
 import type { TextTransformRuleEntry } from '../transforms/history-text.js'
-import { codeActToolIds } from './codeact/prompts.js'
+import { codeActToolIds, defaultCodeActTutorial, renderCodeActTutorial, type CodeActTutorialOptions } from './codeact/prompts.js'
 import { classifyAssistantContent, decodeToolResponse, encodeToolResultMessage } from './tool-response-protocol.js'
 import { applicationDocumentTypes } from '../foundation/document-types.js'
 import { isExtensionResourceAvailable, readAvailableExtensionInstallations } from '../runtime/extension-resource-access.js'
@@ -61,8 +61,10 @@ import { prepareStateContent } from '../state/process-state-content.js'
 const MAX_OBSERVED_TOOLS = 128
 const MAX_OBSERVED_TOOL_EVENTS = 128
 const MAX_OBSERVED_TOOL_BYTES = 1024 * 1024
+const MAX_PROVIDER_STEPS = 100
+const MAX_CONSECUTIVE_LENGTH_CONTINUATIONS = 8
 
-const safeToolCodes = new Set(['tool.unknown', 'tool.transport_mismatch', 'tool.approval_failed', 'tool.denied', 'tool.timeout', 'tool.aborted', 'tool.abort_unconfirmed', 'codeact.source_transformed', 'codeact.incomplete_step'])
+const safeToolCodes = new Set(['tool.unknown', 'tool.transport_mismatch', 'tool.approval_failed', 'tool.approval_denied', 'tool.denied', 'tool.timeout', 'tool.aborted', 'tool.abort_unconfirmed', 'codeact.source_transformed', 'codeact.incomplete_step'])
 
 export type AgentRunProgress = {
   stage: string
@@ -101,13 +103,14 @@ type NativeToolLoopContext = ApplicationStateContext & Pick<ApplicationRuntimeCo
 
 export async function compileAgentToolSet(input: {
   ctx: AgentToolResolutionContext
-  model: ProviderModelSelection
+  model?: ProviderModelSelection
   toolMounts: PresetToolMount[]
   availableExtensionInstallations?: ReadonlyMap<string, string>
   cardId?: string
   variables: VariableRenderContext
   currentInput: string
   activationFacts?: ActivationFacts
+  allowMissingHandlers?: boolean
 }): Promise<CompiledAgentToolSet> {
   const enabledMounts: PresetToolMount[] = []
   const unavailableDiagnostics: ToolDiagnostic[] = []
@@ -131,6 +134,7 @@ export async function compileAgentToolSet(input: {
     input.ctx,
     input.model,
     enabledMounts.map(mount => mount.toolId),
+    { allowMissingHandlers: input.allowMissingHandlers },
   )
   const mountsByToolId = new Map(enabledMounts.map(mount => [mount.toolId, mount]))
   const toolPromptBuild = compileToolPromptSources({
@@ -184,6 +188,7 @@ export async function compileAgentToolSet(input: {
 
 export function createContentToolPromptRuntimeInputs(
   toolSet: CompiledAgentToolSet,
+  options?: { codeActCapabilities?: Omit<CodeActTutorialOptions, 'transport'> },
 ): ContentToolPromptRuntimeInputs {
   const contentTools = toolSet.tools.filter(
     (tool) => tool.transport === 'content',
@@ -244,13 +249,22 @@ export function createContentToolPromptRuntimeInputs(
   const codeAct = toolSet.tools.find(tool => codeActToolIds.has(tool.definition.id))
   if (codeAct) {
     const sourceId = 'runtime.codeact.instructions'
+    const rawGuidance = codeAct.exposure.prompt.guidance ?? ''
+    const content = rawGuidance === defaultCodeActTutorial && options?.codeActCapabilities
+      ? renderCodeActTutorial({
+          ...options.codeActCapabilities,
+          ...(codeAct.transport === 'content' || codeAct.transport === 'native-function'
+            ? { transport: codeAct.transport }
+            : {}),
+        })
+      : rawGuidance
     sourceNodes.push({
       id: sourceId, sourceId, parentId: null, displayName: 'CodeAct', kind: 'entry', orderIndex: 0,
     })
     contributions.push({
       id: sourceId,
       sourceRef: { kind: 'runtime', sourceId, sourceNodeId: sourceId },
-      content: codeAct.exposure.prompt.guidance ?? '',
+      content,
       capabilities: {
         targetAnchorId: codeAct.mount.content?.targetAnchorId ?? '@chat.tools',
         localDepth: codeAct.mount.content?.localDepth ?? 0,
@@ -422,7 +436,14 @@ async function runToolLoop(
       const finished = await finishAcceptedContent()
       if (finished) return finished
     }
+    let consecutiveLengthContinuations = 0
     for (let step = nextRecoveryStep; ; step += 1) {
+      if (step > MAX_PROVIDER_STEPS) {
+        throw Object.assign(
+          new Error(`Agent exceeded maximum provider steps (${MAX_PROVIDER_STEPS})`),
+          { code: 'agent.max_provider_steps' },
+        )
+      }
       nextRecoveryStep = step
       progress.providerStep = step
       progress.stage = 'provider'
@@ -694,10 +715,18 @@ async function runToolLoop(
       streamedReasoning = ''
       streamedToolInputs.clear()
 
+      if (providerResult.finishReason !== 'length') consecutiveLengthContinuations = 0
       if (invocationPairs.length === 0) {
         if (providerResult.finishReason === 'error')
           throw new Error('Provider Step finished with an error')
         if (providerResult.finishReason === 'length') {
+          consecutiveLengthContinuations += 1
+          if (consecutiveLengthContinuations > MAX_CONSECUTIVE_LENGTH_CONTINUATIONS) {
+            throw Object.assign(
+              new Error(`Provider reached its output limit ${consecutiveLengthContinuations} consecutive times; automatic continuation stopped.`),
+              { code: 'agent.max_length_continuations' },
+            )
+          }
           const partialEntry = persistedStep.entries.find(entry =>
             entry.entry.kind === 'message' && entry.entry.role === 'assistant',
           )
@@ -1277,28 +1306,33 @@ async function runToolLoop(
 
 async function resolveTools(
   ctx: AgentToolResolutionContext,
-  model: ProviderModelSelection,
+  model: ProviderModelSelection | undefined,
   toolIds: string[],
+  options?: { allowMissingHandlers?: boolean },
 ) {
   const resolved = ctx.agentTools.resolve(toolIds)
   const invalid = resolved.diagnostics.find(
     (diagnostic) => diagnostic.severity === 'error' && diagnostic.code !== 'tool.missing',
   )
   if (invalid) throw new Error(invalid.message)
-  const providerProfile = await ctx.documents.get(model.providerProfileId)
-  if (!providerProfile)
-    throw new Error(`Provider Profile not found: ${model.providerProfileId}`)
-  const content = providerProfile.content as { providerExtensionId?: unknown }
-  if (typeof content.providerExtensionId !== 'string')
-    throw new Error(`Provider Profile is invalid: ${model.providerProfileId}`)
-  const capability = ctx.providerAdapters.getCapability(
-    content.providerExtensionId,
-  )
-  const candidateTools = capability.nativeFunctionTools
+  let nativeFunctionTools = true
+  if (model) {
+    const providerProfile = await ctx.documents.get(model.providerProfileId)
+    if (!providerProfile)
+      throw new Error(`Provider Profile not found: ${model.providerProfileId}`)
+    const content = providerProfile.content as { providerExtensionId?: unknown }
+    if (typeof content.providerExtensionId !== 'string')
+      throw new Error(`Provider Profile is invalid: ${model.providerProfileId}`)
+    const capability = ctx.providerAdapters.getCapability(
+      content.providerExtensionId,
+    )
+    nativeFunctionTools = capability.nativeFunctionTools
+  }
+  const candidateTools = nativeFunctionTools
     ? resolved.tools
     : resolved.tools.filter(tool => tool.id !== 'official/declare_narrative')
   const analysis = ctx.agentTools.analyze(candidateTools.map(tool => tool.id), {
-    nativeFunction: capability.nativeFunctionTools,
+    nativeFunction: nativeFunctionTools,
     providerCustom: false,
     content: true,
   })
@@ -1309,11 +1343,21 @@ async function resolveTools(
   const exposureByToolId = new Map(
     analysis.exposures.map((exposure) => [exposure.toolId, exposure]),
   )
+  const missingHandlerDiagnostics: ToolDiagnostic[] = []
   const tools = candidateTools.map((definition) => {
-    if (!ctx.agentTools.getRegistration(definition.id))
-      throw new Error(
-        `No runtime handler registered for agent tool: ${definition.id}`,
-      )
+    if (!ctx.agentTools.getRegistration(definition.id)) {
+      if (!options?.allowMissingHandlers) {
+        throw new Error(
+          `No runtime handler registered for agent tool: ${definition.id}`,
+        )
+      }
+      missingHandlerDiagnostics.push({
+        severity: 'warning',
+        code: 'tool.handler_unregistered',
+        toolId: definition.id,
+        message: `工具 ${definition.id} 当前未注册运行时处理器，预览模式已保留其 Schema 定义。`,
+      })
+    }
     const transport = exposureByToolId.get(definition.id)?.transport
     if (!transport || transport === 'provider-custom')
       throw new Error(`Unsupported Agent Tool transport: ${definition.id}`)
@@ -1327,10 +1371,13 @@ async function resolveTools(
   }
   return {
     tools,
-    diagnostics: resolved.diagnostics.map(diagnostic => ({
-      ...diagnostic,
-      severity: diagnostic.code === 'tool.missing' ? 'warning' as const : diagnostic.severity,
-    })),
+    diagnostics: [
+      ...resolved.diagnostics.map(diagnostic => ({
+        ...diagnostic,
+        severity: diagnostic.code === 'tool.missing' ? 'warning' as const : diagnostic.severity,
+      })),
+      ...missingHandlerDiagnostics,
+    ],
   }
 }
 

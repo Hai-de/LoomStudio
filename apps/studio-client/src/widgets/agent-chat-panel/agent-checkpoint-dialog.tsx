@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, History, RotateCcw } from 'lucide-react'
-import { Button, Dialog } from '@loom-studio/ui'
+import { Button, Dialog, Checkbox } from '@loom-studio/ui'
 import type { StudioApi } from '../../shared/api/studio-api.js'
 import { notify } from '../../shared/notifications/index.js'
+import styles from './agent-checkpoint-dialog.module.scss'
 
 type CheckpointPreview = Awaited<ReturnType<StudioApi['agentCheckpoints']['previewRestore']>>
 
@@ -109,65 +110,40 @@ export function AgentCheckpointDialog(props: AgentCheckpointDialogProps) {
         </>
       )}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 'min(480px, 82vw)' }}>
+      <div className={styles.body}>
         {loading ? (
-          <p style={{ margin: 0, fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)' }}>
+          <p className={styles.statusText}>
             正在读取改动摘要…
           </p>
         ) : null}
 
         {error ? (
-          <p role="alert" style={{ margin: 0, fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-danger)' }}>
+          <p role="alert" className={styles.errorText}>
             {error}
           </p>
         ) : null}
 
         {preview && !loading ? (
           <>
-            <div style={{ display: 'flex', flexDirection: 'column', borderTop: '1px solid var(--loom-color-border-subtle)' }}>
-              {preview.items.map((item, idx) => (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px',
-                    padding: '10px 8px',
-                    borderBottom: '1px solid var(--loom-color-border-subtle)',
-                    background: idx % 2 === 1 ? 'var(--loom-color-surface-subtle, rgba(127,127,127,0.04))' : 'transparent',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <History aria-hidden="true" size={13} style={{ color: 'var(--loom-color-text-tertiary)' }} />
-                    <strong style={{ fontSize: 'var(--loom-font-size-sm)', color: 'var(--loom-color-text-primary)' }}>
+            <div className={styles.itemList}>
+              {preview.items.map(item => (
+                <div key={item.id} className={styles.itemRow}>
+                  <div className={styles.itemHeader}>
+                    <History aria-hidden="true" size={13} className={styles.itemIcon} />
+                    <strong className={styles.itemName}>
                       {item.entityName}
                     </strong>
-                    <span style={{
-                      fontSize: '11px',
-                      padding: '1px 6px',
-                      borderRadius: '4px',
-                      background: 'var(--loom-color-surface-muted, rgba(127,127,127,0.12))',
-                      color: 'var(--loom-color-text-secondary)',
-                    }}>
+                    <span className={styles.kindBadge}>
                       {entityKindLabel(item.entityKind)} · {operationLabel(item.operation)}
                     </span>
                     {item.userModifiedSince ? (
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '11px',
-                        padding: '1px 6px',
-                        borderRadius: '4px',
-                        color: 'var(--loom-color-warning, #b45309)',
-                        background: 'rgba(245, 158, 11, 0.12)',
-                      }}>
+                      <span className={styles.modifiedBadge}>
                         <AlertTriangle aria-hidden="true" size={11} />
                         此后有手动编辑
                       </span>
                     ) : null}
                   </div>
-                  <div style={{ fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', paddingLeft: '21px' }}>
+                  <div className={styles.itemSummary}>
                     {item.summary}
                   </div>
                 </div>
@@ -175,24 +151,15 @@ export function AgentCheckpointDialog(props: AgentCheckpointDialogProps) {
             </div>
 
             {requiresOverwriteCheck ? (
-              <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                padding: '10px 12px',
-                borderRadius: '6px',
-                background: 'rgba(245, 158, 11, 0.08)',
-                border: '1px solid rgba(245, 158, 11, 0.25)',
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-primary)' }}>
-                  <AlertTriangle aria-hidden="true" size={14} style={{ color: 'var(--loom-color-warning, #b45309)', flexShrink: 0 }} />
+              <div className={styles.overwriteNotice}>
+                <div className={styles.overwriteHeader}>
+                  <AlertTriangle aria-hidden="true" size={14} className={styles.overwriteIcon} />
                   <span>检测到以上标记资产在本轮 Agent 运行后被手动编辑过，直接还原将会覆盖你的后续修改。</span>
                 </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--loom-font-size-xs)', color: 'var(--loom-color-text-secondary)', cursor: 'pointer' }}>
-                  <input
+                <label className={styles.overwriteLabel}>
+                  <Checkbox
                     checked={forceOverwrite}
                     disabled={restoring}
-                    type="checkbox"
                     onChange={event => setForceOverwrite(event.target.checked)}
                   />
                   <span>确认覆盖此后的手动修改并强制还原</span>

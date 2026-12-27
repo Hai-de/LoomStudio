@@ -75,8 +75,11 @@ export function HelpPopover(props: HelpPopoverProps) {
   const [hovered, setHovered] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number; placedSide: HelpPopoverSide } | null>(null)
+  const [closing, setClosing] = useState(false)
+  const exitTimerRef = useRef<number | null>(null)
 
   const open = pinned || hovered
+  const visible = open || closing
 
   const clearTimers = useCallback(() => {
     if (openTimerRef.current !== null) {
@@ -89,7 +92,44 @@ export function HelpPopover(props: HelpPopoverProps) {
     }
   }, [])
 
-  useEffect(() => clearTimers, [clearTimers])
+  useEffect(() => {
+    return () => {
+      clearTimers()
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current)
+        exitTimerRef.current = null
+      }
+    }
+  }, [clearTimers])
+
+  useEffect(() => {
+    if (open) {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current)
+        exitTimerRef.current = null
+      }
+      setClosing(false)
+      return
+    }
+    if (!position) return
+    const rootEl = document.documentElement
+    const reduced = rootEl.dataset.loomMotion === 'reduce' || (
+      rootEl.dataset.loomMotion !== 'full'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+    if (reduced) {
+      setPosition(null)
+      setClosing(false)
+      return
+    }
+    setClosing(true)
+    exitTimerRef.current = window.setTimeout(() => {
+      exitTimerRef.current = null
+      setClosing(false)
+      setPosition(null)
+    }, 180)
+  }, [open])
 
   const closeAll = useCallback(() => {
     clearTimers()
@@ -173,7 +213,6 @@ export function HelpPopover(props: HelpPopoverProps) {
 
   useLayoutEffect(() => {
     if (!open) {
-      setPosition(null)
       return
     }
     updatePosition()
@@ -246,7 +285,7 @@ export function HelpPopover(props: HelpPopoverProps) {
         {trigger ?? <CircleHelp aria-hidden="true" className={styles.triggerIcon} />}
       </button>
 
-      {open && portalContainer
+      {visible && portalContainer
         ? createPortal(
             <div
               ref={contentRef}
@@ -254,6 +293,7 @@ export function HelpPopover(props: HelpPopoverProps) {
               role="dialog"
               aria-label={label}
               data-loom-component="help-popover"
+              data-closing={closing || undefined}
               data-side={position?.placedSide ?? side}
               className={[styles.popover, contentClassName].filter(Boolean).join(' ')}
               style={popoverStyle}

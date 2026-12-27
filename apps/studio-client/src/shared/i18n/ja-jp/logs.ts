@@ -33,7 +33,7 @@ export const messages = {
   'logs.reportPreview': '診断情報のプレビュー',
   'logs.context': '直近のエラーコンテキスト',
   'logs.filtered': '現在のフィルター結果',
-  'logs.reportPrivacy': '共有前に内容を確認してください。拡張機能や過去のログに個人情報が含まれる場合があります。このプレビューが AI に自動送信されることはありません。',
+  'logs.reportPrivacy': '共有前に内容を確認してください。拡張機能や古いログに個人情報が含まれる場合があります。',
   'logs.sourceGap': 'ソース記録が不完全です：{{detail}}',
   'logs.searchedRange': '{{since}} ～ {{until}} · {{count}} 件スキャン済み',
   'logs.historyIssue': '履歴ギャップ：{{reason}} · {{count}}',

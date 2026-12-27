@@ -50,7 +50,7 @@ export const messages = {
   'swipe.sessionChanged': "原主写作对话或生成上下文已不可用。将使用当前主写作对话重新生成，不保留原生成上下文。",
   'swipe.noPrimary': "请先设置主写作对话",
   "startupError.title": "暂时无法连接到工作室",
-  "startupError.description": "未能建立启动所需的连接。请确认 Loom 服务已经启动，并检查网络连接，然后重新尝试。",
+  "startupError.description": "连不上本地服务，请确认 Loom 已启动后再试。",
   "startupError.retry": "重新连接",
   "pageError.title": "无法打开这个页面",
 
@@ -81,7 +81,7 @@ export const messages = {
   'selection.copyFailed': '复制失败',
   'selection.quote': '引用到输入框',
 
-  'navigation.targetUnavailable': '无法打开指定的 Timeline 或 Branch。原引用已保留，请检查目标是否存在。',
+  'navigation.targetUnavailable': '无法打开指定的时间线或分支，请检查目标是否存在。',
   'navigation.returnToWorkspace': '返回工作区',
   'navigation.copyResourceLink': '复制资源链接',
   'navigation.copyFailed': '无法写入剪贴板。',

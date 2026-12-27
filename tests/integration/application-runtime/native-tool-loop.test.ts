@@ -673,7 +673,7 @@ describe('Native Function Tool Loop', () => {
           expectedRevisionId: initialRevisionId,
           operations: [{ op: 'increment', path: '/characters/alice/gold', by: -3 }],
         })
-        if (requests.length === 3) return toolCall('read-updated', 'read_state', { target, paths: ['/characters/alice/gold'] })
+        if (requests.length === 3) return toolCall('read-updated', 'read_state', { target, properties: ['/characters/alice/gold'] })
         return {
           provider: 'test', model: 'test-model', text: 'Gold is now 7.', finishReason: 'stop',
           message: { role: 'assistant', content: 'Gold is now 7.' },

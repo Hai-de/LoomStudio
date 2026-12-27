@@ -57,7 +57,7 @@ describe('Preset text use immediate save', () => {
     for (const effect of hooks.effects.splice(0)) effect()
     await vi.waitFor(() => expect(render().some(element => element.props['aria-label'] === '启用规则：当前规则')).toBe(true))
     expect(render().some(element => element.props['aria-label'] === '启用规则：其他角色规则')).toBe(false)
-    const directory = render().find(element => element.props.ariaLabel === '正则与提取器来源目录')!
+    const directory = render().find(element => element.props.ariaLabel === '正则来源目录')!
     expect((directory.props.nodes as FileTreeNode[]).find(node => node.label === '角色')?.children?.[0]?.label).toBe('当前角色')
     const remove = render().find(element => element.props['aria-label'] === '移除不可用引用：原资源已删除或不可用')!
     ;(remove.props.onClick as () => void)()
@@ -90,17 +90,17 @@ describe('Preset text use immediate save', () => {
       ;(tabs.props.onChange as (id: string) => void)(id)
       expect(render().filter(element => element.props.role === 'tabpanel' && !element.props.hidden)
         .map(element => element.props['aria-label'])).toEqual([
-          id === 'lore' ? 'Lore' : id === 'text' ? '正则 / 提取器' : '工具',
+          id === 'lore' ? 'Lore' : id === 'text' ? '正则' : '工具',
         ])
     }
     await vi.waitFor(() => expect(control('启用规则：Public')).toBeDefined())
-    const directory = () => render().find(element => element.props.ariaLabel === '正则与提取器来源目录')!
+    const directory = () => render().find(element => element.props.ariaLabel === '正则来源目录')!
     expect((directory().props.nodes as FileTreeNode[]).map(node => node.label)).toEqual(['扩展', '个人'])
     const ruleNode = (directory().props.nodes as FileTreeNode[]).find(node => node.label === '个人')!.children![0]!
     ;(directory().props.onSelect as (node: FileTreeNode) => void)(ruleNode)
     expect(onOpen).toHaveBeenCalledWith('rule', 'public-rule')
     expect(render().some(element => element.props['aria-label'] === '编辑规则：Public')).toBe(false)
-    const search = render().find(element => element.props['aria-label'] === '搜索正则与提取器')!
+    const search = render().find(element => element.props['aria-label'] === '搜索正则')!
     ;(search.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'example.memory' } })
     expect((directory().props.nodes as FileTreeNode[]).map(node => node.label)).toEqual(['扩展'])
     ;(search.props.onClear as () => void)()

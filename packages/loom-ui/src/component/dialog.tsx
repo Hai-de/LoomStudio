@@ -43,13 +43,44 @@ export function Dialog(props: DialogProps) {
   const descriptionId = useId()
   const dismissible = props.dismissible ?? true
   const backdropPress = useRef(false)
+  const [exiting, setExiting] = useState(false)
+  const prevOpenRef = useRef(props.open)
   const openRef = useRef(props.open)
   openRef.current = props.open
+  // Freeze rendered content during the exit animation so route/tab resets don't flash before dialog.close().
+  const frozenContentRef = useRef({
+    actions: props.actions,
+    children: props.children,
+    description: props.description,
+    headerActions: props.headerActions,
+    title: props.title,
+    titleIcon: props.titleIcon,
+  })
+  if (props.open) {
+    frozenContentRef.current = {
+      actions: props.actions,
+      children: props.children,
+      description: props.description,
+      headerActions: props.headerActions,
+      title: props.title,
+      titleIcon: props.titleIcon,
+    }
+  }
+  const justClosed = !props.open && prevOpenRef.current && Boolean(dialogRef.current?.open)
+  prevOpenRef.current = props.open
+  const content = !props.open && (exiting || justClosed) ? frozenContentRef.current : props
   const releaseFrame = useRef<number | undefined>(undefined)
+  const closeTimerRef = useRef<number | undefined>(undefined)
   const sheetDrag = useRef<{ id: number; y: number; initial: number; position: number; lastY: number; time: number; velocity: number; opening?: boolean } | undefined>(undefined)
   const suppressOpenClickUntil = useRef(0)
   const sheetAnimation = useRef<Animation | undefined>(undefined)
   const sheet = props.layout !== 'media' && props.role !== 'alertdialog'
+  const isReducedMotion = () => {
+    const mode = document.documentElement.dataset.loomMotion
+    if (mode === 'reduce') return true
+    if (mode === 'full') return false
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  }
   const settleSheet = (target: number, done?: () => void) => {
     const dialog = dialogRef.current
     if (!dialog) return
@@ -134,24 +165,62 @@ export function Dialog(props: DialogProps) {
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
-    if (props.open && !dialog.open) {
-      delete dialog.dataset.sheetDragging
-      dialog.style.removeProperty('--loom-sheet-offset')
-      dialog.showModal()
-    } else if (!props.open && dialog.open) {
+    if (closeTimerRef.current !== undefined) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = undefined
+    }
+    if (props.open) {
+      setExiting(false)
+      delete dialog.dataset.closing
+      if (!dialog.open) {
+        delete dialog.dataset.sheetDragging
+        dialog.style.removeProperty('--loom-sheet-offset')
+        dialog.showModal()
+      }
+      return
+    }
+    if (dialog.open) {
       // History navigation can close a workbench while a nested confirmation is open.
       for (const child of [...dialog.querySelectorAll<HTMLDialogElement>('dialog[open]')].reverse()) child.close()
-      if (sheet && window.innerWidth <= 768 && document.documentElement.dataset.loomMotion !== 'reduce' && (document.documentElement.dataset.loomMotion === 'full' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-        settleSheet(dialog.clientHeight, () => { dialog.close(); dialog.style.removeProperty('--loom-sheet-offset') })
+      if (sheet && window.innerWidth <= 768 && !isReducedMotion()) {
+        setExiting(true)
+        settleSheet(dialog.clientHeight, () => {
+          dialog.close()
+          dialog.style.removeProperty('--loom-sheet-offset')
+          setExiting(false)
+        })
         return () => { sheetAnimation.current?.cancel() }
       }
+      if (!isReducedMotion()) {
+        setExiting(true)
+        dialog.dataset.closing = 'true'
+        closeTimerRef.current = window.setTimeout(() => {
+          closeTimerRef.current = undefined
+          delete dialog.dataset.closing
+          if (dialog.open && !openRef.current) {
+            dialog.close()
+            dialog.style.removeProperty('--loom-sheet-offset')
+          }
+          setExiting(false)
+        }, 380)
+        return () => {
+          if (closeTimerRef.current !== undefined) {
+            window.clearTimeout(closeTimerRef.current)
+            closeTimerRef.current = undefined
+          }
+          delete dialog.dataset.closing
+        }
+      }
+      delete dialog.dataset.closing
       dialog.close()
       dialog.style.removeProperty('--loom-sheet-offset')
+      setExiting(false)
     }
   }, [props.open, props.layout, sheet])
 
   useEffect(() => () => {
     if (releaseFrame.current !== undefined) cancelAnimationFrame(releaseFrame.current)
+    if (closeTimerRef.current !== undefined) window.clearTimeout(closeTimerRef.current)
     sheetAnimation.current?.cancel()
     if (dialogRef.current?.open) dialogRef.current.close()
   }, [])
@@ -162,7 +231,7 @@ export function Dialog(props: DialogProps) {
         onClick={() => { if (!sheetDrag.current && Date.now() >= suppressOpenClickUntil.current) props.onOpen?.() }}
         onPointerDown={event => beginSheet(event, true)} onPointerMove={moveSheet} onPointerUp={endSheet}
         onPointerCancel={resetSheet} onLostPointerCapture={() => { if (sheetDrag.current) resetSheet() }} /> : null}
-      <dialog ref={setDialogRef} id={props.id} aria-describedby={props.description ? descriptionId : undefined} aria-labelledby={titleId} className={props.className} data-mobile-sheet={sheet ? 'true' : undefined} data-layout={props.layout ?? 'default'} data-loom-ui-dialog="" role={props.role ?? 'dialog'} onCancel={event => { event.stopPropagation(); event.preventDefault(); if (dismissible) props.onClose() }} onClose={event => { event.stopPropagation(); if (event.target === event.currentTarget && props.open) props.onClose() }} onPointerDown={event => {
+      <dialog ref={setDialogRef} id={props.id} aria-describedby={content.description ? descriptionId : undefined} aria-labelledby={titleId} className={props.className} data-mobile-sheet={sheet ? 'true' : undefined} data-layout={props.layout ?? 'default'} data-loom-ui-dialog="" role={props.role ?? 'dialog'} onCancel={event => { event.stopPropagation(); event.preventDefault(); if (dismissible) props.onClose() }} onClose={event => { event.stopPropagation(); if (event.target === event.currentTarget && props.open) props.onClose() }} onPointerDown={event => {
       backdropPress.current = event.button === 0 && event.target === event.currentTarget
         && isDialogBackdropPoint(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY)
     }} onPointerCancel={() => { backdropPress.current = false }} onClick={event => {
@@ -179,19 +248,19 @@ export function Dialog(props: DialogProps) {
             onPointerCancel={resetSheet} onLostPointerCapture={() => { if (sheetDrag.current) resetSheet() }} /> : null}
 
           <div data-loom-ui-dialog-title-row="">
-            <h2 id={titleId}>{props.titleIcon ? <span data-loom-ui-dialog-title-icon="" aria-hidden="true">{props.titleIcon}</span> : null}{props.title}</h2>
+            <h2 id={titleId}>{content.titleIcon ? <span data-loom-ui-dialog-title-icon="" aria-hidden="true">{content.titleIcon}</span> : null}{content.title}</h2>
             <div data-loom-ui-dialog-header-actions="">
-              {props.headerActions}
+              {content.headerActions}
               {props.showCloseButton !== false ? <IconButton disabled={!dismissible}
                 aria-label={props.closeLabel ?? '关闭'} onClick={props.onClose}>
                 <X size={18} aria-hidden="true" />
               </IconButton> : null}
             </div>
           </div>
-          {props.description ? <p id={descriptionId}>{props.description}</p> : null}
+          {content.description ? <p id={descriptionId}>{content.description}</p> : null}
         </header>
-        {props.children ? <div data-loom-mobile-tab-scope="" data-loom-ui-dialog-body="">{props.children}</div> : null}
-        {props.actions ? <footer data-loom-ui-dialog-actions="">{props.actions}</footer> : null}
+        {content.children ? <div data-loom-mobile-tab-scope="" data-loom-ui-dialog-body="">{content.children}</div> : null}
+        {content.actions ? <footer data-loom-ui-dialog-actions="">{content.actions}</footer> : null}
       </div>
       </DialogPortalContext.Provider>
     </dialog>

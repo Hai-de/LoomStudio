@@ -16,7 +16,7 @@ describe('Agent preset resource', () => {
       const runtime = createApplicationRuntime({
         dataEngine: engine, documents: createSqliteDocumentStore({ engine }), promptResources,
         agentTools: createAgentToolRegistry([{
-          id: 'test/read', owner: { namespace: 'test' }, name: 'read',
+          id: 'official/test_read', owner: { namespace: 'official' }, name: 'test_read',
           description: 'Read', input: { kind: 'structured', schema: { type: 'object', properties: {} } },
         }]),
       })
@@ -61,7 +61,7 @@ describe('Agent preset resource', () => {
       const runtime = createApplicationRuntime({
         dataEngine: engine, documents, promptResources,
         agentTools: createAgentToolRegistry([{
-          id: 'test/read', owner: { namespace: 'test' }, name: 'read',
+          id: 'official/test_read', owner: { namespace: 'official' }, name: 'test_read',
           description: 'Read', input: { kind: 'structured', schema: { type: 'object', properties: {} } },
         }]),
       })

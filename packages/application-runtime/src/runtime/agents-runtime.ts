@@ -1,4 +1,4 @@
-import { sameChatAttachments } from '@loom-studio/shared'
+import { extractReferencedMacroNames, isRecord as isRecordObject, sameChatAttachments } from '@loom-studio/shared'
 import { branchTranscriptEntries, pendingInterjections, withInterjectionLock } from '../agents/interjections.js'
 import { validateMessageAttachments, mountMessageAttachments } from '../agents/message-attachments.js'
 import { observationOrigin } from '../observability/origin.js'
@@ -42,7 +42,7 @@ import { isPromptActivation, type ActivationFacts } from '../prompt/prompt-activ
 import { readTimelineRuntimeContext } from '../narrative/timeline-runtime-context.js'
 import { createNarrativeSampler } from '../narrative/sampling.js'
 import { readNarrativeContext } from '../narrative/context-provider.js'
-import { readTimelinePresetConfig } from '../prompt/timeline-preset-config.js'
+import { readEffectiveTimelineMacroSelections } from '../prompt/timeline-preset-config.js'
 import { isRecord, normalizeMacroSelections } from '@loom-studio/shared'
 import { resolveEffectiveTextPipeline } from './transforms-runtime.js'
 import { isExtensionResourceAvailable, readAvailableExtensionInstallations } from './extension-resource-access.js'
@@ -99,6 +99,7 @@ import {
 import { readAgentTurnVariables } from '../prompt/agent-turn-variables.js'
 import { getAgentSessionExecutions, isAgentSessionExecuting } from '../agents/session-execution.js'
 import { listAgentToolEntries, refreshAgentToolRegistry, toAgentToolContent, toAgentToolEntry } from '../agents/tool-catalog.js'
+import { readTimelineExtensionParticipation } from '../extensions/timeline-participation.js'
 import { hasPlayerProfile } from '../profiles/player-state.js'
 import {
   assertNarrativeExecutionSource,
@@ -316,7 +317,7 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
         if (!plan) return summaries.status(session.id)
         const snapshot = await prepareAgentTurn(ctx, { agentSessionId: session.id, input: summaryInstruction(plan), narrativeTarget: target },
           'runtime', request, undefined, plan.boundary.narrative)
-        await summaries.start(plan, { messages: snapshot.agentStepMessages, model: snapshot.model, entries: snapshot.agentPage.entries, entryCount: snapshot.session.entryCount }, request)
+        await summaries.start(plan, { messages: snapshot.agentStepMessages, model: snapshot.model!, entries: snapshot.agentPage.entries, entryCount: snapshot.session.entryCount }, request)
         return await summaries.adopt(session.id, request)
       } finally { executing.delete(input.agentSessionId); manualSummaryExecutions.delete(input.agentSessionId); settled.resolve() }
     },
@@ -343,7 +344,7 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
       }, async dataTx => {
         const resources = ctx.promptResources.transaction(dataTx)
         const resource = resources.createResource(toStoredResourceInput({ content }))
-        for (const [orderIndex, definition] of ctx.agentTools.list().entries()) {
+        for (const [orderIndex, definition] of ctx.agentTools.list().filter(tool => tool.id.startsWith('official/')).entries()) {
           resources.addPresetToolMount({
             presetResourceId: resource.id,
             toolId: definition.id,
@@ -538,6 +539,24 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
         },
       )
       const result = { ...committed.value, commit: committed.commit }
+      ctx.runtimeLogger?.child('memory').info('Session memory handoff committed', {
+        event: 'memory.handoff.committed',
+        correlationId: requestContext?.correlationId,
+        callId: requestContext?.callId,
+        parentCallId: requestContext?.parentCallId,
+        data: {
+          segmentBoundary: true,
+          sessionId: session.id,
+          summaryEntryId: result.entries[0]!.id,
+          sourceThroughSequence: boundary.sourceThroughSequence,
+          retiredThroughSequence: boundary.retiredThroughSequence,
+          ...(boundary.narrative ? {
+            timelineId: boundary.narrative.timelineId,
+            branchId: boundary.narrative.branchId,
+            nodeId: boundary.narrative.nodeId,
+          } : {}),
+        },
+      })
       let memoryNotification: CompleteAgentSessionHandoffResult['memoryNotification'] = { status: 'not-configured' }
       if (page) {
         try {
@@ -595,6 +614,7 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
     previewAgentTurn: async (input: PreviewAgentTurnInput, requestContext?: RuntimeRequestContext): Promise<PreviewAgentTurnResult> => {
       const prepared = await prepareAgentTurn(ctx, input, 'preview', requestContext)
       return {
+        buildId: prepared.buildId,
         runId: prepared.runId,
         tokenEstimate: estimateRequestTokens({
           messages: prepared.agentStepMessages,
@@ -613,6 +633,12 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
           model: prepared.model,
         }),
         macroInspection: prepared.macroInspection,
+        ...(input.includeDebugTrace ? { debugObservation: prepared.debugObservation } : {}),
+        effectivePreset: {
+          id: prepared.preset.id,
+          label: prepared.preset.rootNode.label,
+          ...(prepared.model ? { model: prepared.model } : {}),
+        },
       }
     },
 
@@ -708,7 +734,7 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
                   ...(page ? { narrativeTarget: { timelineId: page.timeline.id, branchId: page.branch.id } } : {}),
                   macroSelections: input.macroSelections,
                 }, 'runtime', requestContext, undefined, plan.boundary.narrative)
-                const preparation = summaries.start(plan, { model: snapshot.model, messages: snapshot.agentStepMessages,
+                const preparation = summaries.start(plan, { model: snapshot.model!, messages: snapshot.agentStepMessages,
                   entries: snapshot.agentPage.entries, entryCount: snapshot.session.entryCount }, requestContext)
                 if (plan.policy.asynchronous && inputNode) void preparation
                 else {
@@ -722,8 +748,8 @@ export function createAgentsRuntimeMethods(ctx: AgentsRuntimeContext) {
           if (input.contextMode === 'isolated' && input.narrativeTarget) throw new Error('Isolated Agent turns cannot target Narrative')
           swipeExecution = await beginNarrativeSwipeRun(ctx, input, runId, requestContext, discussionRetry)
           const prepared = await prepareAgentTurn(ctx, input, 'runtime', requestContext, runId)
+          const model = prepared.model!
           const {
-            model,
             narrativePage,
             prompt,
             agentStepMessages,
@@ -1059,6 +1085,11 @@ async function prepareAgentTurn(
     narrativeTarget?: InvokeAgentTurnInput['narrativeTarget']
     macroSelections?: import('@loom-studio/shared').MacroSelectionMap
     promptAddition?: InvokeAgentTurnInput['promptAddition']
+    allowEmptyInput?: boolean
+    presetIdOverride?: string
+    statePatch?: Record<string, import('@loom-studio/shared').JsonValue>
+    includeDebugTrace?: boolean
+    persistObservation?: boolean
   },
   mode: 'preview' | 'runtime',
   requestContext?: RuntimeRequestContext,
@@ -1069,12 +1100,15 @@ async function prepareAgentTurn(
   const runId = invocationRunId ?? requestContext?.agentRun?.runId ?? ctx.createId('run')
   const observation: ObservationBuild = {}
   const startedAt = performance.now()
-  ctx.observations.capture(() => ctx.observations.write({
-    id: buildId, kind: 'build', ...(invocationRunId ? { parentId: invocationRunId } : {}),
-    title: mode === 'preview' ? 'Prompt Preview' : 'Prompt Build', status: 'running',
-    agentSessionId: input.agentSessionId, timelineId: input.narrativeTarget?.timelineId,
-    origin: observationOrigin(requestContext),
-  }))
+  const shouldPersistObservation = !(mode === 'preview' && input.persistObservation === false)
+  if (shouldPersistObservation) {
+    ctx.observations.capture(() => ctx.observations.write({
+      id: buildId, kind: 'build', ...(invocationRunId ? { parentId: invocationRunId } : {}),
+      title: mode === 'preview' ? 'Prompt Preview' : 'Prompt Build', status: 'running',
+      agentSessionId: input.agentSessionId, timelineId: input.narrativeTarget?.timelineId,
+      origin: observationOrigin(requestContext),
+    }))
+  }
   try {
     const prepared = await prepareAgentTurnContent(ctx, input, mode, requestContext, runId, summarySource, buildId, observation)
     ctx.observations.capture(() => {
@@ -1085,27 +1119,35 @@ async function prepareAgentTurn(
     })
     const { observation: _projectionObservation, ...persistedProjection } = prepared.prompt.projection
     const { observation: _traceObservation, ...persistedPromptBuildTrace } = prepared.prompt.promptBuildTrace
-    ctx.observations.capture(() => ctx.observations.patch(buildId, {
-      availability: observation.diagnostics?.some(item => item && typeof item === 'object' && 'code' in item && String(item.code).startsWith('observation.')) ? 'partial' : 'recorded',
-      agentPresetId: prepared.preset.id, title: prepared.preset.rootNode.label || 'Prompt Build', status: 'completed',
-      timelineId: prepared.narrativePage?.timeline.id ?? prepared.session.timelineId,
-      branchId: prepared.narrativePage?.branch.id, durationMs: readDurationMs(startedAt),
-      build: {
-        ...observation,
-        messages: prepared.agentStepMessages,
-        projection: persistedProjection,
-        promptBuildTrace: persistedPromptBuildTrace,
-        toolPromptBuildTrace: prepared.compiledToolSet.trace,
-        macroInspection: prepared.macroInspection,
-      },
-    }))
-    return prepared
+    const fullBuild: ObservationBuild = {
+      ...observation,
+      messages: prepared.agentStepMessages,
+      projection: persistedProjection,
+      promptBuildTrace: persistedPromptBuildTrace,
+      toolPromptBuildTrace: prepared.compiledToolSet.trace,
+      macroInspection: prepared.macroInspection,
+    }
+    if (shouldPersistObservation) {
+      ctx.observations.capture(() => ctx.observations.patch(buildId, {
+        availability: observation.diagnostics?.some(item => item && typeof item === 'object' && 'code' in item && String(item.code).startsWith('observation.')) ? 'partial' : 'recorded',
+        agentPresetId: prepared.preset.id, title: prepared.preset.rootNode.label || 'Prompt Build', status: 'completed',
+        timelineId: prepared.narrativePage?.timeline.id ?? prepared.session.timelineId,
+        branchId: prepared.narrativePage?.branch.id, durationMs: readDurationMs(startedAt),
+        build: fullBuild,
+      }))
+    }
+    return {
+      ...prepared,
+      ...(mode === 'preview' && input.includeDebugTrace ? { debugObservation: fullBuild } : {}),
+    }
   } catch (error) {
-    ctx.observations.capture(() => ctx.observations.patch(buildId, {
-      status: requestContext?.abortSignal?.aborted ? 'aborted' : 'failed',
-      durationMs: readDurationMs(startedAt), availability: 'partial',
-      diagnostic: error instanceof Error ? error.message : String(error), build: observation,
-    }))
+    if (shouldPersistObservation) {
+      ctx.observations.capture(() => ctx.observations.patch(buildId, {
+        status: requestContext?.abortSignal?.aborted ? 'aborted' : 'failed',
+        durationMs: readDurationMs(startedAt), availability: 'partial',
+        diagnostic: error instanceof Error ? error.message : String(error), build: observation,
+      }))
+    }
     throw error
   }
 }
@@ -1123,6 +1165,11 @@ async function prepareAgentTurnContent(
     narrativeTarget?: InvokeAgentTurnInput['narrativeTarget']
     macroSelections?: import('@loom-studio/shared').MacroSelectionMap
     promptAddition?: InvokeAgentTurnInput['promptAddition']
+    allowEmptyInput?: boolean
+    presetIdOverride?: string
+    statePatch?: Record<string, import('@loom-studio/shared').JsonValue>
+    includeDebugTrace?: boolean
+    persistObservation?: boolean
   },
   mode: 'preview' | 'runtime',
   requestContext: RuntimeRequestContext | undefined,
@@ -1194,7 +1241,8 @@ async function prepareAgentTurnContent(
   const userInput = inputPage ? inputPage.nodes[0]!.body.raw : input.input
   const savedInputEntry = inputPage?.nodes[0]?.entryId ? await requireAgents(ctx).getEntry(inputPage.nodes[0].entryId!) : undefined
   const attachments = await validateMessageAttachments(ctx.mediaAssets, inputPage?.nodes[0]?.attachments ?? (savedInputEntry?.entry.kind === 'message' ? savedInputEntry.entry.attachments : input.attachments))
-  if (userInput.trim().length === 0 && !attachments.length && !requestContext?.agentRun?.continuation) throw new Error('Agent turn input cannot be empty')
+  const allowEmpty = mode === 'preview' && Boolean(input.allowEmptyInput)
+  if (!allowEmpty && userInput.trim().length === 0 && !attachments.length && !requestContext?.agentRun?.continuation) throw new Error('Agent turn input cannot be empty')
   const narrativeContext = narrativePage
     ? await ctx.narrativeContext.resolve({
       timelineId: narrativePage.timeline.id, branchId: narrativePage.branch.id,
@@ -1227,7 +1275,10 @@ async function prepareAgentTurnContent(
   }
   const agentPage = isolated ? await readSessionHistory(requireAgents(ctx), session.id)
     : await readActiveSessionHistory(ctx, session, narrativePage)
-  const preset = await readPresetResource(ctx.promptResources, requireSessionPreset(session))
+  const effectivePresetId = mode === 'preview' && input.presetIdOverride
+    ? input.presetIdOverride
+    : requireSessionPreset(session)
+  const preset = await readPresetResource(ctx.promptResources, effectivePresetId)
   let promptEntries = (preset.historyPolicy ?? 'persistent') === 'persistent' ? agentPage.entries : []
   if (session.kind === 'timeline' && narrativePage && narratives) {
     // Plot and work summaries retire different sources. Recover every story message
@@ -1303,11 +1354,44 @@ async function prepareAgentTurnContent(
   }
   // Resume keeps accepted messages and tool outcomes, but uses the current model binding.
   const model = preset.model ?? await resolveDefaultProviderModel(ctx.documents)
-  if (!model) throw new Error(`Agent Preset has no model binding: ${preset.id}`)
-  if (requestContext?.agentRun?.continuation?.recovery) await assertProviderModelExists(ctx.documents, model)
+  if (!model && mode !== 'preview') throw new Error(`Agent Preset has no model binding: ${preset.id}`)
+  if (model && requestContext?.agentRun?.continuation?.recovery) await assertProviderModelExists(ctx.documents, model)
   let toolMounts = await ctx.promptResources.listPresetToolMounts({ presetResourceId: preset.id })
   if (session.kind === 'timeline') {
     toolMounts = toolMounts.filter(mount => mount.toolId !== 'official/append_narrative')
+  }
+  const activeTimelineId = (boundTimeline ?? narrativePage?.timeline)?.id
+  if (activeTimelineId && availableInstallations.size > 0) {
+    const participation = await readTimelineExtensionParticipation(ctx.documents, activeTimelineId)
+    const adoptedInstallationIds = new Set(
+      participation.entries.filter(entry => entry.enabled !== false).map(entry => entry.installationId),
+    )
+    if (adoptedInstallationIds.size > 0) {
+      const mountedToolIds = new Set(toolMounts.map(mount => mount.toolId))
+      const registeredTools = await listAgentToolEntries(ctx)
+      let nextOrderIndex = toolMounts.reduce((max, mount) => Math.max(max, mount.orderIndex), -1) + 1
+      for (const tool of registeredTools) {
+        if (mountedToolIds.has(tool.id)) continue
+        if (tool.origin?.kind !== 'extension-package' || !tool.origin.installationId || !adoptedInstallationIds.has(tool.origin.installationId)) continue
+        if (!isExtensionResourceAvailable(tool.origin, availableInstallations)) continue
+        toolMounts = [
+          ...toolMounts,
+          {
+            id: `adopted-tool:${tool.id}`,
+            presetResourceId: preset.id,
+            toolId: tool.id,
+            orderIndex: nextOrderIndex++,
+            defaultEnabled: true,
+            ...(tool.prompt?.activation ? { activation: structuredClone(tool.prompt.activation) } : {}),
+            ...(tool.prompt?.provider ? { provider: { ...tool.prompt.provider } } : {}),
+            ...(tool.input.kind !== 'structured' && tool.prompt?.content ? { content: { ...tool.prompt.content } } : {}),
+            origin: {},
+            createdAt: tool.createdAt,
+          },
+        ]
+        mountedToolIds.add(tool.id)
+      }
+    }
   }
   const startedAt = performance.now()
   const references = {
@@ -1339,6 +1423,13 @@ async function prepareAgentTurnContent(
     if (!revision || revision.scopeId !== timelineState.scopeId) throw new Error('Summary State source is unavailable')
     timelineState = { ...timelineState, revisionId: revision.id, value: structuredClone(revision.snapshot), createdAt: revision.createdAt }
   }
+  const hasStatePatch = mode === 'preview' && Boolean(input.statePatch && Object.keys(input.statePatch).length > 0)
+  if (hasStatePatch && input.statePatch && timelineState) {
+    timelineState = { ...timelineState, value: applyDotPathPatch(timelineState.value, input.statePatch) }
+  }
+  const effectiveActivationFacts: ActivationFacts | undefined = hasStatePatch && input.statePatch
+    ? applyDotPathPatch(structuredClone(input.activationFacts ?? {}), input.statePatch)
+    : input.activationFacts
   const timelineRuntimeContext = narrativePage
     ? await readTimelineRuntimeContext(ctx, narrativePage.timeline.id)
     : undefined
@@ -1354,7 +1445,16 @@ async function prepareAgentTurnContent(
   )
   const macroSelections = input.macroSelections !== undefined
     ? normalizeMacroSelections(input.macroSelections)
-    : narrativePage ? (await readTimelinePresetConfig(ctx.documents, narrativePage.timeline.id, preset.id)).macroSelections : undefined
+    : narrativePage ? await readEffectiveTimelineMacroSelections(ctx.documents, narrativePage.timeline.id, preset.id) : undefined
+  const referencedNames = ctx.macroProviders.hasProviders()
+    ? await collectReferencedTurnMacros(ctx, {
+        preset,
+        card,
+        toolMounts,
+        promptAddition: input.promptAddition,
+        availableInstallations,
+      })
+    : undefined
   const macroInspection = await inspectPreparedMacros({
     ...(narrativePage ? { timelineTarget: { timelineId: narrativePage.timeline.id, branchId: narrativePage.branch.id } } : {}),
     ctx,
@@ -1368,7 +1468,10 @@ async function prepareAgentTurnContent(
     presetMacros: preset.macros,
     cardMacroOptions: card?.macroOptions,
     presetMacroOptions: preset.macroOptions,
+    cardMacroDefaultLabels: card?.macroDefaultLabels,
+    presetMacroDefaultLabels: preset.macroDefaultLabels,
     macroSelections,
+    ...(referencedNames ? { referencedNames } : {}),
   })
   if (mode === 'runtime') {
     const unavailable = macroInspection.entries.find(entry =>
@@ -1376,6 +1479,9 @@ async function prepareAgentTurnContent(
     if (unavailable) throw new Error(`Selected macro is unavailable: ${unavailable.name}`)
   }
   const inspectedVariables = variableContextFromInspection(macroInspection)
+  if (mode === 'preview' && input.includeDebugTrace) {
+    inspectedVariables.collectSpans = true
+  }
   ctx.logger?.info(`${mode} prompt build started`, {
     event: 'prompt.build.started',
     data: { ...references, outcome: 'running' },
@@ -1403,9 +1509,16 @@ async function prepareAgentTurnContent(
       toolMounts,
       variables: inspectedVariables,
       currentInput: userInput,
-      activationFacts: input.activationFacts,
+      activationFacts: effectiveActivationFacts,
+      allowMissingHandlers: mode === 'preview',
     })
-    const runtimeInputs = createContentToolPromptRuntimeInputs(compiledToolSet)
+    const runtimeInputs = createContentToolPromptRuntimeInputs(compiledToolSet, {
+      codeActCapabilities: {
+        hasNarrative: Boolean(narrativePage),
+        hasWorkspace: Boolean(narrativePage),
+        hasState: !isolated,
+      },
+    })
     if (session.kind === 'timeline' && !narrativeInput) {
       const id = 'runtime.timeline.output-contract'
       runtimeInputs.sourceNodes.push({ id, sourceId: session.id, parentId: null,
@@ -1415,6 +1528,28 @@ async function prepareAgentTurnContent(
         capabilities: { targetAnchorId: '@tools.dynamic', localDepth: 0, roleHint: 'system' },
       })
     }
+    const contextResourceIds = preset.useCardLore === false ? [] : card?.promptResourceIds ?? []
+    const existingLoreIds = new Set<string>([
+      ...contextResourceIds,
+      ...(input.promptAddition?.loreResourceIds ?? []),
+    ])
+    const toolLoreResourceIds: string[] = []
+    for (const tool of compiledToolSet.tools) {
+      for (const ref of tool.definition.prompt?.loreRefs ?? []) {
+        if (!ref.resourceId || existingLoreIds.has(ref.resourceId)) continue
+        const loreResource = await ctx.promptResources.getResource(ref.resourceId)
+        if (!loreResource || loreResource.tombstoned || loreResource.resourceKind !== 'lore') continue
+        if (!isExtensionResourceAvailable(loreResource.metadata.origin, availableInstallations)) continue
+        existingLoreIds.add(ref.resourceId)
+        toolLoreResourceIds.push(ref.resourceId)
+      }
+    }
+    const effectivePromptAddition = toolLoreResourceIds.length > 0
+      ? {
+          ...input.promptAddition,
+          loreResourceIds: [...(input.promptAddition?.loreResourceIds ?? []), ...toolLoreResourceIds],
+        }
+      : input.promptAddition
     const workspace = narrativePage ? await ctx.workspaces.get(narrativePage.branch.workspaceHeadRevisionId) : undefined
     const sharedMemory = workspace?.entries.find(entry => !entry.parentId && entry.name === 'MEMORY.md')
     prompt = await composeAgentTurnPrompt({
@@ -1422,11 +1557,12 @@ async function prepareAgentTurnContent(
       ...(summaryThroughNodeId === undefined && sharedMemory?.kind === 'file' && 'text' in sharedMemory.content
         ? { workspaceMemory: sharedMemory.content.text } : {}),
       availableExtensionInstallations: availableInstallations,
-      activationFacts: input.activationFacts,
+      activationFacts: effectiveActivationFacts,
       variables: inspectedVariables,
+      ...(mode === 'preview' && input.includeDebugTrace ? { includeDebugTrace: true } : {}),
       agentMessages: promptEntries,
       promptResources: ctx.promptResources,
-      contextResourceIds: preset.useCardLore === false ? [] : card?.promptResourceIds ?? [],
+      contextResourceIds,
       narrative: narrativePage ? {
         nodes: narrativeNodes,
         unified: session.kind === 'timeline',
@@ -1445,7 +1581,7 @@ async function prepareAgentTurnContent(
         narrative: narrativeTextPipeline?.rules ?? [],
       },
       externalRuntime: runtimeInputs,
-      promptAddition: input.promptAddition,
+      promptAddition: effectivePromptAddition,
       processing: {
         registry: ctx.promptProcessors,
         context: {
@@ -1464,6 +1600,13 @@ async function prepareAgentTurnContent(
       resumeProcessingSnapshot: requestContext?.agentRun?.continuation?.recovery?.processedPrompt,
     })
     prompt.promptBuildTrace.diagnostics.push(...(compiledToolSet.trace.diagnostics ?? []))
+    if (!model) {
+      prompt.promptBuildTrace.diagnostics.push({
+        severity: 'warning',
+        code: 'preset.model_unbound',
+        message: `当前预设未绑定模型（${preset.rootNode.label || preset.id}），已跳过厂商载荷预览。`,
+      })
+    }
     for (const diagnostic of [...sessionTextPipeline.diagnostics, ...(narrativeTextPipeline?.diagnostics ?? [])]) {
       prompt.promptBuildTrace.diagnostics.push({
         severity: 'warning',
@@ -1552,6 +1695,81 @@ async function prepareAgentTurnContent(
   return prepared
 }
 
+async function collectReferencedTurnMacros(
+  ctx: Pick<AgentsRuntimeContext, 'promptResources' | 'agentTools'>,
+  input: {
+    preset: PromptResourceContent & { id: string }
+    card?: CardSourceContent
+    toolMounts: Array<{ toolId: string; defaultEnabled?: boolean }>
+    promptAddition?: { content?: Array<{ content?: string }>; loreResourceIds?: string[] }
+    availableInstallations: ReadonlyMap<string, string>
+  },
+): Promise<Set<string> | undefined> {
+  const texts: string[] = []
+  let hasDynamicProcessor = false
+  const visitNode = (node: { enabled?: boolean; body?: string; capabilities?: unknown; children?: unknown[] }) => {
+    if (node.enabled === false) return
+    if (isRecordObject(node.capabilities) && typeof node.capabilities.processorId === 'string' && node.capabilities.processorId.length > 0) {
+      hasDynamicProcessor = true
+      return
+    }
+    if (typeof node.body === 'string' && node.body.length > 0) texts.push(node.body)
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        if (isRecordObject(child)) visitNode(child as typeof node)
+      }
+    }
+  }
+  visitNode(input.preset.rootNode)
+  if (hasDynamicProcessor) return undefined
+
+  if (input.card) {
+    if (typeof input.card.description === 'string') texts.push(input.card.description)
+    if (typeof input.card.opening?.content === 'string') texts.push(input.card.opening.content)
+    for (const entry of input.card.lore?.entries ?? []) {
+      if (typeof entry.content === 'string') texts.push(entry.content)
+    }
+  }
+  for (const item of input.promptAddition?.content ?? []) {
+    if (typeof item.content === 'string') texts.push(item.content)
+  }
+
+  const resourceIds = new Set<string>(input.promptAddition?.loreResourceIds ?? [])
+  if (input.preset.useCardLore !== false) {
+    for (const id of input.card?.promptResourceIds ?? []) resourceIds.add(id)
+  }
+  const presetLoreMounts = await ctx.promptResources.listLoreMounts({ source: { kind: 'preset', id: input.preset.id } })
+  for (const mount of presetLoreMounts) {
+    resourceIds.add(mount.resolvedLoreResourceId ?? mount.loreResourceId)
+  }
+  if (input.preset.useGlobalLore !== false) {
+    const globalLoreMounts = await ctx.promptResources.listLoreMounts({ source: { kind: 'manual', id: 'global' } })
+    for (const mount of globalLoreMounts) {
+      resourceIds.add(mount.resolvedLoreResourceId ?? mount.loreResourceId)
+    }
+  }
+  for (const mount of input.toolMounts) {
+    if (mount.defaultEnabled === false) continue
+    const definition = ctx.agentTools.list().find(tool => tool.id === mount.toolId)
+    if (definition?.description) texts.push(definition.description)
+    if (definition?.prompt?.guidance) texts.push(definition.prompt.guidance)
+    if (definition?.prompt?.parameterDescriptions) {
+      for (const desc of Object.values(definition.prompt.parameterDescriptions)) {
+        if (typeof desc === 'string') texts.push(desc)
+      }
+    }
+    for (const ref of definition?.prompt?.loreRefs ?? []) resourceIds.add(ref.resourceId)
+  }
+
+  for (const id of resourceIds) {
+    const resource = await ctx.promptResources.getResource(id)
+    if (!resource || resource.tombstoned || !isExtensionResourceAvailable(resource.metadata.origin, input.availableInstallations)) continue
+    visitNode(resource.rootNode)
+    if (hasDynamicProcessor) return undefined
+  }
+  return extractReferencedMacroNames(texts)
+}
+
 async function buildProviderPayloadPreview(input: {
   documents: DocumentStore
   messages: ProviderMessage[]
@@ -1608,6 +1826,30 @@ function parsePresetHeaderMetadata(raw: string): PresetHeaderMetadata {
     throw new PromptResourceStoreError('prompt_resource.json_invalid', 'Expected Prompt resource metadata JSON object')
   }
   return parsed as PresetHeaderMetadata
+}
+
+function applyDotPathPatch(
+  base: import('@loom-studio/shared').JsonObject,
+  patch: Record<string, import('@loom-studio/shared').JsonValue>,
+): import('@loom-studio/shared').JsonObject {
+  const next = structuredClone(base)
+  for (const [rawPath, value] of Object.entries(patch)) {
+    const normalizedPath = rawPath.startsWith('timeline.') ? rawPath.slice('timeline.'.length) : rawPath
+    const segments = normalizedPath.split('.').map(part => part.trim()).filter(Boolean)
+    if (segments.length === 0) continue
+    if (segments.some(part => part === '__proto__' || part === 'constructor' || part === 'prototype')) continue
+    let cursor: import('@loom-studio/shared').JsonObject = next
+    for (let index = 0; index < segments.length - 1; index++) {
+      const segment = segments[index]!
+      const existing = cursor[segment]
+      if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
+        cursor[segment] = {}
+      }
+      cursor = cursor[segment] as import('@loom-studio/shared').JsonObject
+    }
+    cursor[segments[segments.length - 1]!] = structuredClone(value)
+  }
+  return next
 }
 
 function toAgentPresetSummary(header: PromptResourceHeader, metadata: PresetHeaderMetadata): AgentPresetSummary {

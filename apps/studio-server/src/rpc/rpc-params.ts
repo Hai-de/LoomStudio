@@ -100,6 +100,20 @@ export function readOptionalObject(params: JsonValue | undefined, key: string): 
   return params[key]
 }
 
+export function readStringRecordValue(value: JsonValue | undefined, key: string): Record<string, string> {
+  if (!isRecord(value)) throw new Error(`Expected string record param: ${key}`)
+  const entries = Object.entries(value)
+  if (!entries.every(([, item]) => typeof item === 'string')) {
+    throw new Error(`Expected string record param: ${key}`)
+  }
+  return Object.fromEntries(entries) as Record<string, string>
+}
+
+export function readRequiredStringRecord(params: JsonValue | undefined, key: string): Record<string, string> {
+  if (!isRecord(params)) throw new Error(`Expected string record param: ${key}`)
+  return readStringRecordValue(params[key], key)
+}
+
 export function readOptionalStringRecord(params: JsonValue | undefined, key: string): Record<string, string> | undefined {
   if (!isRecord(params) || params[key] === undefined) return undefined
   const value = params[key]
@@ -119,13 +133,4 @@ export function readOptionalStringArray(params: JsonValue | undefined, key: stri
     throw new Error(`Expected optional string array param: ${key}`)
   }
   return value
-}
-
-export function readOptionalBooleanRecord(params: JsonValue | undefined, key: string): Record<string, boolean> | undefined {
-  if (!isRecord(params) || params[key] === undefined) return undefined
-  const value = params[key]
-  if (!isRecord(value) || !Object.values(value).every(item => typeof item === 'boolean')) {
-    throw new Error(`Expected optional boolean record param: ${key}`)
-  }
-  return value as Record<string, boolean>
 }

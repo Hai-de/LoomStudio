@@ -1,10 +1,10 @@
+import { Tabs } from '@loom-studio/ui'
 import { MobileTabPages } from '../shared/ui/mobile-tab-pages/mobile-tab-pages.js'
 import type { ReactNode } from 'react'
 import { StateAuthoringPanel } from '../features/state-variables/ui/state-authoring-panel.js'
 import { StateVariablesPanel } from '../features/state-variables/ui/state-variables-panel.js'
 import { StateSourcesPanel } from '../features/state-variables/ui/state-sources-panel.js'
 import type { Translator } from '../shared/i18n/index.js'
-import { PanelTabs } from '../shared/ui/panel-tabs/index.js'
 import styles from './studio-state-panel.module.scss'
 
 export type VariableView = 'state' | 'authoring' | 'sources'
@@ -27,7 +27,7 @@ type StudioStatePanelProps = {
 
 export function StudioStatePanel(props: StudioStatePanelProps): ReactNode {
   const tabs = (
-    <PanelTabs<VariableView>
+    <Tabs<VariableView>
       activeId={props.variableView}
       ariaLabel={props.t('character.stateVariables')}
       items={[

@@ -5,7 +5,9 @@ import type {
   ExtensionPromptProcessingSession,
 } from '@loom-studio/extension-sdk'
 import type { PromptProcessorRegistry } from './prompt-processor-registry.js'
-import { appendBuildEvidence, captureBuildEvidence, recordPromptSources, emitObservedPromptBlocks, planPromptBlocks, type PromptDataModel } from './prompt-build-pipeline.js'
+import { DEFAULT_KEYWORD_SCAN_DEPTH } from './prompt-activation.js'
+import { appendBuildEvidence, buildKeywordScanText, captureBuildEvidence, collectPromptKeywordRegexPatterns, recordPromptSources, emitObservedPromptBlocks, planPromptBlocks, type PromptDataModel } from './prompt-build-pipeline.js'
+import { evaluateKeywordRegexesIsolated } from './prompt-regex-isolation.js'
 import type { CompiledPrompt, PromptContribution, SourceNode } from './prompt-builder.js'
 
 export type ProcessedPromptSnapshot = {
@@ -115,7 +117,21 @@ export async function processPrompt(input: PromptDataModel, processing: {
         skipOrThrow(processorId, group, 'prepare', error)
       }
     }
-    const blocks = planPromptBlocks(model, processing.observation)
+    const regexPatterns = collectPromptKeywordRegexPatterns(model)
+    let regexCache: ReadonlyMap<string, boolean> | undefined
+    if (regexPatterns.length > 0) {
+      const regexResult = await evaluateKeywordRegexesIsolated(
+        buildKeywordScanText(model.contributions, model.currentInput, model.keywordScanDepth ?? DEFAULT_KEYWORD_SCAN_DEPTH),
+        regexPatterns,
+      )
+      regexCache = regexResult.matches
+      if (regexResult.timedOut) {
+        const message = 'One or more keyword regex rules timed out and were treated as non-matching.'
+        appendBuildEvidence(processing.observation, 'diagnostics', { code: 'prompt.keyword_regex_timeout', message })
+        diagnostics.push({ severity: 'warning', code: 'prompt.keyword_regex_timeout', processorId: 'keyword-regex', message })
+      }
+    }
+    const blocks = planPromptBlocks(regexCache ? { ...model, regexCache } : model, processing.observation)
     const rendered = new Map<string, string>()
     for (const fragment of blocks.flat()) {
       const selected = entries.get(fragment.id)

@@ -50,7 +50,7 @@ export const messages = {
   'swipe.sessionChanged': "원래 집필 세션 또는 생성 맥락을 더 이상 사용할 수 없습니다. 기존 생성 맥락을 유지하지 않고 현재 기본 세션으로 다시 생성합니다.",
   'swipe.noPrimary': "기본 집필 세션을 설정하세요",
   "startupError.title": "스튜디오에 연결할 수 없습니다",
-  "startupError.description": "시작에 필요한 연결을 설정하지 못했습니다. Loom 서비스가 실행 중인지와 네트워크 연결을 확인한 후 다시 시도하세요.",
+  "startupError.description": "로컬 서비스에 연결할 수 없습니다. Loom이 실행 중인지 확인한 뒤 다시 시도하세요.",
   "startupError.retry": "다시 연결",
   "pageError.title": "이 페이지를 열 수 없습니다",
 
@@ -81,7 +81,7 @@ export const messages = {
   'selection.copyFailed': '복사 실패',
   'selection.quote': '입력란에 인용',
 
-  'navigation.targetUnavailable': '지정된 타임라인 또는 브랜치를 열 수 없습니다. 원래 참조는 유지되었습니다.',
+  'navigation.targetUnavailable': '지정한 타임라인 또는 브랜치를 열 수 없습니다. 대상이 존재하는지 확인하세요.',
   'navigation.returnToWorkspace': '워크스페이스로 돌아가기',
   'navigation.copyResourceLink': '리소스 링크 복사',
   'navigation.copyFailed': '클립보드에 복사할 수 없습니다.',

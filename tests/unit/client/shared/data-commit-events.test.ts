@@ -15,7 +15,14 @@ class TestEventSource extends EventTarget {
   close() { this.closed = true; this.readyState = 2 }
 }
 
+const cleanups: Array<() => void> = []
+function trackUnsubscribe(fn: () => void) {
+  cleanups.push(fn)
+  return fn
+}
+
 afterEach(() => {
+  while (cleanups.length) cleanups.pop()!()
   vi.unstubAllGlobals()
   TestEventSource.instances = []
 })
@@ -154,14 +161,14 @@ it('delivers single-frame commits and triggers refresh on overflow without deliv
   } }))
   expect(refresh).toHaveBeenCalledTimes(2)
   expect(commit).toHaveBeenCalledTimes(2)
-  expect(commit).toHaveBeenLastCalledWith([])
+  expect(commit).toHaveBeenLastCalledWith([], { changesetId: 'empty' })
   stop()
 })
 
 it('ignores overflow after unsubscribe and skips malformed payloads cleanly', () => {
   vi.stubGlobal('EventSource', TestEventSource)
   const commit = vi.fn(), refresh = vi.fn()
-  const stop = subscribeDataCommits(commit, refresh)
+  const stop = trackUnsubscribe(subscribeDataCommits(commit, refresh))
   const stream = TestEventSource.instances[0]!
   stream.emit('data.changed', JSON.stringify({ payload: null }))
   stream.emit('data.changed', JSON.stringify({ payload: { operations: 'bad' } }))

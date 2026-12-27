@@ -18,7 +18,7 @@ const diffTheme = EditorView.theme({
     backgroundColor: 'transparent',
   },
   '.cm-scroller': {
-    fontFamily: 'var(--loom-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)',
+    fontFamily: 'var(--loom-font-family-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)',
     fontSize: '13px',
     lineHeight: '1.5',
   },

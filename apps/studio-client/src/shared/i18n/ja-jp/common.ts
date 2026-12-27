@@ -50,7 +50,7 @@ export const messages = {
   'swipe.sessionChanged': "元の執筆セッションまたは生成コンテキストは利用できません。元の生成コンテキストを保持せず、現在のメインセッションで再生成します。",
   'swipe.noPrimary': "メインの執筆セッションを設定してください",
   "startupError.title": "スタジオに接続できません",
-  "startupError.description": "起動に必要な接続を確立できませんでした。Loom サービスの起動とネットワーク接続を確認して、もう一度お試しください。",
+  "startupError.description": "ローカルサービスに接続できません。Loom が起動しているか確認して再試行してください。",
   "startupError.retry": "再接続",
   "pageError.title": "このページを開けません",
 
@@ -81,7 +81,7 @@ export const messages = {
   'selection.copyFailed': 'コピーに失敗しました',
   'selection.quote': '入力欄に引用',
 
-  'navigation.targetUnavailable': '指定されたタイムラインまたはブランチを開けませんでした。元の参照は保持されています。',
+  'navigation.targetUnavailable': '指定されたタイムラインまたはブランチを開けません。対象が存在するか確認してください。',
   'navigation.returnToWorkspace': 'ワークスペースに戻る',
   'navigation.copyResourceLink': 'リソースリンクをコピー',
   'navigation.copyFailed': 'クリップボードにコピーできませんでした。',

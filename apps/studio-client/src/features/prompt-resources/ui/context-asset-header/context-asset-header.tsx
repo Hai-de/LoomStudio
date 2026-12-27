@@ -1,4 +1,4 @@
-import { ChevronRight, type LucideIcon } from 'lucide-react'
+import { ChevronRight, ChevronsUpDown, type LucideIcon } from 'lucide-react'
 import type { PromptResource } from '../../../../entities/index.js'
 import type { Translator } from '../../../../shared/i18n/index.js'
 import {
@@ -23,14 +23,15 @@ type ContextAssetHeaderProps = {
   resources: PromptResource[]
   selectedResourceId?: string
   t: Translator
-  onSelectResource(resourceId: string): void
+  onSelectResource?(resourceId: string): void
+  onOpenQuickSwitch?(resourceId?: string): void
 }
 
 export function ContextAssetHeader(props: ContextAssetHeaderProps) {
   const Icon = props.Icon
   const selectedResource = props.selectedResourceId
     ? props.resources.find(r => r.id === props.selectedResourceId)
-    : props.resources[0]
+    : undefined
 
   return (
     <div className={styles.headerWrapper} data-loom-component="context-asset-header">
@@ -41,19 +42,33 @@ export function ContextAssetHeader(props: ContextAssetHeaderProps) {
         </div>
       </div>
       <div className={styles.headerPath}>
-        {props.resources.length > 0 ? (
+        {selectedResource ? (
           <>
             <ChevronRight aria-hidden="true" className={styles.pathSeparator} />
-            <HeaderPathMenu
-              aria-label={props.t('promptResource.select')}
-              label={readResourceLabel(selectedResource, props.t)}
-              options={props.resources.map(resource => ({
-                id: resource.id,
-                label: readResourceLabel(resource, props.t),
-              }))}
-              value={selectedResource?.id ?? ''}
-              onSelect={props.onSelectResource}
-            />
+            {props.onOpenQuickSwitch ? (
+              <button
+                aria-label={props.t('promptResource.select')}
+                className={styles.pathTrigger}
+                type="button"
+                onClick={() => props.onOpenQuickSwitch?.(selectedResource.id)}
+              >
+                <span>{readResourceLabel(selectedResource, props.t)}</span>
+                <ChevronsUpDown aria-hidden="true" size={12} className={styles.pathSwitchIcon} />
+              </button>
+            ) : props.onSelectResource && props.resources.length > 0 ? (
+              <HeaderPathMenu
+                aria-label={props.t('promptResource.select')}
+                label={readResourceLabel(selectedResource, props.t)}
+                options={props.resources.map(resource => ({
+                  id: resource.id,
+                  label: readResourceLabel(resource, props.t),
+                }))}
+                value={selectedResource.id}
+                onSelect={props.onSelectResource}
+              />
+            ) : (
+              <span>{readResourceLabel(selectedResource, props.t)}</span>
+            )}
           </>
         ) : null}
         {props.breadcrumbs?.map((segment, index) => (
@@ -76,8 +91,8 @@ export function ContextAssetHeader(props: ContextAssetHeaderProps) {
 }
 
 function readResourceLabel(resource: PromptResource | undefined, t: Translator): string {
-  if (!resource) return 'Resource'
-  return `${resource.rootNode?.label ?? 'Resource'}${resource.origin?.kind === 'builtin' ? ` · ${t('promptResource.official')}` : ''}`
+  if (!resource) return '未命名资源'
+  return `${resource.rootNode?.label ?? '未命名资源'}${resource.origin?.kind === 'builtin' ? ` · ${t('promptResource.official')}` : ''}`
 }
 
 function HeaderPathMenu(props: {

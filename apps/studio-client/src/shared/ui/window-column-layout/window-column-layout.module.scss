@@ -57,6 +57,17 @@
   align-self: stretch;
   margin-block: 14px;
   background: var(--loom-color-divider);
+  transition: background-color var(--loom-motion-duration-fast, 120ms) ease;
+}
+
+:global(html[data-loom-motion='reduce']) .splitterLine {
+  transition: none;
+}
+
+@include reduced-motion {
+  :global(html:not([data-loom-motion='full'])) .splitterLine {
+    transition: none;
+  }
 }
 
 .splitter:hover .splitterLine,

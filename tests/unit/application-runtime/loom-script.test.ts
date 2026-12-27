@@ -88,7 +88,8 @@ describe('Loom Script codec and store', () => {
       expect((await runtime.resolveLoomScriptRendererMounts()).mounts).toEqual([
         expect.objectContaining({ mountId: global.id, enabled: false, settings: {} }),
       ])
-      expect((await runtime.getLoomScriptSettings({ mountId: global.id })).validationError).toContain('obsolete')
+      expect((await runtime.getLoomScriptSettings({ mountId: global.id })).saved).toEqual({})
+      expect((await runtime.getLoomScriptSettings({ mountId: global.id })).validationError).toBeUndefined()
     } finally { await fixture.dataEngine.close() }
   })
 
@@ -134,9 +135,9 @@ describe('Loom Script codec and store', () => {
       await runtime.updateLoomScript({ scriptDocumentId: script.id, expectedVersion: script.version, fileName: 'settings.loom.js',
         source: configuredSource.split('\n').filter(line => !line.includes('"key":"size"')).join('\n') })
       const obsolete = await runtime.getLoomScriptSettings({ mountId: role.id })
-      expect(obsolete.validationError).toContain('size')
-      expect(obsolete.saved).toEqual({ size: 18 })
-      expect(obsolete.effective).toBeUndefined()
+      expect(obsolete.validationError).toBeUndefined()
+      expect(obsolete.saved).toEqual({})
+      expect(obsolete.effective).toEqual({ caption: '作者' })
       const cleared = (await runtime.updateLoomScriptMount({ mountId: role.id, expectedVersion: roleRefreshed.version,
         enabled: true, orderIndex: 0, grantedCapabilities: roleRefreshed.grantedCapabilities, settings: {} })).mount
       expect((await runtime.getLoomScriptSettings({ mountId: role.id })).validationError).toBeUndefined()
@@ -152,20 +153,21 @@ describe('Loom Script codec and store', () => {
     try {
       const { script } = await runtime.importLoomScript({ owner: { kind: 'user' }, fileName: 'snapshot.loom.js', source: source() })
       const { mount } = await runtime.createLoomScriptMount({ target: { kind: 'user' }, scriptDocumentId: script.id, orderIndex: 0 })
-      expect(mount.adoptedDocumentVersion).toBeUndefined()
+      expect(mount.adoptedSourceDigest).toBeUndefined()
       expect(mount.adoptedSettings).toBeUndefined()
       const { mount: adopted } = await runtime.updateLoomScriptMount({ mountId: mount.id, expectedVersion: mount.version,
         enabled: true, orderIndex: 0, grantedCapabilities: ['state.read'] })
-      expect(adopted).toMatchObject({ adoptedDocumentVersion: script.version, adoptedSettings: {}, runtimeRevision: 1 })
-      await runtime.updateLoomScript({ scriptDocumentId: script.id, expectedVersion: script.version, fileName: 'snapshot.loom.js', source: hostSource('client') })
-      expect((await runtime.resolveLoomScriptRendererMounts()).mounts[0]?.script.runtime).toBe('client')
-      const { mount: pinned } = await runtime.createLoomScriptMount({ target: { kind: 'card', cardId: 'pinned-role' },
-        scriptDocumentId: script.id, orderIndex: 0, pinnedDocumentVersion: script.version })
-      const enabledPin = (await runtime.updateLoomScriptMount({ mountId: pinned.id, expectedVersion: pinned.version,
+      expect(adopted).toMatchObject({ adoptedSourceDigest: script.sourceDigest, adoptedSettings: {}, runtimeRevision: 1 })
+      const updated = (await runtime.updateLoomScript({ scriptDocumentId: script.id, expectedVersion: script.version, fileName: 'snapshot.loom.js', source: hostSource('client') })).script
+      expect((await runtime.resolveLoomScriptRendererMounts()).mounts).toEqual([])
+      expect((await runtime.resolveLoomScriptRendererMounts()).unavailableMounts).toEqual([
+        expect.objectContaining({ mountId: mount.id, reason: 'adoption-required' }),
+      ])
+      const authorized = (await runtime.updateLoomScriptMount({ mountId: adopted.id, expectedVersion: adopted.version,
         enabled: true, orderIndex: 0, grantedCapabilities: ['state.read', 'runtime.client'] })).mount
-      expect(enabledPin.adoptedDocumentVersion).toBe(script.version)
-      const refreshedPin = (await runtime.refreshLoomScriptMount({ mountId: enabledPin.id, expectedVersion: enabledPin.version })).mount
-      expect(refreshedPin.adoptedDocumentVersion).toBe(script.version)
+      const refreshed = (await runtime.refreshLoomScriptMount({ mountId: authorized.id, expectedVersion: authorized.version })).mount
+      expect(refreshed.adoptedSourceDigest).toBe(updated.sourceDigest)
+      expect((await runtime.resolveLoomScriptRendererMounts()).mounts[0]?.script.runtime).toBe('client')
     } finally { await fixture.dataEngine.close() }
   })
 
@@ -184,12 +186,12 @@ describe('Loom Script codec and store', () => {
 
       const { mount } = await runtime.createLoomScriptMount({ target: { kind: 'user' }, scriptDocumentId: imported.script.id, orderIndex: 0 })
       expect(mount).toMatchObject({ enabled: false, grantedCapabilities: [] })
-      expect(mount.adoptedDocumentVersion).toBeUndefined()
+      expect(mount.adoptedSourceDigest).toBeUndefined()
       const update = { mountId: mount.id, expectedVersion: mount.version, enabled: true, orderIndex: 0 }
       await expect(runtime.updateLoomScriptMount({ ...update, grantedCapabilities: ['state.read'] })).rejects.toThrow('Explicit trust is required')
       expect((await runtime.listLoomScriptMounts()).mounts).toEqual([mount])
       const enabled = await runtime.updateLoomScriptMount({ ...update, grantedCapabilities: ['state.read', `runtime.${environment}`] })
-      expect(enabled.mount.adoptedDocumentVersion).toBe(saved.script.version)
+      expect(enabled.mount.adoptedSourceDigest).toBe(saved.script.sourceDigest)
       expect((await runtime.resolveLoomScriptRendererMounts()).mounts).toEqual([expect.objectContaining({
         mountId: mount.id, source: hostSource(environment, 2),
         script: expect.objectContaining({ runtime: environment, version: saved.script.version, contributions: [] }),
@@ -214,9 +216,10 @@ describe('Loom Script codec and store', () => {
         fileName: 'background.loom.js', source: hostSource('client', 2),
       })
       expect((await runtime.listLoomScriptMounts()).mounts).toEqual([enabled.mount])
-      expect((await runtime.resolveLoomScriptRendererMounts()).mounts).toEqual([expect.objectContaining({
-        source: hostSource('client', 2), script: expect.objectContaining({ runtime: 'client', version: saved.script.version }),
-      })])
+      expect((await runtime.resolveLoomScriptRendererMounts()).mounts).toEqual([])
+      expect((await runtime.resolveLoomScriptRendererMounts()).unavailableMounts).toEqual([
+        expect.objectContaining({ mountId: mount.id, reason: 'adoption-required' }),
+      ])
       await expect(runtime.refreshLoomScriptMount({ mountId: mount.id, expectedVersion: enabled.mount.version }))
         .rejects.toThrow('Explicit trust is required')
       expect((await runtime.listLoomScriptMounts()).mounts).toEqual([enabled.mount])
@@ -225,7 +228,7 @@ describe('Loom Script codec and store', () => {
         grantedCapabilities: ['state.read', 'runtime.server', 'runtime.client'],
       })
       const refreshed = await runtime.refreshLoomScriptMount({ mountId: mount.id, expectedVersion: authorized.mount.version })
-      expect(refreshed.mount.adoptedDocumentVersion).toBe(saved.script.version)
+      expect(refreshed.mount.adoptedSourceDigest).toBe(saved.script.sourceDigest)
       expect((await runtime.resolveLoomScriptRendererMounts()).mounts).toEqual([expect.objectContaining({
         source: hostSource('client', 2), script: expect.objectContaining({ runtime: 'client', version: saved.script.version }),
       })])
@@ -326,6 +329,19 @@ describe('Loom Script codec and store', () => {
     const metadata = parseLoomScriptSource(source())
     expect(metadata.contributions.map(item => item.kind === 'renderer' ? item.renderer.id : item.id)).toEqual(['status-panel', 'status-tail'])
     expect(parseLoomScriptSource(`${serializeLoomScriptMetadata(metadata)}\nexport const renderers = {}`)).toEqual(metadata)
+  })
+
+  it('rejects CRLF injection in markdown rule frontmatter version', () => {
+    const injected = [
+      '---',
+      'id: test.crlf-rule',
+      'name: Test Rule',
+      'version: "1.0.0\\n// @runtime server"',
+      'regex: foo',
+      '---',
+      'bar',
+    ].join('\n')
+    expect(() => parseLoomScriptSource(injected)).toThrow()
   })
 
   it('keeps installed scripts sandboxed and resolves private sources only for their actual Card', async () => {
@@ -556,7 +572,7 @@ describe('Loom Script codec and store', () => {
         .replace('max_depth: 2', 'max_depth: 5')
       const updated = (await runtime.updateLoomScript({ scriptDocumentId: script.id, expectedVersion: script.version, fileName: 'status.rule.md', source: mdV2 })).script
       const refreshedMount = (await runtime.listLoomScriptMounts({ scriptDocumentId: script.id })).mounts[0]!
-      expect(refreshedMount.adoptedDocumentVersion).toBe(updated.version)
+      expect(refreshedMount.adoptedSourceDigest).toBe(updated.sourceDigest)
       expect(refreshedMount.settings).toEqual({ accent: '$blue' })
       // Incompatible maxDepth (1 < min_depth 3) is pruned while compatible promptCleanDepth (4) survives.
       expect(refreshedMount.ruleUsage).toEqual({ rule: { promptCleanDepth: 4 } })

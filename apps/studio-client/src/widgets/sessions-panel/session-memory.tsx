@@ -1,18 +1,17 @@
 import { t as defaultDialogT } from '../../shared/i18n/index.js'
 import { InfoDialog } from '../../shared/ui/info-dialog/info-dialog.js'
-import { useCallback, useEffect, useRef, useState, useId, type ReactNode, type FormEvent } from 'react'
+import { useEffect, useRef, useState, useId, type ReactNode, type FormEvent } from 'react'
 import { Button, Checkbox, Dialog } from '@loom-studio/ui'
 import { BookOpen, RefreshCw, Settings2, Sparkles, X } from 'lucide-react'
 import type { StudioApi } from '../../shared/api/studio-api.js'
 import { LongTextEditor } from '../../shared/ui/long-text-editor/long-text-editor.js'
-import { useSessionSummaryStatus } from '../../features/sessions/model/use-session-summary-status.js'
+import { useSessionMemory, type SessionSummaryPolicy } from '../../features/sessions/model/use-session-memory.js'
 import styles from './session-memory.module.scss'
 import { useTokenCounts } from '../../shared/tokenizer/use-token-counts.js'
 import { formatTime, t as defaultT, type MessageKey, type Translator } from '../../shared/i18n/index.js'
 
 type Props = { navigation?: ReactNode; api: StudioApi; sessionId: string; branchId?: string; onSaved?(sessionId: string): Promise<void>; t?: Translator }
-type Memory = Awaited<ReturnType<StudioApi['agentSessions']['memory']>>
-type Policy = Memory['policy']
+type Policy = SessionSummaryPolicy
 const fields: ReadonlyArray<{ key: 'maxTokens' | 'bufferFloors' | 'triggerFloors' | 'triggerTokens'; label: MessageKey; min: number }> = [
   { key: 'maxTokens', label: 'sessionMemory.field.maxTokens', min: 1 },
   { key: 'bufferFloors', label: 'sessionMemory.field.bufferFloors', min: 0 },
@@ -29,11 +28,9 @@ function SessionMemoryContent({ api, sessionId, branchId, onSaved, navigation, t
   const statusLabels: Record<string, string> = { idle: t('sessionMemory.status.idle'), preparing: t('sessionMemory.status.preparing'), ready: t('sessionMemory.status.ready'), adopted: t('sessionMemory.status.adopted'), failed: t('sessionMemory.status.failed') }
   const formId = useId()
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [memory, setMemory] = useState<Memory>()
   const [draft, setDraft] = useState<Policy>()
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState<string>()
-  const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<'save' | 'summarize' | 'cancel'>()
   const [edit, setEdit] = useState<{ id: string; entryCount: number; original: string; content: string }>()
   const [savingSummary, setSavingSummary] = useState(false)
@@ -55,38 +52,39 @@ function SessionMemoryContent({ api, sessionId, branchId, onSaved, navigation, t
     }
   }, [busy])
   const mounted = useRef(true)
-  const request = useRef(0)
   const dirtyRef = useRef(false)
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false; request.current++ }
+    return () => { mounted.current = false }
   }, [])
-  const refresh = useCallback(async () => {
-    const current = ++request.current
-    try {
-      const next = await api.agentSessions.memory({ agentSessionId: sessionId, branchId })
-      if (!mounted.current || current !== request.current) return
-      setMemory(next)
-      if (!dirtyRef.current) setDraft(next.policy)
-      setLoadError(undefined)
-    } catch (cause) {
-      if (mounted.current && current === request.current) setLoadError(cause instanceof Error ? cause.message : String(cause))
-    }
-  }, [api, sessionId, branchId])
-  const { status, error: statusError } = useSessionSummaryStatus(api, sessionId)
+  const {
+    memory,
+    loadError,
+    status,
+    statusError,
+    refresh,
+    updateSummary,
+    updatePolicy,
+    summarize,
+    cancelSummary,
+  } = useSessionMemory(api, sessionId, branchId)
   const active = status.state === 'preparing' || status.state === 'ready'
-  useEffect(() => { void refresh() }, [refresh, status.taskId, status.state, status.summaryEntryId])
+  useEffect(() => {
+    if (memory && !dirtyRef.current) setDraft(memory.policy)
+  }, [memory])
 
   async function saveSummary() {
     if (!edit) return
     setSavingSummary(true)
     setEditError(undefined)
     try {
-      await api.agentSessions.updateSummary({ agentSessionId: sessionId, branchId, expectedSummaryId: edit.id,
-        expectedEntryCount: edit.entryCount, content: edit.content })
+      await updateSummary({
+        expectedSummaryId: edit.id,
+        expectedEntryCount: edit.entryCount,
+        content: edit.content,
+      })
       if (!mounted.current) return
       setEdit(undefined)
-      await refresh()
       await onSaved?.(sessionId)
     } catch (cause) { if (mounted.current) setEditError(cause instanceof Error ? cause.message : String(cause)) }
     finally { if (mounted.current) setSavingSummary(false) }
@@ -102,17 +100,16 @@ function SessionMemoryContent({ api, sessionId, branchId, onSaved, navigation, t
     setError(undefined)
     try {
       if (action === 'save' && draft) {
-        await api.agentSessions.update({ agentSessionId: sessionId, summaryPolicy: draft })
+        await updatePolicy(draft)
         if (!mounted.current) return
         dirtyRef.current = false
         setDirty(false)
         setSaved(true)
       } else if (action === 'summarize') {
-        await api.agentSessions.summarize({ agentSessionId: sessionId, branchId })
+        await summarize()
       } else if (action === 'cancel') {
-        await api.agentSessions.cancelSummary(sessionId)
+        await cancelSummary()
       }
-      if (mounted.current) await refresh()
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
