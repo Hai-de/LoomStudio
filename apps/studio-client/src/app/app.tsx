@@ -758,7 +758,37 @@ export function App(props: {
           surface="shell.background"
         />
       )}
-      headerActions={headerActions}
+      headerActions={(
+        <>
+          <AgentTaskMenu
+            key={state.endpoint}
+            api={state.api}
+            endpoint={state.endpoint}
+            cards={state.cards}
+            timelines={state.allTimelines.length > 0 ? state.allTimelines : state.cardTimelines}
+            agentSessions={state.agentChatSessions}
+            currentCardId={appearanceCardId}
+            currentTimelineId={state.narrativeTimeline?.id}
+            narrativeSessionId={state.narrativeAgentSession?.id}
+            narrativeActiveRun={state.narrativeActiveRun}
+            narrativeMessages={state.narrativeWorkEntries}
+            agentActiveRun={state.agentActiveRun}
+            agentMessages={state.agentChatMessages}
+            t={state.t}
+            onOpenTimeline={async (timelineId, sessionId, runId) => {
+              await navigation.openNarrative(timelineId)
+              if (runId) state.observeTaskRun(sessionId, runId)
+            }}
+            onOpenSession={async (sessionId, runId) => {
+              await openAgentSession(sessionId)
+              if (runId) state.observeTaskRun(sessionId, runId)
+            }}
+            onResumed={state.observeTaskRun}
+            onAbandoned={state.refreshTaskSession}
+          />
+          {headerActions}
+        </>
+      )}
       onOpenDashboard={() => { setDashboardVisited(true); setDashboardOpen(true) }}
       onOpenSearch={() => { setQuickSwitch(undefined); setSearchOpen(true) }}
       searchQuery={globalSearchQuery.trim()}
@@ -773,7 +803,7 @@ export function App(props: {
       canRedo={state.canRedoEdit}
       agentSession={state.agentChatSession}
       agentSessionsCount={state.agentChatSessions?.length}
-      agentPanel={<ContentErrorBoundary resetKey={state.agentChatSession?.id} fallback={error => <p role="alert">{error.message}</p>}><AgentChatPanel scrollRestorationScope={JSON.stringify([state.endpoint, state.agentChatSession?.id])}
+      agentPanel={<ContentErrorBoundary resetKey={state.agentChatSession?.id} fallback={error => <p role="alert">{error.message}</p>}><AgentChatPanel key={state.agentChatSession?.id ?? 'no-session'} scrollRestorationScope={JSON.stringify([state.endpoint, state.agentChatSession?.id])}
         checkpointsApi={state.api.agentCheckpoints}
         onCheckpointRestored={async () => {
           await Promise.all([state.refreshResourceConsumers(), state.refreshCards(), state.refreshStates()])
@@ -807,7 +837,7 @@ export function App(props: {
       sessionReady={state.agentChatSessionReady}
       profiles={state.agentPresets}
       sessionTail={state.agentChatSession ? (<>
-        <SessionSummaryActivity key={state.agentChatSession.id} api={state.api} sessionId={state.agentChatSession.id} t={state.t}
+        <SessionSummaryActivity key={state.agentChatSession.id} api={state.api} sessionId={state.agentChatSession.id} active={uiState.agentPanelOpen} t={state.t}
           onCoverage={setSummaryCoverage} historyVersion={agentChatBusy ? undefined : state.agentChatMessages.at(-1)?.id} onRows={setSummaryRows} onControl={setSummaryControl} title={state.agentChatSession.title ?? state.t('misc.app.currentSession')} onUpdate={state.refreshTaskSession}
           onOpen={() => { void navigation.openSessionSummary(state.agentChatSession!.id) }} />
         <RendererSurfaceHost
@@ -1028,6 +1058,8 @@ export function App(props: {
                 }
               }}
             />}
+            activeRun={state.narrativeActiveRun}
+            messages={state.narrativeWorkEntries}
             runStatus={state.narrativeActiveRun?.status === 'running' ? 'running' : (state.narrativeActiveRun?.status === 'suspended' || state.narrativeActiveRun?.status === 'failed' || state.narrativeRecovery?.status === 'failed') ? 'suspended' : 'idle'}
             onPause={() => { void state.pauseNarrativeRun() }}
             onResume={() => { void state.resumeNarrativeRun() }}
@@ -1043,14 +1075,6 @@ export function App(props: {
             canPreviewPrompt={creatorDebugToolsEnabled && state.canPreviewPrompt}
             attachmentNotice={state.narrativeAttachments.notice} onRetryAttachment={state.narrativeAttachments.retry} attachments={state.narrativeAttachments.items} onAddAttachments={state.narrativeAttachments.add} onRemoveAttachment={state.narrativeAttachments.remove}
             canSendNarrative={state.canSend && !narrativeNavigating}
-            taskCard={(
-              <AgentTaskMenu key={JSON.stringify([state.endpoint, state.narrativeTimeline?.id])}
-                activeRun={state.narrativeActiveRun} messages={state.narrativeWorkEntries}
-                runRecovery={state.narrativeRecovery}
-                api={state.api} endpoint={state.endpoint} timelineId={state.narrativeTimeline?.id} t={state.t}
-                onOpen={async (sessionId, runId) => { await openAgentSession(sessionId); if (runId) state.observeTaskRun(sessionId, runId) }}
-                onResumed={state.observeTaskRun} onAbandoned={state.refreshTaskSession} />
-            )}
             composerSheet={(
               <RendererSurfaceHost
                 host={rendererHost}
@@ -1092,6 +1116,11 @@ export function App(props: {
     />
   )
 
+  const extensionIdentityPackages = useMemo(
+    () => [...clientExtensions.packages, ...clientExtensions.cardPackages],
+    [clientExtensions.packages, clientExtensions.cardPackages],
+  )
+
   if (!onboardingComplete) return <>{appearanceRuntime}<Suspense fallback={null}><StudioOnboarding api={state.api} locale={state.locale} localePending={state.localePending} onLocale={state.setLocale}
     accounts={state.providerAccounts} accountsLoaded={state.providerAccountsLoaded}
     assistant={state.agentPresets.find(preset => preset.id === assistantPresetId)}
@@ -1106,7 +1135,7 @@ export function App(props: {
     }} /></Suspense><NotificationToaster label={state.t('notification.label')} /><ConfirmDialogHost /></>
 
   return (
-    <ExtensionIdentityContext.Provider value={[...clientExtensions.packages, ...clientExtensions.cardPackages]}>
+    <ExtensionIdentityContext.Provider value={extensionIdentityPackages}>
       {appearanceRuntime}
       <ResourceUpdateNotifications t={state.t} api={state.api.resourceDownloads} endpoint={state.endpoint} ready={overlaysReady} onOpen={() => { void navigation.openPath('/studio/extensions?downloads=1') }} />
       {themeController.startupReady ? <StartupReady onDismissed={onStartupDismissed} /> : null}
